@@ -1,42 +1,72 @@
+<div align="center">
+
 # Duckling POS
 
-**Good coffee. Better company.**
+**Take the order. Make the coffee. Call the number.**
 
-A self-hosted café ordering system: a Flutter/BLoC POS, kitchen board and pickup display, plus a React guest shop and administration. One café, one preparation queue, one SQLite database. No cloud account required.
+An open-source ordering system for cafes and home coffee bars.
+Self-hosted, touch-friendly and ready for your own branding.
 
-**1.0.0-rc.5 · AGPL-3.0-only.** This is a web release candidate. Native Android/iOS, payment processing, fiscal cash-register functions and thermal printing are future work.
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-176b53)](LICENSE)
+[![Version](https://img.shields.io/badge/version-1.0.0--rc.6-176b53)](CHANGELOG.md)
+[![Docker](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white)](docs/operations.md)
+[![Flutter](https://img.shields.io/badge/Operations-Flutter%20%2F%20BLoC-02569B?logo=flutter)](apps/operations)
 
-## Included
+[**Get started**](#get-started) · [**Documentation**](#documentation) · [**Releases**](docs/RELEASING.md) · [**Contribute**](CONTRIBUTING.md)
 
-- Touch POS with optional default selections, notes, saved drafts and printable order confirmations.
-- Live kitchen board, estimated preparation countdowns, action-specific sounds and conflict-safe status actions.
-- Read-only pickup display with single-use device pairing and fullscreen mode.
-- Mobile guest shop with invitations, checkout and private live tracking.
-- Admin for categories, products, options, images, availability, prices, team, invitations, history, settings and backups.
-- Docker Compose, Caddy HTTPS, SQLite WAL, persistent storage and locked offline restore.
-- Neutral default branding, SVG/raster logos, accent colours, configurable receipts and pickup display.
-- Opening hours with day groups, manual/automatic/closed periods, PIN login and guest order editing.
-- Drag-and-drop menu ordering, lazy-loaded history and automatic reconnect dialogs that preserve input.
-- German and English UI. Free ordering and manual guest acceptance are the defaults.
+</div>
 
-![Duckling Flutter POS on a tablet](docs/screenshots/pos-tablet.png)
+![Touch POS with an example cafe menu](docs/screenshots/pos-tablet.png)
 
-[Guest shop](docs/screenshots/shop-desktop.png) · [Mobile shop](docs/screenshots/shop-mobile.png) · [Kitchen](docs/screenshots/kitchen-desktop.png) · [Pickup display](docs/screenshots/pickup-desktop.png) · [Administration](docs/screenshots/admin-team.png)
+_Screenshots use example data. The application ships with neutral, configurable branding._
 
-## Local Docker evaluation
+## One Order, Every Screen
+
+| Take orders                                           | Prepare and hand over                                       | Run your cafe                                          |
+| ----------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------ |
+| Touch POS with product options, notes and saved carts | Live kitchen queue, preparation estimates and action sounds | Products, categories, availability and opening hours   |
+| Guest shop with invitations and a complete checkout   | Private tracking and a paired pickup display                | Team accounts, PIN login, branding and order history   |
+| Editable pending orders and printable confirmations   | Concurrent-action protection and reconnect recovery         | Configurable receipts, backups and offline restoration |
+
+One installation serves one cafe/preparation queue. SQLite stores your data in a persistent Docker volume; all interfaces are served from the same origin. No cloud account required.
+
+[Guest shop](docs/screenshots/shop-desktop.png) · [Mobile](docs/screenshots/shop-mobile.png) · [Kitchen](docs/screenshots/kitchen-desktop.png) · [Pickup](docs/screenshots/pickup-desktop.png) · [Administration](docs/screenshots/admin-team.png)
+
+## Get Started
+
+1. Open this repository's **Releases** page. Download the **deployment ZIP**, or just **compose.local.yaml** and **env.example** for local evaluation. Published downloads already contain the correct GHCR image address. No Git checkout, Node, Flutter or local build is needed.
+2. Keep the files in one permanent project folder. Copy `env.example` (or `.env.example` from the ZIP) to `.env` **once**. For local evaluation:
+
+   ```sh
+   docker compose -f compose.local.yaml up -d --wait
+   docker compose -f compose.local.yaml logs app
+   ```
+
+3. Open [localhost:8080](http://localhost:8080). Use the setup code from the logs to create your owner account. Edit the starter menu, create a guest invitation and open `/operations/` on the POS.
+4. For cafe devices and public access, use the included HTTPS/Caddy deployment. Follow the [hosting guide](docs/operations.md) for DNS, TLS, volumes, backups and your first update.
+
+**Updates:** finish orders, make a backup, then pull/redeploy in your Docker management UI, or run:
 
 ```sh
-docker compose -f compose.local.yaml up -d --build
-docker compose -f compose.local.yaml logs app
+docker compose -f compose.local.yaml pull
+docker compose -f compose.local.yaml up -d --wait
 ```
 
-Open [localhost:8080](http://localhost:8080). Create an owner using the one-time code printed by the server. No default account/password is shipped. A small starter menu is installed and can be edited or archived.
+Keep your project name, data volume and `.env`. An optional [guarded host updater](docs/operations.md#guarded-linux-host-updater) also checks the version, refuses open orders and creates a backup before installing. Updates are manual unless you explicitly schedule that script.
 
-For an Internet-facing installation, follow the [operations guide](docs/operations.md). The production Compose file exposes Caddy and keeps the app on the private container network.
+### Requirements and Current Scope
 
-## Develop from source
+- Docker Engine/Desktop with Compose v2; published Linux images for **amd64 and arm64**.
+- A current browser. Local HTTP evaluation binds only to `127.0.0.1`; shared cafe devices use HTTPS with a trusted certificate.
+- **1.0.0-rc.6** is a release candidate. Until the first stable release, deployment downloads follow the `preview` image channel. Stable releases use `stable`; exact version tags are also available.
+- German and English interfaces. Free ordering and manual guest acceptance are the defaults.
+- This release runs in the browser. Native Android/iOS, payment processing, fiscal cash-register functions and thermal printers are future work. Printed documents are order confirmations.
 
-Use Node.js 26 LTS (Node 22.20+ also works for development), npm, and Flutter 3.38.3 / Dart 3.10.1 or a compatible stable SDK.
+Registry images become available after the first successful `main` publication and public GHCR package setup. Source checkout Compose files intentionally contain an `OWNER/REPOSITORY` placeholder; install from published downloads or build from source.
+
+## Develop from Source
+
+Use Node.js 26 LTS (22.20+ works locally), npm, and Flutter 3.38.3 / Dart 3.10.1:
 
 ```sh
 npm ci
@@ -48,42 +78,38 @@ cd ../..
 npm run dev
 ```
 
-Open [localhost:5173](http://localhost:5173), with the POS at `/operations/`. Vite proxies the API, health checks and built Flutter app to the backend on port 3000. Flutter changes require another web build. React/backend development reloads automatically. Copy `.env.example` to `.env` for configuration.
+Open [localhost:5173](http://localhost:5173). Vite proxies the API and compiled Flutter app. React/backend reload automatically; rebuild Flutter after its source changes. Root `.env.example` is for source development; `deploy/.env.example` is for Docker hosting.
 
-For a single-server build, run `npm run build` and `npm run source`, set `PUBLIC_ORIGIN=http://localhost:3000` and `COOKIE_SECURE=false` in `.env`, then `npm start`. Runtime data defaults to the ignored `data` directory.
-
-## Checks
+Build the whole container locally with:
 
 ```sh
-npm run check
-npm test
-npm run contracts
-dart format apps/operations/lib/core/generated
-cd apps/operations
-flutter analyze
-flutter test
-cd ../..
-npm run build
-npx playwright install chromium
-npm run test:e2e
-npm run release:check
+docker compose -f compose.local.yaml -f compose.build.yaml up -d --build --wait
 ```
 
-End-to-end tests use an isolated server/database and cover invitations, checkout, lost responses, draft recovery, mobile layout, Flutter preparation, pickup and printing. Set `PLAYWRIGHT_CHANNEL=msedge` to use an installed Edge browser. Generated contracts and Dart DTOs are committed and checked for drift in CI.
+For a single Node process, build Flutter as above, run `npm run build && npm run source`, set `PUBLIC_ORIGIN=http://localhost:3000` and `COOKIE_SECURE=false` in `.env`, then `npm start`. Runtime data defaults to the ignored `data` folder.
 
-## Repository
+## Documentation
 
-| Area                 | Responsibility                                                          |
-| -------------------- | ----------------------------------------------------------------------- |
-| `apps/server`        | Fastify API, authentication, SQLite, order rules, audit, backup/restore |
-| `apps/web`           | React shop, tracking, confirmations and administration                  |
-| `apps/operations`    | Flutter/BLoC POS, kitchen and pickup display                            |
-| `packages/contracts` | TypeBox contracts, TypeScript client, generated OpenAPI/Dart DTOs       |
+| Topic                                            | Guide                                                                      |
+| ------------------------------------------------ | -------------------------------------------------------------------------- |
+| Installation, Docker updates and recovery        | [Hosting and operations](docs/operations.md)                               |
+| Branding, opening hours and receipt options      | [Customization](docs/customization.md)                                     |
+| Versions, CI gate, packages and release recovery | [Releasing](docs/RELEASING.md)                                             |
+| BLoC, contracts, data and security boundaries    | [Architecture](docs/architecture.md)                                       |
+| Application acceptance and performance           | [Verification](docs/verification.md) · [Measurements](docs/performance.md) |
+| Release infrastructure checks                    | [Infrastructure verification](docs/repository-verification.md)             |
+| Development, tests and contribution conventions  | [Contributing](CONTRIBUTING.md)                                            |
+| Vulnerability reports                            | [Security policy](SECURITY.md)                                             |
 
-Personal café artwork: [full Duckling logo](docs/branding/duckling-coffee-and-company.svg) · [duck symbol](docs/branding/duckling-symbol.svg). Upload these optional assets in **Settings → Business details**.
-
-Read the [customization guide](docs/customization.md), [architecture](docs/architecture.md), [operations guide](docs/operations.md), [verification report](docs/verification.md), [performance measurements](docs/performance.md), [contribution guide](CONTRIBUTING.md) and [security policy](SECURITY.md). All components share one semantic product version. Public API v1 lives under `/api/v1`.
+| Area                 | Responsibility                                                      |
+| -------------------- | ------------------------------------------------------------------- |
+| `apps/server`        | Fastify API, authentication, SQLite, order rules and backup/restore |
+| `apps/web`           | Guest shop, tracking, confirmations and administration              |
+| `apps/operations`    | Flutter/BLoC POS, kitchen and pickup display                        |
+| `packages/contracts` | Contracts, client, generated OpenAPI and Dart DTOs                  |
+| `scripts/release`    | Version validation, packaging, integrity checks and publication     |
+| `deploy`             | Docker environment, HTTPS proxy and host updater                    |
 
 ## License
 
-[GNU AGPL version 3](LICENSE). Corresponding source is available at `/source.zip`. Rebuild that archive after source modifications, or set `SOURCE_URL` to the complete source of the exact running version. Dependency notices remain with distributed packages; Flutter includes its generated notices.
+[AGPL-3.0-only](LICENSE). Copyright Duckling POS contributors. Corresponding source is bundled at `/source.zip` and attached to every release. Preserve dependency notices and the source of the exact running version when redistributing modified images. See [NOTICE](NOTICE) for credits and bundled font licenses.

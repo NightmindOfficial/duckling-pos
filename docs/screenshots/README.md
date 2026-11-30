@@ -14,4 +14,4 @@ Captured during passing browser tests with isolated sample data, then visually i
 | Pickup display      | [Desktop](pickup-desktop.png) · [Fullscreen without navigation](pickup-immersive.png) · [Phone](pickup-mobile.png) · [4K](pickup-4k.png) |
 | Connection recovery | [Reconnect dialog](connection-dialog.png)                                                                                                |
 
-The Duckling artwork shown on the sample business is optional. New installations use neutral branding. Download the personal [full logo](../branding/duckling-coffee-and-company.svg) or [duck symbol](../branding/duckling-symbol.svg).
+New installations use neutral branding.

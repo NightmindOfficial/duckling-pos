@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, rm, readdir } from 'node:fs/promises';
+import { mkdtemp, rm, readdir, writeFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -7,6 +7,8 @@ import { WebSocket } from 'ws';
 import { createApp } from './app.js';
 import { backup } from './backup.js';
 import { restore } from './restore.js';
+import { beforeUpdate } from './maintenance.js';
+import { Store } from './db.js';
 import { acceptance, scheduleOverlaps } from './acceptance.js';
 import { defaultSettings } from './db.js';
 import { sanitizeLogo } from './media.js';
@@ -291,6 +293,9 @@ describe('order correctness', () => {
 });
 it('exports a consistent backup and restores the full order history', async () => {
   const f = await fixture();
+  const logo = `${randomUUID()}.svg`,
+    bytes = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>';
+  await writeFile(path.join(f.dir, 'media', logo), bytes);
   await f.request('POST', '/orders', f.input, f.owner, { 'idempotency-key': randomUUID() });
   const zip = await backup(f.store);
   await expect(restore(zip, f.dir)).rejects.toThrow('Stop the Duckling server');
@@ -305,6 +310,23 @@ it('exports a consistent backup and restores the full order history', async () =
   cleanup.push(() => restored.app.close());
   expect(restored.store.orders()).toEqual(f.store.orders());
   expect(restored.store.products()).toHaveLength(8);
+  expect(await readFile(path.join(target, 'media', logo), 'utf8')).toBe(bytes);
+});
+
+it('requires exclusive access and a quiet queue before making a pre-update backup', async () => {
+  const f = await fixture();
+  await expect(beforeUpdate(f.dir)).rejects.toThrow('Another Duckling process');
+  await f.request('POST', '/orders', f.input, f.owner, { 'idempotency-key': randomUUID() });
+  await f.app.close();
+  await expect(beforeUpdate(f.dir)).rejects.toThrow('unfinished order');
+  const old = new Store(f.dir);
+  old.sqlite.prepare("UPDATE orders SET data=json_set(data,'$.status','completed')").run();
+  const migrations = old.sqlite.prepare('SELECT * FROM migrations').all();
+  old.sqlite.close();
+  expect(await beforeUpdate(f.dir)).toMatch(/\.zip$/);
+  const after = new Store(f.dir);
+  expect(after.sqlite.prepare('SELECT * FROM migrations').all()).toEqual(migrations);
+  after.sqlite.close();
 });
 
 it('pairs read-only displays once and revokes their sessions', async () => {

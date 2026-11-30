@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Duckling POS API",
-    "version": "1.0.0-rc.5"
+    "version": "1.0.0-rc.6"
   },
   "components": {
     "schemas": {}

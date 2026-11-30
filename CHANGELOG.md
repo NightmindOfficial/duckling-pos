@@ -2,6 +2,26 @@
 
 All components share one semantic product version.
 
+## [1.0.0-rc.6] - 2026-11-30
+
+### Changed
+
+- Automatic releases after successful main-branch checks, with strict semantic version/history validation, immutable version tags, draft asset verification, SHA-256 manifests and separate stable/preview image channels.
+- Native amd64/arm64 image smoke tests; publication reuses the exact tested images and shared Flutter build instead of rebuilding after validation.
+- Ready-made registry deployments, optional source-build overlay and a guarded Linux host updater with pre-migration backup and unfinished-order protection.
+- Repository presentation, contribution/issue templates, dependency update configuration and release instructions.
+- Personal branding assets are kept outside version control, Docker builds and source archives; logo upload tests use neutral SVGs.
+
+### Fixed
+
+- SVG business logos are included in database/media backups and survive restoration.
+
+### Deployment compatibility
+
+- Compose service/volume keys are preserved. Compose now pulls published GHCR images; source checkouts use the additional compose.build.yaml overlay. Published deployment downloads contain the repository's actual image address automatically.
+- Local Docker evaluation adds HOST_BIND_IP and HOST_PORT (defaults 127.0.0.1 and 8080), with PUBLIC_ORIGIN defaulting to http://localhost:8080. HTTPS uses DOMAIN as before. Keep existing .env, project name and data volume.
+- No database migration or public API change. The guarded updater is available starting with rc.6; the first upgrade from rc.5 uses an admin backup and manual pull/redeploy.
+
 ## [1.0.0-rc.5] - 2026-11-30
 
 ### Changed
@@ -59,7 +79,7 @@ All components share one semantic product version.
 
 ### Added
 
-- Neutral default branding with configurable full/small SVG or raster logos, business details and accent colour. Personal Duckling SVGs are available in `docs/branding`.
+- Neutral default branding with configurable full/small SVG or raster logos, business details and accent colour.
 - Structured settings with receipt and pickup previews, receipt layout/content controls and responsive pickup configuration.
 - Weekly opening hours with day groups, automatic/manual/closed rules, overnight support and overlap validation.
 - Six-field PIN login for React and Flutter, Unicode-normalized usernames, and account menus.

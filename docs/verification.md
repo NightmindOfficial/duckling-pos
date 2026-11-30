@@ -1,5 +1,7 @@
 # Release candidate verification
 
+This records rc.5 application acceptance. See [rc.6 release infrastructure verification](repository-verification.md) for the newer hosting/release work.
+
 Verified release `1.0.0-rc.5` on 2026-11-30 using Windows, Node.js 22.20.0, Flutter 3.38.3 / Dart 3.10.1, Microsoft Edge and Playwright Firefox 159. Target container runtime is Node.js 26 LTS.
 
 ## Passed

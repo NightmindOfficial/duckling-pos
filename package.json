@@ -1,6 +1,6 @@
 {
   "name": "duckling-pos",
-  "version": "1.0.0-rc.5",
+  "version": "1.0.0-rc.6",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
@@ -23,6 +23,10 @@
     "start": "npm run start -w @duckling/server",
     "test:e2e": "playwright test",
     "release:check": "node scripts/check-release.mjs",
+    "release:metadata": "node scripts/release/metadata.mjs",
+    "release:package": "node scripts/release/package.mjs",
+    "release:test": "node --test scripts/release/tests/release.test.mjs scripts/release/tests/update.test.mjs",
+    "version:set": "node scripts/version.mjs",
     "source": "node scripts/source.mjs"
   },
   "devDependencies": {

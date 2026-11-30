@@ -1,5 +1,4 @@
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
-import path from 'node:path';
 const protection = { 'x-duckling-request': '1' };
 // Reuse a valid owner session for non-login checks, respecting the production IP login limit.
 let ownerCookies: Awaited<ReturnType<BrowserContext['cookies']>> = [];
@@ -71,13 +70,21 @@ test('business logos, theme, receipt preview, schedules and remembered tracking'
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Business name', { exact: true }).fill('Café Füchschen');
   await page.getByLabel('Subtitle', { exact: true }).fill('Kaffee & Gesellschaft');
-  await page
-    .getByLabel('Full logo', { exact: true })
-    .setInputFiles(path.resolve('docs/branding/duckling-coffee-and-company.svg'));
+  await page.getByLabel('Full logo', { exact: true }).setInputFiles({
+    name: 'test-cafe.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 48"><rect width="160" height="48" fill="#204f40"/><text x="12" y="30" fill="white" font-size="22">Test Café</text></svg>',
+    ),
+  });
   await expect(page.locator('.logo-stage img')).toHaveCount(1);
-  await page
-    .getByLabel('Small logo (optional)', { exact: true })
-    .setInputFiles(path.resolve('docs/branding/duckling-symbol.svg'));
+  await page.getByLabel('Small logo (optional)', { exact: true }).setInputFiles({
+    name: 'test-symbol.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" fill="#204f40"/></svg>',
+    ),
+  });
   await expect(page.getByRole('button', { name: 'Save settings', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Save settings', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();

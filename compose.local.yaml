@@ -1,20 +1,21 @@
 services:
   app:
-    build: .
-    image: duckling-pos:1.0.0-rc.5
+    image: ghcr.io/owner/repository:preview
     restart: unless-stopped
     environment:
       NODE_ENV: development
-      PUBLIC_ORIGIN: http://localhost:8080
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:8080}
       COOKIE_SECURE: 'false'
       TRUST_PROXY: '0'
     ports:
-      - '127.0.0.1:8080:3000'
+      - '${HOST_BIND_IP:-127.0.0.1}:${HOST_PORT:-8080}:3000'
     volumes:
       - duckling-data:/data
     read_only: true
     tmpfs: [/tmp]
     security_opt: ['no-new-privileges:true']
     cap_drop: [ALL]
+    stop_grace_period: 45s
+    pids_limit: 256
 volumes:
   duckling-data:

@@ -1,10 +1,17 @@
 # syntax=docker/dockerfile:1
-FROM --platform=$BUILDPLATFORM ghcr.io/cirruslabs/flutter:3.38.3 AS operations
+ARG OPERATIONS_BUILD=source
+FROM --platform=$BUILDPLATFORM ghcr.io/cirruslabs/flutter:3.38.3 AS operations-source
 WORKDIR /build/apps/operations
 COPY apps/operations/pubspec.yaml apps/operations/pubspec.lock ./
 RUN flutter pub get
 COPY apps/operations/ ./
 RUN flutter build web --release --base-href /operations/ --no-web-resources-cdn --pwa-strategy=none
+RUN cp -a build/web /web
+
+# CI builds Flutter once, then tests this exact web artifact on both CPU architectures.
+FROM scratch AS operations-prebuilt
+COPY apps/operations/build/web /web
+FROM operations-${OPERATIONS_BUILD} AS operations
 
 FROM node:26-bookworm-slim AS build
 WORKDIR /app
@@ -16,22 +23,34 @@ COPY packages/contracts/package.json packages/contracts/package.json
 RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build && npm run source
-COPY --from=operations /build/apps/operations/build/web apps/operations/build/web
+COPY --from=operations /web apps/operations/build/web
 RUN npm prune --omit=dev --no-audit --no-fund
 
 FROM node:26-bookworm-slim AS runtime
+ARG PRODUCT_VERSION=development
+ARG VCS_REF=local
+ARG SOURCE_REPOSITORY
+LABEL org.opencontainers.image.title="Duckling POS" \
+      org.opencontainers.image.description="Self-hosted cafe ordering, POS, kitchen and pickup display" \
+      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.version=$PRODUCT_VERSION \
+      org.opencontainers.image.revision=$VCS_REF \
+      org.opencontainers.image.source=$SOURCE_REPOSITORY
 WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DATA_DIR=/data COOKIE_SECURE=true SOURCE_URL=/source.zip
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/package.json ./package.json
-COPY --from=build --chown=node:node /app/apps/server ./apps/server
+COPY --from=build --chown=node:node /app/apps/server/dist ./apps/server/dist
+COPY --from=build --chown=node:node /app/apps/server/migrations ./apps/server/migrations
+COPY --from=build --chown=node:node /app/apps/server/package.json ./apps/server/package.json
 COPY --from=build --chown=node:node /app/apps/web/dist ./apps/web/dist
 COPY --from=build --chown=node:node /app/apps/operations/build/web ./apps/operations/build/web
 COPY --from=build --chown=node:node /app/packages/contracts ./packages/contracts
 COPY --from=build --chown=node:node /app/dist/source.zip ./dist/source.zip
+COPY --from=build --chown=node:node /app/scripts/release/common.mjs ./scripts/release/common.mjs
 RUN mkdir /data && chown node:node /data
 USER node
 VOLUME ["/data"]
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=5 CMD node -e "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node","apps/server/dist/index.js"]

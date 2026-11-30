@@ -65,3 +65,7 @@ The application serves both built clients under one origin. Caddy terminates TLS
 SQLite files and images live on local storage in the data volume. WAL files are not copied as a backup strategy: backups use SQLite's online backup API, then package the snapshot and immutable uploaded image files. Restores validate paths, format, database integrity and migration compatibility while holding the same directory lock as the server. The previous database and images are preserved in a recovery directory before replacement.
 
 Future migrations must be added as new numbered SQL files. Never modify a released migration. A pre-migration database snapshot is created before subsequent migrations. Downgrades use a compatible backup, not automatic reverse migrations.
+
+## Release and deployment artifacts
+
+The main-branch workflow validates version/history, runs application checks, then tests native amd64/arm64 images using one shared Flutter web artifact. Publication loads the exact tested image archives, publishes a draft with verified source/deployment assets, then promotes a stable or preview channel only after the matching GitHub Release exists. See [releasing](RELEASING.md). The optional host updater runs outside the application, uses the old image for an exclusive pre-migration backup and never mounts the Docker socket into the server.

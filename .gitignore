@@ -20,3 +20,7 @@ build/
 *.iml
 apps/operations/android/local.properties
 !apps/operations/pubspec.lock
+.duckling-update.lock
+.duckling-image.*.yaml
+/docs/branding/
+/docs/GITHUB_SETUP.md

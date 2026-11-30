@@ -9,7 +9,12 @@ data
 !.env.example
 **/.dart_tool
 **/build
+!apps/operations/build
+!apps/operations/build/web
+!apps/operations/build/web/**
 test-results
 playwright-report
 coverage
 *.log
+docs/branding/
+docs/GITHUB_SETUP.md

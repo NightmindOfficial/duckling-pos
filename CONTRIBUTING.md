@@ -11,12 +11,24 @@ Keep changes focused and describe user-visible behavior and validation in pull r
 
 Run the README checks. Format TypeScript/React/CSS/docs with `npx prettier --write .` and Flutter with `dart format lib test`. API changes require regenerated schemas and DTOs.
 
-## Releases
+## Checks
 
-All application manifests, contracts, Flutter version, API info and Compose tags share one `MAJOR.MINOR.PATCH` product version. Update CHANGELOG together; prereleases use identifiers such as `1.0.0-rc.1`.
+```sh
+npm run check
+npm test
+npm run release:test
+npm run release:check
+npx prettier --check .
+```
 
-After 1.0, incompatible documented REST, WebSocket or deployment/configuration changes require a major release. Compatible features increment minor; compatible fixes increment patch. Internal refactoring does not create a new public API version.
+For API changes, regenerate contracts and format generated Dart. Run `flutter analyze`, `flutter test` and `dart format --output=none --set-exit-if-changed lib test` in `apps/operations`. Build both web clients before browser checks; run `npm run test:e2e` and the focused Firefox cases from the release guide. All fixture databases must be temporary.
 
-The tag-triggered release workflow runs checks and builds multi-platform images. Promote a candidate to stable only after browser, device and installation acceptance.
+## Branches and releases
 
-Contributions are under AGPL-3.0-only. Preserve third-party notices and avoid incompatible copied code. No contributor agreement is required.
+Use a fresh branch for a focused change; `dev` and `development` are supported integration branches, `main` is the release branch. PRs describe resulting behavior, validation and API/database/environment compatibility. Review shipped scope and the target version before release.
+
+All components share one semantic product version. Run `npm run version:set -- VERSION`, write CHANGELOG, regenerate contracts and commit the result. Documentation/tests/CI-tool changes alone do not require a new product release; shipped code/config changes do. CI validates this against the PR base and release history.
+
+After merging to `main`, green checks publish pending versions automatically with tested images and verified downloads. Do not create tags manually or overwrite released artifacts. See [release guide](docs/RELEASING.md) and [hosting](docs/operations.md).
+
+Contributions are under AGPL-3.0-only. Preserve third-party notices and avoid incompatible copied code. No contributor agreement is required. Follow the [community conduct](CODE_OF_CONDUCT.md).
