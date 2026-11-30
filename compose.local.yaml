@@ -1,0 +1,20 @@
+services:
+  app:
+    build: .
+    image: duckling-pos:1.0.0-rc.5
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      PUBLIC_ORIGIN: http://localhost:8080
+      COOKIE_SECURE: 'false'
+      TRUST_PROXY: '0'
+    ports:
+      - '127.0.0.1:8080:3000'
+    volumes:
+      - duckling-data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+volumes:
+  duckling-data:

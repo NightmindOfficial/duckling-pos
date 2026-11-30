@@ -1,0 +1,37 @@
+services:
+  app:
+    build: .
+    image: duckling-pos:1.0.0-rc.5
+    restart: unless-stopped
+    environment:
+      PUBLIC_ORIGIN: https://${DOMAIN:?Set DOMAIN to your café hostname}
+      COOKIE_SECURE: 'true'
+      TRUST_PROXY: '1'
+      SOURCE_URL: /source.zip
+    volumes:
+      - duckling-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN to your café hostname}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+volumes:
+  duckling-data:
+  caddy-data:
+  caddy-config:

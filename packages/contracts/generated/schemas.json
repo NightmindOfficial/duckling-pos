@@ -1,0 +1,1641 @@
+{
+  "Settings": {
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+      "name",
+      "subtitle",
+      "logo",
+      "smallLogo",
+      "address",
+      "contact",
+      "accentColor",
+      "pricesEnabled",
+      "autoAccept",
+      "acceptanceMode",
+      "acceptanceSchedule",
+      "outsideSchedule",
+      "detailedPreparation",
+      "display",
+      "receipt",
+      "isOpen",
+      "currency",
+      "timezone",
+      "locale"
+    ],
+    "properties": {
+      "name": {
+        "minLength": 1,
+        "maxLength": 80,
+        "type": "string"
+      },
+      "subtitle": {
+        "maxLength": 160,
+        "type": "string"
+      },
+      "logo": {
+        "maxLength": 200,
+        "type": "string"
+      },
+      "smallLogo": {
+        "maxLength": 200,
+        "type": "string"
+      },
+      "address": {
+        "maxLength": 500,
+        "type": "string"
+      },
+      "contact": {
+        "maxLength": 300,
+        "type": "string"
+      },
+      "accentColor": {
+        "pattern": "^#[0-9a-fA-F]{6}$",
+        "type": "string"
+      },
+      "pricesEnabled": {
+        "type": "boolean"
+      },
+      "autoAccept": {
+        "type": "boolean"
+      },
+      "acceptanceMode": {
+        "anyOf": [
+          {
+            "const": "manual",
+            "type": "string"
+          },
+          {
+            "const": "always",
+            "type": "string"
+          },
+          {
+            "const": "schedule",
+            "type": "string"
+          }
+        ]
+      },
+      "acceptanceSchedule": {
+        "maxItems": 100,
+        "type": "array",
+        "items": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "days",
+            "mode",
+            "start",
+            "end"
+          ],
+          "properties": {
+            "days": {
+              "minItems": 1,
+              "maxItems": 7,
+              "uniqueItems": true,
+              "type": "array",
+              "items": {
+                "minimum": 0,
+                "maximum": 6,
+                "type": "integer"
+              }
+            },
+            "mode": {
+              "anyOf": [
+                {
+                  "const": "automatic",
+                  "type": "string"
+                },
+                {
+                  "const": "manual",
+                  "type": "string"
+                },
+                {
+                  "const": "closed",
+                  "type": "string"
+                }
+              ]
+            },
+            "start": {
+              "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+              "type": "string"
+            },
+            "end": {
+              "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "outsideSchedule": {
+        "anyOf": [
+          {
+            "const": "manual",
+            "type": "string"
+          },
+          {
+            "const": "closed",
+            "type": "string"
+          },
+          {
+            "const": "automatic",
+            "type": "string"
+          }
+        ]
+      },
+      "detailedPreparation": {
+        "type": "boolean"
+      },
+      "display": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "subtitle",
+          "footer",
+          "layout",
+          "background",
+          "columns",
+          "numberSize",
+          "animationSeconds",
+          "showLogo",
+          "showClock"
+        ],
+        "properties": {
+          "title": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "subtitle": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "footer": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "layout": {
+            "anyOf": [
+              {
+                "const": "split",
+                "type": "string"
+              },
+              {
+                "const": "ready",
+                "type": "string"
+              }
+            ]
+          },
+          "background": {
+            "anyOf": [
+              {
+                "const": "accent",
+                "type": "string"
+              },
+              {
+                "const": "light",
+                "type": "string"
+              }
+            ]
+          },
+          "columns": {
+            "minimum": 1,
+            "maximum": 6,
+            "type": "integer"
+          },
+          "numberSize": {
+            "minimum": 42,
+            "maximum": 120,
+            "type": "integer"
+          },
+          "animationSeconds": {
+            "minimum": 3,
+            "maximum": 20,
+            "type": "integer"
+          },
+          "showLogo": {
+            "type": "boolean"
+          },
+          "showClock": {
+            "type": "boolean"
+          }
+        }
+      },
+      "receipt": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "logo",
+          "logoWidth",
+          "paperWidth",
+          "fontSize",
+          "alignment",
+          "divider",
+          "title",
+          "header",
+          "footer",
+          "showName",
+          "showSubtitle",
+          "showAddress",
+          "showContact",
+          "showDate",
+          "showStatus",
+          "showOptions",
+          "showItemNotes",
+          "showOrderNote",
+          "showPrices",
+          "showSource",
+          "showTrackingLink",
+          "compact"
+        ],
+        "properties": {
+          "logo": {
+            "anyOf": [
+              {
+                "const": "full",
+                "type": "string"
+              },
+              {
+                "const": "small",
+                "type": "string"
+              },
+              {
+                "const": "none",
+                "type": "string"
+              }
+            ]
+          },
+          "logoWidth": {
+            "minimum": 40,
+            "maximum": 280,
+            "type": "integer"
+          },
+          "paperWidth": {
+            "anyOf": [
+              {
+                "const": "58",
+                "type": "string"
+              },
+              {
+                "const": "80",
+                "type": "string"
+              },
+              {
+                "const": "a4",
+                "type": "string"
+              }
+            ]
+          },
+          "fontSize": {
+            "minimum": 10,
+            "maximum": 20,
+            "type": "integer"
+          },
+          "alignment": {
+            "anyOf": [
+              {
+                "const": "left",
+                "type": "string"
+              },
+              {
+                "const": "center",
+                "type": "string"
+              }
+            ]
+          },
+          "divider": {
+            "anyOf": [
+              {
+                "const": "solid",
+                "type": "string"
+              },
+              {
+                "const": "dashed",
+                "type": "string"
+              },
+              {
+                "const": "none",
+                "type": "string"
+              }
+            ]
+          },
+          "title": {
+            "maxLength": 100,
+            "type": "string"
+          },
+          "header": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "footer": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "showName": {
+            "type": "boolean"
+          },
+          "showSubtitle": {
+            "type": "boolean"
+          },
+          "showAddress": {
+            "type": "boolean"
+          },
+          "showContact": {
+            "type": "boolean"
+          },
+          "showDate": {
+            "type": "boolean"
+          },
+          "showStatus": {
+            "type": "boolean"
+          },
+          "showOptions": {
+            "type": "boolean"
+          },
+          "showItemNotes": {
+            "type": "boolean"
+          },
+          "showOrderNote": {
+            "type": "boolean"
+          },
+          "showPrices": {
+            "type": "boolean"
+          },
+          "showSource": {
+            "type": "boolean"
+          },
+          "showTrackingLink": {
+            "type": "boolean"
+          },
+          "compact": {
+            "type": "boolean"
+          }
+        }
+      },
+      "isOpen": {
+        "type": "boolean"
+      },
+      "currency": {
+        "pattern": "^[A-Z]{3}$",
+        "type": "string"
+      },
+      "timezone": {
+        "maxLength": 80,
+        "type": "string"
+      },
+      "locale": {
+        "anyOf": [
+          {
+            "const": "de",
+            "type": "string"
+          },
+          {
+            "const": "en",
+            "type": "string"
+          }
+        ]
+      }
+    }
+  },
+  "Category": {
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+      "id",
+      "name",
+      "sort",
+      "color"
+    ],
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "minLength": 1,
+        "maxLength": 80,
+        "type": "string"
+      },
+      "sort": {
+        "type": "integer"
+      },
+      "color": {
+        "pattern": "^#[0-9a-fA-F]{6}$",
+        "type": "string"
+      }
+    }
+  },
+  "Product": {
+    "type": "object",
+    "required": [
+      "name",
+      "description",
+      "categoryId",
+      "price",
+      "available",
+      "archived",
+      "image",
+      "color",
+      "sort",
+      "groups",
+      "id",
+      "version"
+    ],
+    "properties": {
+      "name": {
+        "minLength": 1,
+        "maxLength": 120,
+        "type": "string"
+      },
+      "description": {
+        "maxLength": 1000,
+        "type": "string"
+      },
+      "categoryId": {
+        "type": "string"
+      },
+      "price": {
+        "minimum": 0,
+        "maximum": 100000,
+        "type": "integer"
+      },
+      "available": {
+        "type": "boolean"
+      },
+      "archived": {
+        "type": "boolean"
+      },
+      "image": {
+        "maxLength": 200,
+        "type": "string"
+      },
+      "color": {
+        "pattern": "^#[0-9a-fA-F]{6}$",
+        "type": "string"
+      },
+      "sort": {
+        "type": "integer"
+      },
+      "preparationSeconds": {
+        "minimum": 0,
+        "maximum": 86400,
+        "type": "integer"
+      },
+      "groups": {
+        "maxItems": 10,
+        "type": "array",
+        "items": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "min",
+            "max",
+            "options"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "minLength": 1,
+              "maxLength": 80,
+              "type": "string"
+            },
+            "min": {
+              "minimum": 0,
+              "maximum": 20,
+              "type": "integer"
+            },
+            "max": {
+              "minimum": 1,
+              "maximum": 20,
+              "type": "integer"
+            },
+            "options": {
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "id",
+                  "name",
+                  "price"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "type": "string"
+                  },
+                  "price": {
+                    "minimum": 0,
+                    "maximum": 100000,
+                    "type": "integer"
+                  },
+                  "defaultActive": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "id": {
+        "type": "string"
+      },
+      "version": {
+        "type": "integer"
+      }
+    }
+  },
+  "Option": {
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+      "id",
+      "name",
+      "price"
+    ],
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "minLength": 1,
+        "maxLength": 80,
+        "type": "string"
+      },
+      "price": {
+        "minimum": 0,
+        "maximum": 100000,
+        "type": "integer"
+      },
+      "defaultActive": {
+        "type": "boolean"
+      }
+    }
+  },
+  "OptionGroup": {
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+      "id",
+      "name",
+      "min",
+      "max",
+      "options"
+    ],
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "minLength": 1,
+        "maxLength": 80,
+        "type": "string"
+      },
+      "min": {
+        "minimum": 0,
+        "maximum": 20,
+        "type": "integer"
+      },
+      "max": {
+        "minimum": 1,
+        "maximum": 20,
+        "type": "integer"
+      },
+      "options": {
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "price"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "minLength": 1,
+              "maxLength": 80,
+              "type": "string"
+            },
+            "price": {
+              "minimum": 0,
+              "maximum": 100000,
+              "type": "integer"
+            },
+            "defaultActive": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  },
+  "Checkout": {
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+      "items",
+      "note"
+    ],
+    "properties": {
+      "items": {
+        "minItems": 1,
+        "maxItems": 50,
+        "type": "array",
+        "items": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "productId",
+            "version",
+            "quantity",
+            "optionIds",
+            "note"
+          ],
+          "properties": {
+            "productId": {
+              "type": "string"
+            },
+            "version": {
+              "type": "integer"
+            },
+            "quantity": {
+              "minimum": 1,
+              "maximum": 20,
+              "type": "integer"
+            },
+            "optionIds": {
+              "maxItems": 100,
+              "uniqueItems": true,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "maxLength": 300,
+              "type": "string"
+            }
+          }
+        }
+      },
+      "note": {
+        "maxLength": 500,
+        "type": "string"
+      }
+    }
+  },
+  "Transition": {
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+      "status",
+      "version"
+    ],
+    "properties": {
+      "status": {
+        "anyOf": [
+          {
+            "const": "pending",
+            "type": "string"
+          },
+          {
+            "const": "accepted",
+            "type": "string"
+          },
+          {
+            "const": "preparing",
+            "type": "string"
+          },
+          {
+            "const": "ready",
+            "type": "string"
+          },
+          {
+            "const": "completed",
+            "type": "string"
+          },
+          {
+            "const": "rejected",
+            "type": "string"
+          },
+          {
+            "const": "cancelled",
+            "type": "string"
+          }
+        ]
+      },
+      "version": {
+        "minimum": 1,
+        "type": "integer"
+      }
+    }
+  },
+  "Credentials": {
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+      "username",
+      "password"
+    ],
+    "properties": {
+      "username": {
+        "minLength": 2,
+        "maxLength": 50,
+        "type": "string"
+      },
+      "password": {
+        "minLength": 12,
+        "maxLength": 200,
+        "type": "string"
+      }
+    }
+  },
+  "Order": {
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+      "id",
+      "number",
+      "status",
+      "version",
+      "source",
+      "items",
+      "note",
+      "total",
+      "pricesEnabled",
+      "currency",
+      "createdAt",
+      "updatedAt",
+      "history"
+    ],
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "number": {
+        "type": "integer"
+      },
+      "status": {
+        "anyOf": [
+          {
+            "const": "pending",
+            "type": "string"
+          },
+          {
+            "const": "accepted",
+            "type": "string"
+          },
+          {
+            "const": "preparing",
+            "type": "string"
+          },
+          {
+            "const": "ready",
+            "type": "string"
+          },
+          {
+            "const": "completed",
+            "type": "string"
+          },
+          {
+            "const": "rejected",
+            "type": "string"
+          },
+          {
+            "const": "cancelled",
+            "type": "string"
+          }
+        ]
+      },
+      "version": {
+        "type": "integer"
+      },
+      "source": {
+        "anyOf": [
+          {
+            "const": "pos",
+            "type": "string"
+          },
+          {
+            "const": "guest",
+            "type": "string"
+          }
+        ]
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "productId",
+            "name",
+            "quantity",
+            "unitPrice",
+            "options",
+            "note"
+          ],
+          "properties": {
+            "productId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "quantity": {
+              "type": "integer"
+            },
+            "unitPrice": {
+              "type": "integer"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "id",
+                  "name",
+                  "price"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "price": {
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "note": {
+              "type": "string"
+            },
+            "preparationSeconds": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "note": {
+        "type": "string"
+      },
+      "total": {
+        "type": "integer"
+      },
+      "pricesEnabled": {
+        "type": "boolean"
+      },
+      "currency": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "type": "string"
+      },
+      "history": {
+        "type": "array",
+        "items": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "status",
+            "at",
+            "actor"
+          ],
+          "properties": {
+            "status": {
+              "anyOf": [
+                {
+                  "const": "pending",
+                  "type": "string"
+                },
+                {
+                  "const": "accepted",
+                  "type": "string"
+                },
+                {
+                  "const": "preparing",
+                  "type": "string"
+                },
+                {
+                  "const": "ready",
+                  "type": "string"
+                },
+                {
+                  "const": "completed",
+                  "type": "string"
+                },
+                {
+                  "const": "rejected",
+                  "type": "string"
+                },
+                {
+                  "const": "cancelled",
+                  "type": "string"
+                }
+              ]
+            },
+            "at": {
+              "type": "string"
+            },
+            "actor": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "editingUntil": {
+        "type": "string"
+      },
+      "preparationSeconds": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "preparationStartedAt": {
+        "type": "string"
+      }
+    }
+  },
+  "Catalog": {
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+      "products",
+      "categories",
+      "settings"
+    ],
+    "properties": {
+      "products": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "description",
+            "categoryId",
+            "price",
+            "available",
+            "archived",
+            "image",
+            "color",
+            "sort",
+            "groups",
+            "id",
+            "version"
+          ],
+          "properties": {
+            "name": {
+              "minLength": 1,
+              "maxLength": 120,
+              "type": "string"
+            },
+            "description": {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            "categoryId": {
+              "type": "string"
+            },
+            "price": {
+              "minimum": 0,
+              "maximum": 100000,
+              "type": "integer"
+            },
+            "available": {
+              "type": "boolean"
+            },
+            "archived": {
+              "type": "boolean"
+            },
+            "image": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "color": {
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "type": "string"
+            },
+            "sort": {
+              "type": "integer"
+            },
+            "preparationSeconds": {
+              "minimum": 0,
+              "maximum": 86400,
+              "type": "integer"
+            },
+            "groups": {
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "id",
+                  "name",
+                  "min",
+                  "max",
+                  "options"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "type": "string"
+                  },
+                  "min": {
+                    "minimum": 0,
+                    "maximum": 20,
+                    "type": "integer"
+                  },
+                  "max": {
+                    "minimum": 1,
+                    "maximum": 20,
+                    "type": "integer"
+                  },
+                  "options": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "name",
+                        "price"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "minLength": 1,
+                          "maxLength": 80,
+                          "type": "string"
+                        },
+                        "price": {
+                          "minimum": 0,
+                          "maximum": 100000,
+                          "type": "integer"
+                        },
+                        "defaultActive": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "id": {
+              "type": "string"
+            },
+            "version": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "categories": {
+        "type": "array",
+        "items": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "sort",
+            "color"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "minLength": 1,
+              "maxLength": 80,
+              "type": "string"
+            },
+            "sort": {
+              "type": "integer"
+            },
+            "color": {
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "settings": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "subtitle",
+          "logo",
+          "smallLogo",
+          "address",
+          "contact",
+          "accentColor",
+          "pricesEnabled",
+          "autoAccept",
+          "acceptanceMode",
+          "acceptanceSchedule",
+          "outsideSchedule",
+          "detailedPreparation",
+          "display",
+          "receipt",
+          "isOpen",
+          "currency",
+          "timezone",
+          "locale"
+        ],
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "maxLength": 80,
+            "type": "string"
+          },
+          "subtitle": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "logo": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "smallLogo": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "address": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "contact": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "accentColor": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "pricesEnabled": {
+            "type": "boolean"
+          },
+          "autoAccept": {
+            "type": "boolean"
+          },
+          "acceptanceMode": {
+            "anyOf": [
+              {
+                "const": "manual",
+                "type": "string"
+              },
+              {
+                "const": "always",
+                "type": "string"
+              },
+              {
+                "const": "schedule",
+                "type": "string"
+              }
+            ]
+          },
+          "acceptanceSchedule": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "days",
+                "mode",
+                "start",
+                "end"
+              ],
+              "properties": {
+                "days": {
+                  "minItems": 1,
+                  "maxItems": 7,
+                  "uniqueItems": true,
+                  "type": "array",
+                  "items": {
+                    "minimum": 0,
+                    "maximum": 6,
+                    "type": "integer"
+                  }
+                },
+                "mode": {
+                  "anyOf": [
+                    {
+                      "const": "automatic",
+                      "type": "string"
+                    },
+                    {
+                      "const": "manual",
+                      "type": "string"
+                    },
+                    {
+                      "const": "closed",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "start": {
+                  "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                  "type": "string"
+                },
+                "end": {
+                  "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "outsideSchedule": {
+            "anyOf": [
+              {
+                "const": "manual",
+                "type": "string"
+              },
+              {
+                "const": "closed",
+                "type": "string"
+              },
+              {
+                "const": "automatic",
+                "type": "string"
+              }
+            ]
+          },
+          "detailedPreparation": {
+            "type": "boolean"
+          },
+          "display": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "title",
+              "subtitle",
+              "footer",
+              "layout",
+              "background",
+              "columns",
+              "numberSize",
+              "animationSeconds",
+              "showLogo",
+              "showClock"
+            ],
+            "properties": {
+              "title": {
+                "maxLength": 120,
+                "type": "string"
+              },
+              "subtitle": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "footer": {
+                "maxLength": 200,
+                "type": "string"
+              },
+              "layout": {
+                "anyOf": [
+                  {
+                    "const": "split",
+                    "type": "string"
+                  },
+                  {
+                    "const": "ready",
+                    "type": "string"
+                  }
+                ]
+              },
+              "background": {
+                "anyOf": [
+                  {
+                    "const": "accent",
+                    "type": "string"
+                  },
+                  {
+                    "const": "light",
+                    "type": "string"
+                  }
+                ]
+              },
+              "columns": {
+                "minimum": 1,
+                "maximum": 6,
+                "type": "integer"
+              },
+              "numberSize": {
+                "minimum": 42,
+                "maximum": 120,
+                "type": "integer"
+              },
+              "animationSeconds": {
+                "minimum": 3,
+                "maximum": 20,
+                "type": "integer"
+              },
+              "showLogo": {
+                "type": "boolean"
+              },
+              "showClock": {
+                "type": "boolean"
+              }
+            }
+          },
+          "receipt": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "logo",
+              "logoWidth",
+              "paperWidth",
+              "fontSize",
+              "alignment",
+              "divider",
+              "title",
+              "header",
+              "footer",
+              "showName",
+              "showSubtitle",
+              "showAddress",
+              "showContact",
+              "showDate",
+              "showStatus",
+              "showOptions",
+              "showItemNotes",
+              "showOrderNote",
+              "showPrices",
+              "showSource",
+              "showTrackingLink",
+              "compact"
+            ],
+            "properties": {
+              "logo": {
+                "anyOf": [
+                  {
+                    "const": "full",
+                    "type": "string"
+                  },
+                  {
+                    "const": "small",
+                    "type": "string"
+                  },
+                  {
+                    "const": "none",
+                    "type": "string"
+                  }
+                ]
+              },
+              "logoWidth": {
+                "minimum": 40,
+                "maximum": 280,
+                "type": "integer"
+              },
+              "paperWidth": {
+                "anyOf": [
+                  {
+                    "const": "58",
+                    "type": "string"
+                  },
+                  {
+                    "const": "80",
+                    "type": "string"
+                  },
+                  {
+                    "const": "a4",
+                    "type": "string"
+                  }
+                ]
+              },
+              "fontSize": {
+                "minimum": 10,
+                "maximum": 20,
+                "type": "integer"
+              },
+              "alignment": {
+                "anyOf": [
+                  {
+                    "const": "left",
+                    "type": "string"
+                  },
+                  {
+                    "const": "center",
+                    "type": "string"
+                  }
+                ]
+              },
+              "divider": {
+                "anyOf": [
+                  {
+                    "const": "solid",
+                    "type": "string"
+                  },
+                  {
+                    "const": "dashed",
+                    "type": "string"
+                  },
+                  {
+                    "const": "none",
+                    "type": "string"
+                  }
+                ]
+              },
+              "title": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "header": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "footer": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "showName": {
+                "type": "boolean"
+              },
+              "showSubtitle": {
+                "type": "boolean"
+              },
+              "showAddress": {
+                "type": "boolean"
+              },
+              "showContact": {
+                "type": "boolean"
+              },
+              "showDate": {
+                "type": "boolean"
+              },
+              "showStatus": {
+                "type": "boolean"
+              },
+              "showOptions": {
+                "type": "boolean"
+              },
+              "showItemNotes": {
+                "type": "boolean"
+              },
+              "showOrderNote": {
+                "type": "boolean"
+              },
+              "showPrices": {
+                "type": "boolean"
+              },
+              "showSource": {
+                "type": "boolean"
+              },
+              "showTrackingLink": {
+                "type": "boolean"
+              },
+              "compact": {
+                "type": "boolean"
+              }
+            }
+          },
+          "isOpen": {
+            "type": "boolean"
+          },
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "timezone": {
+            "maxLength": 80,
+            "type": "string"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "const": "de",
+                "type": "string"
+              },
+              {
+                "const": "en",
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      "ordering": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "isOpen",
+          "autoAccept",
+          "inSchedule"
+        ],
+        "properties": {
+          "isOpen": {
+            "type": "boolean"
+          },
+          "autoAccept": {
+            "type": "boolean"
+          },
+          "inSchedule": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  },
+  "DisplayOrder": {
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+      "id",
+      "number",
+      "status",
+      "createdAt"
+    ],
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "number": {
+        "type": "integer"
+      },
+      "status": {
+        "anyOf": [
+          {
+            "const": "pending",
+            "type": "string"
+          },
+          {
+            "const": "accepted",
+            "type": "string"
+          },
+          {
+            "const": "preparing",
+            "type": "string"
+          },
+          {
+            "const": "ready",
+            "type": "string"
+          },
+          {
+            "const": "completed",
+            "type": "string"
+          },
+          {
+            "const": "rejected",
+            "type": "string"
+          },
+          {
+            "const": "cancelled",
+            "type": "string"
+          }
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    }
+  },
+  "Session": {
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+      "kind"
+    ],
+    "properties": {
+      "kind": {
+        "type": "string"
+      },
+      "username": {
+        "type": "string"
+      },
+      "role": {
+        "type": "string"
+      }
+    }
+  }
+}

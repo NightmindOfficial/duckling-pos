@@ -1,0 +1,15 @@
+.git
+node_modules
+**/node_modules
+**/dist
+dist
+data
+.env
+.env.*
+!.env.example
+**/.dart_tool
+**/build
+test-results
+playwright-report
+coverage
+*.log

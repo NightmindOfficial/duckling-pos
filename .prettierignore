@@ -1,0 +1,10 @@
+node_modules
+dist
+build
+data
+package-lock.json
+packages/contracts/generated
+apps/operations
+test-results
+playwright-report
+LICENSE

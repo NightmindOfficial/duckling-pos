@@ -1,0 +1,23 @@
+name: Bug report
+description: Report a reproducible Duckling problem. Keep secrets and customer data out.
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Duckling version
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps and observed behavior
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+  - type: textarea
+    id: environment
+    attributes:
+      label: Host, browser and device

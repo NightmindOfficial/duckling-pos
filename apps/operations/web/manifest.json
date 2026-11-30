@@ -1,0 +1,13 @@
+{
+  "name": "Duckling Operations",
+  "short_name": "Duckling",
+  "start_url": "/operations/",
+  "scope": "/operations/",
+  "display": "standalone",
+  "background_color": "#faf8f2",
+  "theme_color": "#204f40",
+  "description": "Point of sale, kitchen and pickup displays for your café.",
+  "orientation": "any",
+  "prefer_related_applications": false,
+  "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}]
+}

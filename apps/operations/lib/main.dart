@@ -1,0 +1,881 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import 'core/venue_logo.dart';
+import 'core/models.dart';
+import 'core/pin_fields.dart';
+import 'core/order_alerts_cubit.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'core/api.dart';
+import 'core/browser.dart';
+import 'core/l10n.dart';
+import 'core/repository.dart';
+import 'core/order_repository.dart';
+import 'core/session_cubit.dart';
+import 'core/theme.dart';
+import 'features/cart/cart_bloc.dart';
+import 'features/display/display_cubit.dart';
+import 'features/display/display_screen.dart';
+import 'features/kitchen/kitchen_bloc.dart';
+import 'features/kitchen/kitchen_screen.dart';
+import 'features/pos/pos_screen.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final preferences = await SharedPreferences.getInstance();
+  runApp(
+    DucklingApp(
+      repository: OperationsRepository(DucklingApi()),
+      preferences: preferences,
+    ),
+  );
+}
+
+class DucklingApp extends StatefulWidget {
+  final OperationsRepository repository;
+  final SharedPreferences preferences;
+  const DucklingApp({
+    super.key,
+    required this.repository,
+    required this.preferences,
+  });
+  @override
+  State<DucklingApp> createState() => _DucklingAppState();
+}
+
+class _DucklingAppState extends State<DucklingApp> {
+  SemanticsHandle? semanticsHandle;
+  late String language;
+  late String initialFragment;
+  bool loading = true;
+  String? _accent;
+  ThemeData? _theme;
+  ThemeData themeFor(String? accent) {
+    if (_theme == null || accent != _accent) {
+      _accent = accent;
+      _theme = ducklingTheme(accent == null ? green : productColor(accent));
+    }
+    return _theme!;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    initialFragment = Uri.base.fragment;
+    installSoundUnlock(
+      onReady: () {
+        if (mounted) setState(() {});
+      },
+    );
+    semanticsHandle = SemanticsBinding.instance.ensureSemantics();
+    language = widget.preferences.getString('duckling.language') ?? 'de';
+    unawaited(
+      widget.repository.start().whenComplete(() {
+        if (mounted) {
+          setState(() {
+            loading = false;
+            if (widget.preferences.getString('duckling.language') == null) {
+              language =
+                  widget.repository.current.catalog?.settings.locale ?? 'de';
+            }
+          });
+        }
+      }),
+    );
+  }
+
+  @override
+  void dispose() {
+    semanticsHandle?.dispose();
+    unawaited(widget.repository.close());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepositoryProvider.value(
+    value: widget.repository,
+    child: MultiBlocProvider(
+      providers: [
+        BlocProvider(create: (_) => SessionCubit(widget.repository)),
+        BlocProvider(create: (_) => KitchenBloc(widget.repository)),
+        BlocProvider(create: (_) => OrderAlertsCubit(widget.repository)),
+        BlocProvider(create: (_) => DisplayCubit(widget.repository)),
+        BlocProvider(
+          create: (_) => CartBloc(
+            RemoteOrderRepository(widget.repository.api),
+            PreferencesDraftStorage(widget.preferences),
+          ),
+        ),
+      ],
+      child: Builder(
+        builder: (context) {
+          final appearance = context.select<SessionCubit, (String?, String?)>(
+            (c) => (c.state.settings?.name, c.state.settings?.accentColor),
+          );
+          return MaterialApp(
+            title: 'Operations · ${appearance.$1 ?? 'POS'}',
+            initialRoute: '/',
+            debugShowCheckedModeBanner: false,
+            theme: themeFor(appearance.$2),
+            locale: Locale(language),
+            supportedLocales: const [Locale('de'), Locale('en')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            builder: (context, child) => Stack(
+              children: [
+                child!,
+                if (context.select<SessionCubit, bool>(
+                  (c) => c.state.unreachable,
+                )) ...[
+                  const ModalBarrier(dismissible: false, color: Colors.black54),
+                  PopScope(
+                    canPop: false,
+                    child: Center(
+                      child: AlertDialog(
+                        title: Text(tr(context, 'Connection interrupted')),
+                        content: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const CircularProgressIndicator(),
+                            const SizedBox(height: 24),
+                            Text(
+                              tr(
+                                context,
+                                'The server is currently unreachable. We are reconnecting automatically. Please keep this window open; your current entries will stay here.',
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            Text(tr(context, 'Reconnecting…')),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            home: loading || appearance.$1 == null
+                ? const Scaffold(
+                    body: Center(child: CircularProgressIndicator()),
+                  )
+                : OperationsShell(
+                    initialFragment: initialFragment,
+                    language: language,
+                    toggleLanguage: () {
+                      setState(() => language = language == 'de' ? 'en' : 'de');
+                      widget.preferences.setString(
+                        'duckling.language',
+                        language,
+                      );
+                    },
+                  ),
+          );
+        },
+      ),
+    ),
+  );
+}
+
+class OperationsShell extends StatefulWidget {
+  final String initialFragment;
+  final String language;
+  final VoidCallback toggleLanguage;
+  const OperationsShell({
+    super.key,
+    required this.initialFragment,
+    required this.language,
+    required this.toggleLanguage,
+  });
+  @override
+  State<OperationsShell> createState() => _OperationsShellState();
+}
+
+class _OperationsShellState extends State<OperationsShell> {
+  late String mode;
+  bool sound = true;
+  bool immersive = isFullscreen();
+  StreamSubscription<bool>? fullscreenSubscription;
+  @override
+  void initState() {
+    super.initState();
+    mode = widget.initialFragment.replaceFirst('/', '');
+    fullscreenSubscription = fullscreenChanges().listen((value) {
+      if (mounted) setState(() => immersive = value);
+    });
+  }
+
+  @override
+  void dispose() {
+    fullscreenSubscription?.cancel();
+    super.dispose();
+  }
+
+  void select(String value) {
+    setRoute(value);
+    setState(() => mode = value);
+  }
+
+  @override
+  Widget build(
+    BuildContext context,
+  ) => BlocBuilder<SessionCubit, OperationsSnapshot>(
+    builder: (context, snapshot) {
+      if (snapshot.session == null) {
+        return LoginScreen(
+          pairingCode: widget.initialFragment.startsWith('/pair/')
+              ? widget.initialFragment.substring(6)
+              : null,
+        );
+      }
+      if (snapshot.session!.kind == 'display') {
+        return const Scaffold(body: DisplayScreen());
+      }
+      if (mode.startsWith('pair/')) {
+        return LoginScreen(pairingCode: mode.substring(5));
+      }
+      final chef = snapshot.session!.role == 'kitchen';
+      final selected = chef
+          ? (mode == 'display' ? 'display' : 'kitchen')
+          : ['pos', 'orders', 'kitchen', 'display'].contains(mode)
+          ? mode
+          : 'pos';
+      final modes = [
+        if (!chef) ('pos', Icons.point_of_sale_outlined, 'New order'),
+        if (!chef) ('orders', Icons.receipt_long_outlined, 'Orders'),
+        ('kitchen', Icons.coffee_outlined, 'Kitchen'),
+        ('display', Icons.tv_outlined, 'Pickup display'),
+      ];
+      final size = MediaQuery.sizeOf(context),
+          mobile = size.width < 700,
+          extended = size.width >= 1280;
+      final pending = snapshot.orders
+          .where((o) => o.status == 'pending')
+          .length;
+      final kitchenCount = snapshot.orders
+          .where((o) => ['accepted', 'preparing', 'ready'].contains(o.status))
+          .length;
+      int badge(String key) => key == 'orders'
+          ? pending
+          : key == 'kitchen'
+          ? kitchenCount
+          : 0;
+      if (selected == 'display' && immersive) {
+        return const Scaffold(body: DisplayScreen());
+      }
+      Widget destination((String, IconData, String) item) {
+        final active = selected == item.$1;
+        return Tooltip(
+          excludeFromSemantics: true,
+          message: tr(context, item.$3),
+          child: Semantics(
+            label: tr(context, item.$3),
+            button: true,
+            selected: active,
+            excludeSemantics: true,
+            onTap: () => select(item.$1),
+            child: InkWell(
+              onTap: () => select(item.$1),
+              borderRadius: BorderRadius.circular(8),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                height: 58,
+                margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: EdgeInsets.symmetric(horizontal: extended ? 16 : 0),
+                decoration: BoxDecoration(
+                  color: active
+                      ? Theme.of(
+                          context,
+                        ).colorScheme.primary.withValues(alpha: .12)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  mainAxisAlignment: extended
+                      ? MainAxisAlignment.start
+                      : MainAxisAlignment.center,
+                  children: [
+                    Badge(
+                      isLabelVisible: badge(item.$1) > 0,
+                      label: Text('${badge(item.$1)}'),
+                      child: Icon(
+                        item.$2,
+                        color: active
+                            ? Theme.of(context).colorScheme.primary
+                            : ink,
+                        size: 24,
+                      ),
+                    ),
+                    if (extended) ...[
+                      const SizedBox(width: 15),
+                      Expanded(
+                        child: Text(
+                          tr(context, item.$3),
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: active
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: ink,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      final content = Column(
+        children: [
+          if (selected != 'display')
+            Container(
+              height: 76,
+              padding: EdgeInsets.symmetric(horizontal: mobile ? 14 : 24),
+              decoration: const BoxDecoration(
+                border: Border(bottom: BorderSide(color: line)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      snapshot.settings?.name ?? 'POS',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: mobile ? 20 : 25,
+                      ),
+                    ),
+                  ),
+                  if (!mobile) ...[
+                    Icon(
+                      snapshot.connected ? Icons.circle : Icons.wifi_off,
+                      size: 11,
+                      color: snapshot.connected
+                          ? const Color(0xff3d7452)
+                          : const Color(0xff996626),
+                    ),
+                    const SizedBox(width: 7),
+                    Text(
+                      tr(
+                        context,
+                        snapshot.connected ? 'Live' : 'Reconnecting…',
+                      ),
+                      style: const TextStyle(color: muted, fontSize: 12),
+                    ),
+                    const SizedBox(width: 14),
+                  ],
+                  IconButton(
+                    tooltip: tr(
+                      context,
+                      !sound
+                          ? 'Sound off'
+                          : soundIsReady()
+                          ? 'Sound on'
+                          : 'Tap to enable sound',
+                    ),
+                    icon: Icon(
+                      !sound
+                          ? Icons.volume_off_outlined
+                          : soundIsReady()
+                          ? Icons.volume_up_outlined
+                          : Icons.volume_mute_outlined,
+                      size: 22,
+                    ),
+                    onPressed: () async {
+                      if (sound && !soundIsReady()) {
+                        try {
+                          await prepareSound();
+                        } catch (_) {}
+                      } else {
+                        sound = !sound;
+                        setSoundEnabled(sound);
+                        if (sound) await prepareSound();
+                      }
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: tr(context, 'Account'),
+                    onSelected: (_) =>
+                        unawaited(context.read<SessionCubit>().logout()),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'logout',
+                        child: Row(
+                          children: [
+                            const Icon(Icons.logout, size: 18),
+                            const SizedBox(width: 10),
+                            Text(tr(context, 'Sign out')),
+                          ],
+                        ),
+                      ),
+                    ],
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 10,
+                        horizontal: 8,
+                      ),
+                      child: Row(
+                        children: [
+                          if (!mobile)
+                            Text(
+                              snapshot.session!.username ?? '',
+                              style: const TextStyle(fontSize: 14),
+                            ),
+                          const SizedBox(width: 10),
+                          CircleAvatar(
+                            radius: 18,
+                            child: Text(
+                              (snapshot.session!.username ?? '?')
+                                  .characters
+                                  .first
+                                  .toUpperCase(),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: switch (selected) {
+              'orders' => const KitchenScreen(allOrders: true),
+              'kitchen' => const KitchenScreen(),
+              'display' => const DisplayScreen(),
+              _ => const PosScreen(),
+            },
+          ),
+        ],
+      );
+      return BlocListener<OrderAlertsCubit, OrderAlertsState>(
+        listener: (context, state) {
+          if (selected == 'display') return;
+          final incoming = state.alerts
+              .where((alert) => !chef || alert.order.status != 'pending')
+              .toList();
+          if (incoming.isEmpty) return;
+          final priority = incoming.where(
+            (a) => ['cancelled', 'rejected'].contains(a.action),
+          );
+          final alert = priority.isNotEmpty ? priority.first : incoming.first;
+          if (sound) playChime(alert.action);
+          if (selected != 'pos') return;
+          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 8),
+              backgroundColor: ink,
+              content: Text(
+                '${tr(context, alert.action == 'created'
+                    ? 'New order received'
+                    : alert.action == 'edited'
+                    ? 'Order updated'
+                    : statusLabel(alert.order.status))}: ${incoming.map((a) => "#${a.order.number.toString().padLeft(3, '0')}").join(' · ')}',
+              ),
+              action: SnackBarAction(
+                label: tr(context, 'View'),
+                textColor: const Color(0xfff6d997),
+                onPressed: () => select(chef ? 'kitchen' : 'orders'),
+              ),
+            ),
+          );
+        },
+        child: Scaffold(
+          bottomNavigationBar: mobile
+              ? NavigationBar(
+                  height: 70,
+                  selectedIndex: modes.indexWhere(
+                    (item) => item.$1 == selected,
+                  ),
+                  onDestinationSelected: (index) => select(modes[index].$1),
+                  destinations: [
+                    for (final item in modes)
+                      NavigationDestination(
+                        icon: Badge(
+                          isLabelVisible: badge(item.$1) > 0,
+                          label: Text('${badge(item.$1)}'),
+                          child: Icon(item.$2),
+                        ),
+                        label: tr(
+                          context,
+                          item.$1 == 'pos'
+                              ? 'POS'
+                              : item.$1 == 'display'
+                              ? 'Display'
+                              : item.$3,
+                        ),
+                      ),
+                  ],
+                )
+              : null,
+          body: mobile
+              ? content
+              : Row(
+                  children: [
+                    Container(
+                      width: extended ? 240 : 80,
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        border: Border(right: BorderSide(color: line)),
+                      ),
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 23),
+                          VenueLogo(
+                            path:
+                                snapshot.settings?.smallLogo.isNotEmpty == true
+                                ? snapshot.settings!.smallLogo
+                                : snapshot.settings?.logo ?? '',
+                            width: extended ? 150 : 54,
+                            height: 50,
+                          ),
+                          const SizedBox(height: 28),
+                          for (final item in modes) destination(item),
+                          const Spacer(),
+                          if (snapshot.session!.role == 'admin')
+                            IconButton(
+                              onPressed: openAdmin,
+                              tooltip: tr(context, 'Open administration'),
+                              icon: const Icon(Icons.settings_outlined),
+                            ),
+                          TextButton(
+                            onPressed: widget.toggleLanguage,
+                            child: Text(widget.language.toUpperCase()),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 18),
+                            child: Text(
+                              productVersion,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: muted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(child: content),
+                  ],
+                ),
+        ),
+      );
+    },
+  );
+}
+
+class LoginScreen extends StatefulWidget {
+  final String? pairingCode;
+  const LoginScreen({super.key, this.pairingCode});
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final username = TextEditingController(), password = TextEditingController();
+  final form = GlobalKey<FormState>();
+  String? error;
+  bool busy = false, pinMode = false;
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(pinKey);
+    if (widget.pairingCode != null) unawaited(pair());
+  }
+
+  bool pinKey(KeyEvent event) {
+    if (context.read<SessionCubit>().state.unreachable ||
+        !pinMode ||
+        busy ||
+        event is! KeyDownEvent ||
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isAltPressed) {
+      return false;
+    }
+    final char = event.character;
+    if (char != null && RegExp(r'^\d$').hasMatch(char)) {
+      changePin('${password.text}$char');
+      return true;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.backspace) {
+      changePin(
+        password.text.isEmpty
+            ? ''
+            : password.text.substring(0, password.text.length - 1),
+      );
+      return true;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      changePin('');
+      return true;
+    }
+    return false;
+  }
+
+  void changePin(String value) {
+    if (busy) return;
+    setState(
+      () => password.text = value.length > 6 ? value.substring(0, 6) : value,
+    );
+    if (RegExp(r'^\d{6}$').hasMatch(password.text)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !busy) unawaited(login());
+      });
+    }
+  }
+
+  Future<void> pair() async {
+    setState(() => busy = true);
+    try {
+      await context.read<SessionCubit>().pair(widget.pairingCode!);
+      setRoute('display');
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> login() async {
+    if (busy) return;
+    if (!form.currentState!.validate()) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      if (pinMode) {
+        await context.read<SessionCubit>().loginPin(password.text);
+      } else {
+        await context.read<SessionCubit>().login(username.text, password.text);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          error = e.toString();
+          if (pinMode) password.clear();
+        });
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(pinKey);
+    username.dispose();
+    password.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(30),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              VenueLogo(
+                path: context.watch<SessionCubit>().state.settings?.logo ?? '',
+                width: 240,
+                height: 90,
+              ),
+              Text(
+                context.watch<SessionCubit>().state.settings?.name ?? 'POS',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontFamily: 'Lora', fontSize: 34),
+              ),
+              const SizedBox(height: 40),
+              Text(
+                tr(
+                  context,
+                  widget.pairingCode != null && busy
+                      ? 'Pairing display…'
+                      : 'Welcome back',
+                ),
+                style: Theme.of(context).textTheme.headlineLarge,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                tr(context, 'A good day starts here.'),
+                style: const TextStyle(color: muted),
+              ),
+              const SizedBox(height: 30),
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 20),
+                  child: Text(
+                    error!,
+                    style: const TextStyle(color: Colors.red),
+                  ),
+                ),
+              SegmentedButton<bool>(
+                segments: [
+                  ButtonSegment(
+                    value: false,
+                    label: Text(tr(context, 'Password')),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    label: Text(tr(context, 'Quick PIN login')),
+                  ),
+                ],
+                selected: {pinMode},
+                onSelectionChanged: (selection) => setState(() {
+                  pinMode = selection.first;
+                  password.clear();
+                  error = null;
+                }),
+              ),
+              const SizedBox(height: 22),
+              Form(
+                key: form,
+                child: Column(
+                  children: [
+                    if (!pinMode)
+                      TextFormField(
+                        controller: username,
+                        autofillHints: const [AutofillHints.username],
+                        decoration: InputDecoration(
+                          labelText: tr(context, 'Username'),
+                        ),
+                        validator: (value) => value == null || value.isEmpty
+                            ? tr(context, 'Required')
+                            : null,
+                      ),
+                    const SizedBox(height: 20),
+                    if (pinMode)
+                      PinFields(
+                        value: password.text,
+                        enabled: !busy,
+                        onChanged: changePin,
+                      )
+                    else
+                      TextFormField(
+                        controller: password,
+                        onChanged: (_) => setState(() {}),
+                        obscureText: true,
+                        autofillHints: pinMode
+                            ? null
+                            : const [AutofillHints.password],
+                        keyboardType: pinMode
+                            ? TextInputType.number
+                            : TextInputType.visiblePassword,
+                        inputFormatters: pinMode
+                            ? [
+                                FilteringTextInputFormatter.digitsOnly,
+                                LengthLimitingTextInputFormatter(6),
+                              ]
+                            : null,
+                        decoration: InputDecoration(
+                          labelText: tr(
+                            context,
+                            pinMode ? 'Your 6-digit PIN' : 'Password',
+                          ),
+                        ),
+                        onFieldSubmitted: (_) {
+                          if (!busy) unawaited(login());
+                        },
+                        validator: (value) => value == null || value.isEmpty
+                            ? tr(context, 'Required')
+                            : null,
+                      ),
+                  ],
+                ),
+              ),
+              if (pinMode)
+                Padding(
+                  padding: const EdgeInsets.only(top: 20),
+                  child: GridView.count(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    crossAxisCount: 3,
+                    childAspectRatio: 1.9,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    children: [
+                      for (final key in [
+                        '1',
+                        '2',
+                        '3',
+                        '4',
+                        '5',
+                        '6',
+                        '7',
+                        '8',
+                        '9',
+                        'C',
+                        '0',
+                        'delete',
+                      ])
+                        OutlinedButton(
+                          onPressed: busy
+                              ? null
+                              : () {
+                                  if (key == 'C') {
+                                    changePin('');
+                                  } else if (key == 'delete') {
+                                    if (password.text.isNotEmpty) {
+                                      changePin(
+                                        password.text.substring(
+                                          0,
+                                          password.text.length - 1,
+                                        ),
+                                      );
+                                    }
+                                  } else if (password.text.length < 6) {
+                                    changePin('${password.text}$key');
+                                  }
+                                },
+                          child: key == 'delete'
+                              ? Icon(
+                                  Icons.backspace_outlined,
+                                  semanticLabel: tr(context, 'Delete digit'),
+                                )
+                              : Text(key, style: const TextStyle(fontSize: 24)),
+                        ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 25),
+              FilledButton(
+                onPressed:
+                    busy ||
+                        (pinMode && !RegExp(r'^\d{6}$').hasMatch(password.text))
+                    ? null
+                    : login,
+                child: Text(tr(context, busy ? 'Connecting…' : 'Sign in')),
+              ),
+              const SizedBox(height: 15),
+              TextButton(
+                onPressed: openAdmin,
+                child: Text(tr(context, 'Open administration')),
+              ),
+              const Text(
+                productVersion,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: muted),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}

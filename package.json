@@ -1,0 +1,36 @@
+{
+  "name": "duckling-pos",
+  "version": "1.0.0-rc.5",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "workspaces": [
+    "apps/server",
+    "apps/web",
+    "packages/contracts"
+  ],
+  "scripts": {
+    "predev": "npm run build -w @duckling/contracts",
+    "dev": "concurrently -k -n server,web \"npm run dev -w @duckling/server\" \"npm run dev -w @duckling/web\"",
+    "build": "npm run build -w @duckling/contracts && npm run build -w @duckling/web && npm run build -w @duckling/server",
+    "pretest": "npm run build -w @duckling/contracts",
+    "test": "npm run test -w @duckling/server && npm run test -w @duckling/web",
+    "check": "npm run check --workspaces --if-present",
+    "contracts": "npm run build -w @duckling/contracts && tsx scripts/generate-contracts.ts",
+    "start": "npm run start -w @duckling/server",
+    "test:e2e": "playwright test",
+    "release:check": "node scripts/check-release.mjs",
+    "source": "node scripts/source.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "@types/node": "^22.19.0",
+    "concurrently": "^9.2.1",
+    "prettier": "^3.10.1",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}

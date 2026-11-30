@@ -1,0 +1,221 @@
+import { useEffect, useRef, useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import type { Catalog, Order } from '@duckling/contracts';
+import { api, checkoutInput, errorMessage, validOptions, type CartLine } from './lib';
+import { ErrorBox, Modal } from './components';
+import { useLocale } from './i18n';
+import { ProductPicker } from './shop';
+
+/** A renewable server lease prevents staff transitions throughout editing, not only on save. */
+export function OrderEditor({
+  token,
+  order,
+  onClose,
+  onSaved,
+}: {
+  token: string;
+  order: Order;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { t } = useLocale();
+  const [catalog, setCatalog] = useState<Catalog>(),
+    [lines, setLines] = useState<CartLine[]>([]),
+    [note, setNote] = useState(order.note),
+    [error, setError] = useState(''),
+    [busy, setBusy] = useState(false),
+    [lease, setLease] = useState<{ lease: string; order: Order }>(),
+    [picker, setPicker] = useState(''),
+    [starting, setStarting] = useState(true);
+  const current = useRef(lease);
+  current.current = lease;
+  useEffect(() => {
+    let active = true;
+    let owned: string | undefined;
+    void (async () => {
+      try {
+        const c = await api.editCatalog(token);
+        // StrictMode replays effects. Do not acquire a lease for the discarded mount.
+        if (!active) return;
+        const lock = await api.beginEdit(token, order.version);
+        owned = lock.lease;
+        if (!active) {
+          await api.endEdit(token, lock.lease);
+          return;
+        }
+        setLease(lock);
+        setCatalog(c);
+        setLines(
+          lock.order.items.map((item) => {
+            const product = c.products.find((p) => p.id === item.productId);
+            if (!product) throw new Error(t('A product is no longer available.'));
+            return {
+              id: crypto.randomUUID(),
+              product,
+              quantity: item.quantity,
+              optionIds: item.options.map((o) => o.id),
+              note: item.note,
+            };
+          }),
+        );
+      } catch (e) {
+        if (active) setError(errorMessage(e));
+      } finally {
+        if (active) setStarting(false);
+      }
+    })();
+    const timer = setInterval(() => {
+      const lock = current.current;
+      if (lock)
+        void api
+          .beginEdit(token, lock.order.version, lock.lease)
+          .then((next) => {
+            if (active) setLease(next);
+          })
+          .catch((e) => {
+            if (active) {
+              setError(errorMessage(e));
+              setLease(undefined);
+            }
+          });
+    }, 20000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      if (owned) void api.endEdit(token, owned).catch(() => {});
+    };
+  }, [token, order.id]);
+  async function save() {
+    if (!lease) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.saveEdit(
+        token,
+        lease.order.version,
+        lease.lease,
+        checkoutInput({ lines, note, key: '' }),
+      );
+      setLease(undefined);
+      onSaved();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const product = catalog?.products.find((p) => p.id === picker);
+  const invalid =
+    !lines.length ||
+    lines.some(
+      (line) =>
+        !line.product.available ||
+        !Number.isInteger(line.quantity) ||
+        line.quantity < 1 ||
+        line.quantity > 20 ||
+        !validOptions(line.product, line.optionIds),
+    );
+  return (
+    <>
+      <Modal
+        title={t('Edit order')}
+        onClose={() => {
+          if (!busy) onClose();
+        }}
+      >
+        <p className="note-callout" role="status">
+          {t(
+            starting
+              ? 'Reserving your order…'
+              : lease
+                ? 'Your order is reserved while you edit. Staff cannot accept it yet.'
+                : 'Editing is unavailable. Close this window and try again.',
+          )}
+        </p>
+        <ErrorBox message={error} />
+        {catalog && lease && (
+          <>
+            {lines.map((line, i) => (
+              <div className="edit-order-line" key={line.id}>
+                <div>
+                  <strong>{line.product.name}</strong>
+                  <small>
+                    {line.product.groups
+                      .flatMap((g) => g.options)
+                      .filter((o) => line.optionIds.includes(o.id))
+                      .map((o) => o.name)
+                      .join(' · ')}
+                  </small>
+                </div>
+                <label>
+                  {t('Quantity')}
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={line.quantity}
+                    onChange={(e) =>
+                      setLines((v) =>
+                        v.map((l, j) => (j === i ? { ...l, quantity: Number(e.target.value) } : l)),
+                      )
+                    }
+                  />
+                </label>
+                <button
+                  className="icon-button danger"
+                  aria-label={t('Remove')}
+                  onClick={() => setLines((v) => v.filter((_, j) => j !== i))}
+                >
+                  <Trash2 size={18} />
+                </button>
+                <label className="edit-line-note">
+                  {t('Note')}
+                  <input
+                    maxLength={300}
+                    value={line.note}
+                    onChange={(e) =>
+                      setLines((v) =>
+                        v.map((l, j) => (j === i ? { ...l, note: e.target.value } : l)),
+                      )
+                    }
+                  />
+                </label>
+              </div>
+            ))}
+            <label>
+              {t('Add a product')}
+              <select value="" onChange={(e) => setPicker(e.target.value)}>
+                <option value="">{t('Choose a product')}</option>
+                {catalog.products
+                  .filter((p) => p.available && !p.archived)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              {t('Order note')}
+              <textarea maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+            <button className="primary full" disabled={busy || invalid} onClick={() => void save()}>
+              {t(busy ? 'Loading…' : 'Save changes')}
+            </button>
+          </>
+        )}
+      </Modal>
+      {product && catalog && (
+        <ProductPicker
+          product={product}
+          catalog={catalog}
+          onClose={() => setPicker('')}
+          onAdd={(line) => {
+            setLines((v) => [...v, line]);
+            setPicker('');
+          }}
+        />
+      )}
+    </>
+  );
+}

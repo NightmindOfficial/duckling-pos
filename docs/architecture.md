@@ -1,0 +1,67 @@
+# Architecture
+
+Duckling is one deployable application with a SQLite database and two browser clients. A deployment represents one café and one preparation queue. There is one backend writer, not one database per browser.
+
+```mermaid
+flowchart LR
+    Guest[React guest shop and tracking] --> Proxy[Caddy HTTPS]
+    Admin[React administration] --> Proxy
+    Staff[Flutter POS and kitchen] --> Proxy
+    Display[Flutter pickup display] --> Proxy
+    Proxy --> API[Fastify REST and WebSocket]
+    API --> DB[(SQLite WAL)]
+    API --> Media[Product images and backups]
+```
+
+## Boundaries
+
+- `apps/server`: authentication, authorization, catalog, order rules, persistence, backups and serving the built clients.
+- `apps/web`: React/TypeScript guest shop, checkout, tracking, printable confirmations and administration.
+- `apps/operations`: Flutter/BLoC POS, order acceptance, kitchen board and pickup display. No native application is shipped in this release.
+- `packages/contracts`: TypeBox schemas, shared TypeScript types/client, and generated OpenAPI and JSON schemas.
+
+Run `npm run contracts` after changing API schemas. The generator fails on unsupported types and writes typed Dart DTOs. Run `dart format apps/operations/lib/core/generated` before committing generated changes. TypeScript requests use the shared client and schema-derived catalog/checkout types. Dart requests use a typed transport and the generated DTOs.
+
+## Flutter state flow
+
+Widgets send events to `CartBloc` and `KitchenBloc`. The cart owns draft and submission state; the kitchen owns command progress and errors. `SessionCubit` and `DisplayCubit` observe authorized snapshots from `OperationsRepository`. Blocs never depend on other blocs. Repositories and transports have no `BuildContext`; generated DTOs contain no Flutter imports.
+
+`DraftStorage` and conditional HTTP/browser adapters isolate persistence and platform features. Android can reuse these features, but native authentication, packaging and device testing remain future work.
+
+## Order consistency
+
+The server validates product versions, availability, option selections and quantities. It calculates all money using integer minor units. Each order snapshots product and option names and prices. Catalog changes cannot rewrite past orders.
+
+Order creation allocates a global increasing number, saves the order, writes audit history and records the idempotency result in one SQLite transaction. An idempotency key is scoped to the staff user or invitation. Reusing a key with a different payload is rejected. Tracking tokens are derived from a database-held secret and order ID; only their hashes are indexed.
+
+Clients persist the exact checkout payload before sending. An ambiguous network result freezes editing and retries the original key and payload. A definite client error unlocks the draft. A changed menu requires an explicit cart review.
+
+Order state is enforced on the server:
+
+```text
+pending → accepted → preparing (optional) → ready → completed
+pending → rejected / cancelled
+accepted / preparing / ready → cancelled
+```
+
+POS orders start accepted. Guest orders start pending unless automatic acceptance is enabled. Guests can cancel while pending, and edit pending orders or an accepted order still in the optional queue. Editing acquires a renewable 60-second SQLite lease. Status transitions reject active leases; acquisition, revision checks, saving and release are transactional. Kitchen accounts can advance or cancel preparation, but cannot accept or reject requests. Status commands compare the expected version, so competing devices cannot silently overwrite one another.
+
+## Realtime and recovery
+
+WebSocket messages are invalidation notifications, never order records. Clients fetch role-filtered state on connection, change notification, focus (React) and every 30 seconds. Flutter queues a second refresh if a notification arrives during a fetch. Dropped connections retry with bounded exponential backoff. Clients retain stale data while indicating connection loss and wait for server confirmation of writes.
+
+Each connection is authorized by an HttpOnly session or an individual tracking capability. The pickup API exposes only order ID, number, state and creation time. Tracking strips staff usernames, including lease/edit responses. The tracking capability authorizes its editing catalog and eligible edits without a separate guest cookie. Public order numbers are not access credentials.
+
+Both clients use API responses as their primary connectivity signal and probe health during inactivity or suspected failure. A single delayed request does not block the interface: health probes confirm loss, with a six-second startup grace and a two-second grace for an established connection. Any successful response clears the dialog immediately and retries startup reads. Authentication and request-limit errors are handled separately; health probes are exempt from the API request budget. Flutter observes transport health through its repository and publishes immutable connection snapshots. Its alert cubit compares active orders and a bounded set of recent terminal orders, so cancellation and collection have distinct sounds. Both clients coalesce resource reloads and avoid reloading unrelated catalog/team data for an orders-only invalidation.
+
+One role-scoped bootstrap response initializes the guest shop or operations application. Concurrent identical reads share only the in-flight request and mutations invalidate that sharing scope. Bootstrap/socket revisions avoid a redundant first refresh while detecting changes across subscription startup. The POS selects primitive appearance values and preserves its theme until the accent changes. See [performance measurements](performance.md) for the Firefox/Vite comparison and reproduction commands.
+
+Preparation duration is optional product metadata, snapshotted per order item and summed with quantity. The server records the actual preparation start; both clients derive countdowns from that absolute timestamp. No state transition is triggered by timer expiry. The administration archive uses an indexed order-number cursor, with a maximum page size of 100. Product grid reordering checks the complete product ID/version set before an atomic sort update.
+
+## Deployment and maintenance
+
+The application serves both built clients under one origin. Caddy terminates TLS and forwards WebSockets. Only the proxy is exposed in the production Compose file. The app trusts exactly one proxy hop in that deployment; direct development mode trusts none.
+
+SQLite files and images live on local storage in the data volume. WAL files are not copied as a backup strategy: backups use SQLite's online backup API, then package the snapshot and immutable uploaded image files. Restores validate paths, format, database integrity and migration compatibility while holding the same directory lock as the server. The previous database and images are preserved in a recovery directory before replacement.
+
+Future migrations must be added as new numbered SQL files. Never modify a released migration. A pre-migration database snapshot is created before subsequent migrations. Downgrades use a compatible backup, not automatic reverse migrations.
