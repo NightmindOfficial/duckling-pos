@@ -8,13 +8,13 @@ class ConnectionMonitor {
   final Duration reconnectGrace, startupGrace;
   bool unreachable = false, _succeeded = false, _elapsed = false;
   int _failures = 0;
-  Timer? _grace, _retry, _firstCheck;
+  Timer? _grace, _retry;
   ConnectionMonitor({
     required this.changed,
     required this.check,
     this.recovered,
-    this.reconnectGrace = const Duration(seconds: 2),
-    this.startupGrace = const Duration(seconds: 6),
+    this.reconnectGrace = const Duration(seconds: 3),
+    this.startupGrace = const Duration(seconds: 8),
   });
   void success() {
     final retryData = _failures > 0;
@@ -25,7 +25,6 @@ class ConnectionMonitor {
     _grace = null;
     _retry?.cancel();
     _retry = null;
-    _firstCheck?.cancel();
     if (unreachable) {
       unreachable = false;
       changed(false);
@@ -41,8 +40,7 @@ class ConnectionMonitor {
         _elapsed = true;
         _publish();
       });
-      _firstCheck = Timer(const Duration(milliseconds: 200), check);
-      _retry = Timer.periodic(const Duration(seconds: 1), (_) => check());
+      _retry = Timer.periodic(const Duration(seconds: 4), (_) => check());
     }
     _publish();
   }
@@ -57,6 +55,5 @@ class ConnectionMonitor {
   void close() {
     _grace?.cancel();
     _retry?.cancel();
-    _firstCheck?.cancel();
   }
 }

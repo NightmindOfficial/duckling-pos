@@ -6,12 +6,20 @@ import 'repository.dart';
 class OrderAlert {
   final Order order;
   final bool created, edited;
-  String get action => created
-      ? 'created'
-      : edited
-      ? 'edited'
-      : order.status;
-  const OrderAlert(this.order, {this.created = false, this.edited = false});
+  final String? overrideAction;
+  String get action =>
+      overrideAction ??
+      (created
+          ? 'created'
+          : edited
+          ? 'edited'
+          : order.status);
+  const OrderAlert(
+    this.order, {
+    this.created = false,
+    this.edited = false,
+    this.overrideAction,
+  });
 }
 
 class OrderAlertsState {
@@ -24,16 +32,25 @@ class OrderAlertsCubit extends Cubit<OrderAlertsState> {
   late final StreamSubscription<OperationsSnapshot> subscription;
   Map<String, Order> known;
   String? user;
-  OrderAlertsCubit(OperationsRepository repository)
-    : known = {
-        for (final order in repository.current.recentOrders) order.id: order,
-      },
-      user = repository.current.session?.username,
-      super(const OrderAlertsState()) {
+  late final Timer timer;
+  final Set<String> warned = {};
+  final Map<String, DateTime> overdue = {};
+  final DateTime Function() now;
+  OrderAlertsCubit(
+    OperationsRepository repository, {
+    DateTime Function()? clock,
+  }) : now = clock ?? DateTime.now,
+       known = {
+         for (final order in repository.current.recentOrders) order.id: order,
+       },
+       user = repository.current.session?.username,
+       super(const OrderAlertsState()) {
     subscription = repository.snapshots.listen((snapshot) {
       final currentUser = snapshot.session?.username;
       if (currentUser != user) {
         user = currentUser;
+        warned.clear();
+        overdue.clear();
         known = {for (final order in snapshot.recentOrders) order.id: order};
         return;
       }
@@ -44,7 +61,7 @@ class OrderAlertsCubit extends Cubit<OrderAlertsState> {
         final edited =
             previous != null &&
             order.status == previous.status &&
-            ['pending', 'accepted'].contains(order.status) &&
+            ['pending', 'accepted', 'preparing'].contains(order.status) &&
             order.updatedAt != previous.updatedAt;
         if ((previous == null &&
                 ![
@@ -69,9 +86,60 @@ class OrderAlertsCubit extends Cubit<OrderAlertsState> {
         );
       }
     });
+    timer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => checkTime(repository.current),
+    );
   }
+  void checkTime(OperationsSnapshot snapshot) {
+    if (snapshot.session?.kind != 'staff' ||
+        snapshot.unreachable ||
+        snapshot.error != null) {
+      return;
+    }
+    final alerts = <OrderAlert>[];
+    final active = <String>{};
+    for (final order in snapshot.orders) {
+      if (order.preparationStartedAt == null ||
+          !['accepted', 'preparing'].contains(order.status)) {
+        continue;
+      }
+      final estimate = order.preparationSeconds ?? 0;
+      if (estimate <= 0) continue;
+      final key =
+          '${order.id}:${order.preparationStartedAt}:${order.preparationSeconds}';
+      active.add(key);
+      final remaining =
+          estimate -
+          now()
+              .difference(DateTime.parse(order.preparationStartedAt!))
+              .inSeconds;
+      if (remaining <= 0) {
+        if (overdue[key] == null ||
+            now().difference(overdue[key]!).inSeconds >= 25) {
+          overdue[key] = now();
+          warned.add(key);
+          alerts.add(OrderAlert(order, overrideAction: 'overdue'));
+        }
+      } else if (remaining <= (estimate * .2).clamp(5, 60) && warned.add(key)) {
+        alerts.add(OrderAlert(order, overrideAction: 'expiring'));
+      }
+    }
+    warned.removeWhere((key) => !active.contains(key));
+    overdue.removeWhere((key, _) => !active.contains(key));
+    if (alerts.isNotEmpty) {
+      emit(
+        OrderAlertsState(
+          alerts: List.unmodifiable(alerts),
+          sequence: state.sequence + 1,
+        ),
+      );
+    }
+  }
+
   @override
   Future<void> close() async {
+    timer.cancel();
     await subscription.cancel();
     return super.close();
   }

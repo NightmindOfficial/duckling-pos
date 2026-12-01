@@ -85,16 +85,14 @@ test('invitation → checkout → Flutter preparation → pickup → printable r
   const displayContext = await browser.newContext();
   const display = await displayContext.newPage();
   await display.goto(pair.url);
-  await expect(
-    display.getByText(String(order.number).padStart(3, '0'), { exact: true }),
-  ).toBeVisible({ timeout: 45000 });
+  await expect(display.getByText(order.pickupCode, { exact: true })).toBeVisible({
+    timeout: 45000,
+  });
   await expect(display.getByText('Flat White', { exact: true })).toHaveCount(0);
   await display.screenshot({ path: 'test-results/pickup-desktop.png', fullPage: true });
   await operations.getByRole('button', { name: 'Abgeholt', exact: true }).click();
   await expect(guest.getByRole('heading', { name: 'Collected' })).toBeVisible();
-  await expect(
-    display.getByText(String(order.number).padStart(3, '0'), { exact: true }),
-  ).toHaveCount(0);
+  await expect(display.getByText(order.pickupCode, { exact: true })).toHaveCount(0);
   await guest.getByRole('link', { name: 'Open receipt' }).click();
   await expect(guest.getByText('Order confirmation', { exact: true })).toBeVisible();
   await expect(guest.getByText('Extra lovely please', { exact: false })).toBeVisible();
@@ -171,7 +169,7 @@ test('mobile shop stays within 360px and supports the complete cart', async ({ p
 
 test('admin edits the catalog and a barista creates a POS order', async ({ page, browser }) => {
   await signIn(page);
-  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Products', exact: true }).click();
   await page.getByRole('button', { name: 'New category', exact: true }).click();
   await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Seasonal');
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
@@ -184,12 +182,13 @@ test('admin edits the catalog and a barista creates a POS order', async ({ page,
     .getByRole('combobox', { name: 'Category', exact: true })
     .selectOption({ label: 'Seasonal' });
   await editor.getByLabel(/^Price/).fill('4.20');
+  await editor.getByRole('button', { name: /^Options/ }).click();
   await editor.getByRole('button', { name: 'Add group', exact: true }).click();
   await editor.getByLabel('Option group', { exact: true }).fill('Milk');
   await editor.getByLabel('Minimum', { exact: true }).fill('1');
   await editor.getByRole('button', { name: 'Add option', exact: true }).click();
-  await editor.getByRole('textbox', { name: 'Name', exact: true }).last().fill('Oat milk');
-  await editor.getByLabel('Extra price', { exact: true }).fill('0.30');
+  await editor.getByRole('textbox', { name: 'Option name', exact: true }).last().fill('Oat milk');
+  await editor.getByLabel(/^Extra price/).fill('0.30');
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor).toHaveCount(0);
   const row = page

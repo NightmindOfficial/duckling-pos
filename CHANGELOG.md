@@ -2,6 +2,153 @@
 
 All components share one semantic product version.
 
+## [1.0.0-rc.17] - 2026-12-01
+
+### Changed
+
+- Image property chips use premeasured, single-line labels with fixed height and staged position/width transitions. Highlight badges keep row spacing; the touch property legend follows the products.
+- Guest baskets and review use larger titles, prices and totals, paired edit/remove icons and a clearer quantity stepper. Method choices are animated accessible cards and explanations name the unsupported method.
+- Catalog availability switches keep a stable Available label.
+- Receipt pages subscribe to live order/settings changes, including private tracking links and staff receipt URLs.
+- Successful guest checkout shows a branded full-screen coffee/check animation and pickup code before tracking. The sequence can be skipped, respects reduced motion and saves the tracking link before playing.
+
+## [1.0.0-rc.16] - 2026-12-01
+
+### Changed
+
+- Guest review remains reachable with invalid carts. Checkout computes shared order methods, disables unsupported choices with explanations, and offers per-position editing/removal to resolve incompatible configurations without clearing the basket.
+- Product and option restrictions use icon chips. POS highlights incompatible products and basket positions, explains blocked checkout and confirms method changes when adding restricted products or selecting options.
+- Image property chips collapse to circular icons and expand on pointer hover/keyboard focus. Touch devices show a property legend; detail/editor chips remain expanded with consistent spacing.
+- A single product method is inherited by all options. Their method controls are hidden and redundant restrictions are cleared on save; legacy contradictory option restrictions no longer override the product.
+- Printed receipts omit active status labels while retaining configured terminal status labels. Screen previews remain unchanged.
+- Operations adds a role-scoped Controls page below Pickup display. Baristas and administrators can pause/re-enable guest ordering through a narrow endpoint without modifying acceptance schedules or other settings.
+
+## [1.0.0-rc.15] - 2026-12-01
+
+### Changed
+
+- Guest property filters start collapsed and find feasible option-based properties. Menu chips distinguish guaranteed properties from dashed “possible” properties; mutually exclusive options cannot satisfy incompatible combined filters.
+- Product highlights use switches with live badge previews; property cards preview their chips. Option availability/defaults use stable switch labels, and options accept negative price adjustments with non-negative final product prices.
+- POS order methods use compact “To Go” labels. Products and options can restrict their order methods, enforced at checkout and during edits/additions.
+- The Prices package optionally enables staff percentage/fixed discounts for individual positions or entire orders. Order methods optionally grants automatic takeaway discounts. Pricing and discount policies are snapshotted, receipts itemize deductions, and ambiguous retries retain the original body.
+- Staff cancellations and rejections offer optional preset/free-text reasons, shown in tracking and receipts. The uncollected preset is restricted to ready orders.
+- Guest menu, greetings and checkout copy are editable in German and English. A dedicated tracker appearance tab configures each status, shared copy, animations, progress, details, history, actions, sizing and presentation.
+- Receipt printing and the Prices package’s Taxes subsection appear as coming-soon placeholders.
+
+## [1.0.0-rc.14] - 2026-12-01
+
+### Changed
+
+- Business small logos become browser favicons, with the default icon restored when removed. Guest and admin footers include a linked, current-year nightmind.dev copyright.
+- Guest product properties use distinct colours and icons, and can be combined as filters across categories, search and Signature Picks. Category buttons and secondary guest copy are larger.
+- The optional Order methods package records dine-in/takeaway choices from guest checkout and the POS basket, preserving them on tickets, tracking, receipts and history. The server requires a choice when enabled.
+- Package toggles and direct catalog availability/Signature Picks controls use accessible switches. Highlights move to a dedicated product-editor tab. Product context menus support duplication, archiving/restoration and confirmed deletion.
+- Account menus open on hover and close when leaving, while retaining keyboard/touch use. POS dark mode is stored per user and uses adaptive staff surfaces, controls and status colours; pickup-display branding remains independent.
+- Remove decorative administration pre-headings and the web reconnection kicker. Existing configurable guest placeholders and spotlight text remain unchanged.
+
+## [1.0.0-rc.13] - 2026-12-01
+
+### Changed
+
+- Signature Picks use compact cards, including for a single featured product. Appearance settings control their bilingual text, colour, style, layout, card size, product limit, imagery, descriptions, highlights and symbol, with a live preview.
+- Closed-category notices join the configurable guest placeholders, including an optional opening countdown. Product tags appear as chips over menu images.
+- POS staff can explicitly confirm an exception to product/category ordering periods. Guests remain restricted; manual unavailability, archived products and unavailable options cannot be overridden. Ambiguous retries preserve the confirmation.
+- Products and categories can be permanently deleted from their editors. Non-empty categories require explicit confirmation of all included products; concurrent catalog changes invalidate stale deletion requests. Historical orders and receipts retain their snapshots.
+- Product editors support pointer, touch and keyboard reordering of options and option groups with dnd-kit.
+- The POS submit action is larger, separated from the order note and labelled “Bestellung abschicken”. Guest checkout omits free/payment copy when Prices is disabled; currency settings now belong to the Prices package.
+
+## [1.0.0-rc.12] - 2026-12-01
+
+### Changed
+
+- Fix administration loading under Vite development mode by prebundling the image cropper and its CommonJS dependency.
+- Clear guest carts after confirmed session expiry or missing authorization, and hide cached positions while session verification is pending.
+- Combine identical product configurations into a single cart position in guest and POS interfaces, including restored drafts. Options are compared independently of selection order; different notes remain separate. Existing checkout retries retain their original request and idempotency key.
+- Replace the stretched time-window chip with a compact rounded label and reduce the POS order-note field to one initial line, expanding to three as needed.
+- Remember the POS sound preference on each device, defaulting to enabled; muted devices no longer initialize audio on startup.
+
+## [1.0.0-rc.11] - 2026-12-01
+
+### Changed
+
+- Reconnection probes share a four-second minimum interval, with quiet heartbeats, a blurred backdrop and a bottom sheet. Confirmed recovery produces a green animated toast in web and Flutter interfaces.
+- Guest menus feature optional Signature Picks and combinable New, Bestseller and Limited badges. Time-limited products explain their ordering periods; selected closed categories show a countdown and muted products.
+- Product and option details use eight simple tags instead of the previous allergen/additive editor. Existing historical declarations remain readable by the server.
+- Product uploads accept up to 15 MiB. The react-easy-crop editor supports focus, zoom and aspect ratios; sharp validates and stores the crop while retaining the original for later adjustments.
+- POS account settings let staff change their own password and PIN after confirming their current password. Unpriced orders omit the free-of-charge label.
+- The administration dashboard includes venue-local daily totals, preparation performance, workload, order sources, popular products and a seven-day trend.
+
+### Upgrade notes
+
+- Migration `0008_order_created_index.sql` adds the index used by dashboard queries. Existing products start without Signature Picks, highlights or dietary tags. Image and account endpoints require no additional services.
+
+## [1.0.0-rc.10] - 2026-12-01
+
+### Changed
+
+- Guest placeholders have editable German/English text, symbols, alignment and styles. Appearance settings use separate tabs and a floating save bar; generic marketing labels are removed.
+- Prices move to Settings → Feature packages, backed by a package registry for future optional workflows.
+- Products and categories can restrict ordering to weekly time windows in the business timezone. Overnight windows are supported, overlapping periods are rejected and both restrictions are enforced at checkout.
+- Product and option details support allergen and additive declarations. Selected options contribute their information to the product details and immutable order snapshots.
+- POS highlights paused guest ordering and requires an explicit confirmation to submit during a pause, including when ordering closes during checkout.
+- Pickup displays can show a configurable, multilingual pause notice above active tickets or across the main display when no active orders remain.
+
+### Upgrade notes
+
+- Migration `0007_category_availability.sql` adds category time windows. Existing products and categories remain available without time restrictions. Existing appearance and price settings are preserved.
+
+## [1.0.0-rc.9] - 2026-11-30
+
+### Changed
+
+- Product placeholders blend the category colour with the theme accent in the guest menu, administration and Flutter POS.
+- Pickup displays show either the configured logo or the business name. Ambient movement lives inside preparation/ready panels; language changes fade fully out before the new text fades in.
+- Kitchen tickets remain FIFO using their arrival sequence, with near-due and overdue tickets promoted only when attention is needed.
+
+### Fixed
+
+- Development invitations no longer crash on a stale prebundled settings module. Browser-safe workspace modules are loaded from current source and unexpected render failures show a reload action.
+- StrictMode shares concurrent invitation redemption. A delayed guest-expiry response cannot clear a newly redeemed session cookie.
+
+### Upgrade notes
+
+- No database migration. Restart the development server once so Vite reloads the workspace module configuration.
+
+## [1.0.0-rc.8] - 2026-11-30
+
+### Changed
+
+- Guests can request additional items during preparation. Originals stay immutable, every addition requires barista approval, and editing or pending additions block readiness. Rejection keeps the original order running.
+- Separate guest/POS appearance settings cover layout, density, text size, product images, descriptions, search, category filters and navigation. Missing product photos use stable pastel gradients and the optional small business logo.
+- Administration uses Products terminology, conventional noun capitalization, larger themed navigation, clearer invitation forms and a prominent POS link opening a new tab.
+- Receipt pickup codes fit on one line; kitchen tickets sort by remaining preparation time. Pickup displays add gentle ambient animation and configurable, fading German/English language rotation.
+- Guest sessions expire after ten minutes without interaction or ordering. Background refreshes do not extend access; private tracking capabilities remain valid.
+
+### Fixed
+
+- Nullable pickup-prefix inheritance survives HTTP validation; an explicit empty prefix remains distinct from using the global default.
+
+### Upgrade notes
+
+- Migrations 0005 and 0006 add guest activity timestamps and editing modes. Existing guest sessions receive a new ten-minute inactivity window; staff/display sessions keep their existing lifetime.
+- Appearance defaults preserve the previous grid layout. New display animation is enabled by default; language rotation is opt-in. English versions of custom display text can be set separately.
+
+## [1.0.0-rc.7] - 2026-11-30
+
+### Changed
+
+- Configurable pickup codes: numeric prefixes by source/invitation, 1–4 digits, timezone-aware resets and bounded rollover; balanced random city phrases in German or English.
+- Permanent order numbers are separate from pickup codes and appear in history, staff tickets, tracking details and optional receipt fields.
+- Order-level preparation estimates use a service target, batched quantities, variety, options, notes and preparation load. Product-level preparation durations are removed.
+- Guest tracking shows approximate minutes with an easing progress ring and optional repeating pickup sound. Staff receive due/overdue warnings instead of ready/collected sounds; transient POS toasts dismiss automatically.
+- Catalog filters and a reorganized product editor, option availability controls in administration/POS, invitation greetings, per-link order counts and a compact closed-order notice.
+
+### Upgrade notes
+
+- Migration 0004 preserves existing orders and adds permanent identifiers and invitation metadata. Existing order estimates remain intact; newly started preparation uses the new estimator. Product duration fields are retired.
+- The default service target is 3 minutes. New numeric codes start at zero and skip codes still assigned to active orders. If all eligible codes are occupied, ordering waits instead of inventing longer codes or duplicating a phrase. Existing pickup labels do not change.
+- No new environment variables. Back up before updating.
+
 ## [1.0.0-rc.6] - 2026-11-30
 
 ### Changed

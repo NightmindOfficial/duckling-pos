@@ -1,4 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { HoverAccount } from './hover-account';
+import { ProductContextMenu } from './product-context-menu';
+import { DashboardOverview } from './dashboard';
+import { CatalogDeleteDialog, type CatalogDeletion } from './catalog-delete-dialog';
+import type { Dashboard } from '@duckling/contracts';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -20,8 +25,9 @@ import {
   GripVertical,
 } from 'lucide-react';
 import { VERSION } from '@duckling/contracts/version';
-import { pastelPalette } from '@duckling/contracts/defaults';
 import { SettingsPanel } from './settings';
+import { ProductEditor } from './product-editor';
+import { CategoryEditor } from './category-editor';
 import { applyBranding } from './branding';
 import type {
   Catalog,
@@ -33,7 +39,7 @@ import type {
   Session,
   Role,
 } from '@duckling/contracts';
-import { api, currencyScale, errorMessage, money, useLive, useResource } from './lib';
+import { api, currencyScale, errorMessage, money, pickupLabel, useLive, useResource } from './lib';
 import {
   Brand,
   Connection,
@@ -43,6 +49,8 @@ import {
   Language,
   Modal,
   Status,
+  Switch,
+  Copyright,
 } from './components';
 import { useLocale } from './i18n';
 
@@ -55,6 +63,9 @@ interface Member {
 interface Invitation {
   id: string;
   label: string;
+  displayName: string;
+  pickupPrefix: string | null;
+  orderCount: number;
   revoked: number;
   url: string | null;
   createdAt: string;
@@ -66,8 +77,10 @@ interface AdminData {
   recent: Order[];
   users: Member[];
   invitations: Invitation[];
+  dashboard: Dashboard;
 }
-const inputOf = ({ id: _, version: __, ...product }: Product): ProductInput => product;
+const inputOf = ({ id: _, version: __, orderable: ___, ...product }: Product): ProductInput =>
+  product;
 const roleLabels: Record<string, string> = {
   admin: 'Administrator',
   barista: 'Barista',
@@ -75,33 +88,55 @@ const roleLabels: Record<string, string> = {
 };
 export function Admin() {
   const { t, locale } = useLocale();
-  const [tab, setTab] = useState('Overview'),
+  const [tab, setTab] = useState(() =>
+      new URLSearchParams(location.search).get('tab') === 'Invitations'
+        ? 'Invitations'
+        : 'Overview',
+    ),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [editing, setEditing] = useState<Product | 'new'>(),
     [category, setCategory] = useState<Category | 'new'>(),
     [link, setLink] = useState(''),
     [copied, setCopied] = useState(false);
+  const [menuSearch, setMenuSearch] = useState(''),
+    [menuCategory, setMenuCategory] = useState('all'),
+    [menuStatus, setMenuStatus] = useState('active'),
+    [editingInvitation, setEditingInvitation] = useState<Invitation>();
   const [orderedIds, setOrderedIds] = useState<string[]>([]),
     [dragged, setDragged] = useState('');
   const dragOrder = useRef<string[]>([]);
+  const [contextMenu, setContextMenu] = useState<{ product: Product; x: number; y: number }>();
+  const [deleting, setDeleting] = useState<CatalogDeletion>();
   const fullRefresh = useRef(true),
     cached = useRef<AdminData | undefined>(undefined);
   const data = useResource(async (): Promise<AdminData> => {
     const full = fullRefresh.current;
     fullRefresh.current = false;
     if (!full && cached.current) {
-      const [orders, history] = await Promise.all([api.orders(), api.history(undefined, 8)]);
-      return (cached.current = { ...cached.current, orders, recent: history.items });
+      const [orders, history, invitations, dashboard] = await Promise.all([
+        api.orders(),
+        api.history(undefined, 8),
+        api.request<Invitation[]>('/admin/invitations'),
+        api.request<Dashboard>('/admin/dashboard'),
+      ]);
+      return (cached.current = {
+        ...cached.current,
+        orders,
+        recent: history.items,
+        invitations,
+        dashboard,
+      });
     }
     const initial = await api.bootstrap();
     const session = initial.session;
     if (session?.role !== 'admin' || !initial.catalog)
       throw new Error('Administrator access required.');
-    const [users, invitations, history] = await Promise.all([
+    const [users, invitations, history, dashboard] = await Promise.all([
       api.request<Member[]>('/admin/users'),
       api.request<Invitation[]>('/admin/invitations'),
       api.history(undefined, 8),
+      api.request<Dashboard>('/admin/dashboard'),
     ]);
     return (cached.current = {
       session,
@@ -110,6 +145,7 @@ export function Admin() {
       users,
       invitations,
       recent: history.items,
+      dashboard,
     });
   });
   const live = useLive(
@@ -145,13 +181,25 @@ export function Admin() {
   }
   const nav = [
     ['Overview', LayoutDashboard],
-    ['Menu', Coffee],
+    ['Products', Coffee],
     ['Invitations', Ticket],
     ['Team', Users],
     ['Settings', SettingsIcon],
     ['History', History],
   ] as const;
   const value = data.data;
+  const menuProducts = (value?.catalog.products ?? []).filter(
+    (product) =>
+      (menuCategory === 'all' || product.categoryId === menuCategory) &&
+      `${product.name} ${product.description}`
+        .toLocaleLowerCase(locale)
+        .includes(menuSearch.toLocaleLowerCase(locale)) &&
+      (menuStatus === 'all' ||
+        (menuStatus === 'archived' && product.archived) ||
+        (menuStatus === 'active' && !product.archived) ||
+        (menuStatus === 'available' && !product.archived && product.available) ||
+        (menuStatus === 'unavailable' && !product.archived && !product.available)),
+  );
   const productIds = orderedIds.length
     ? orderedIds
     : [...(value?.catalog.products ?? [])].sort((a, b) => a.sort - b.sort).map((p) => p.id);
@@ -199,6 +247,7 @@ export function Admin() {
               onClick={() => {
                 setTab(name);
                 setError('');
+                window.scrollTo(0, 0);
               }}
             >
               <Icon size={19} />
@@ -207,13 +256,19 @@ export function Admin() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <a className="operations-link" href="/operations/">
+          <a
+            className="operations-link"
+            href="/operations/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             <Monitor size={18} />
             {t('Open POS')}
             <ArrowUpRight size={16} />
           </a>
           <a href="/source.zip">{t('Source code')} · AGPL-3.0</a>
           <span className="app-version">v{VERSION}</span>
+          <Copyright />
         </div>
       </aside>
       <main className="admin-main">
@@ -224,20 +279,21 @@ export function Admin() {
           <div>
             <Connection live={live} />
             <Language />
-            <details className="account-menu">
-              <summary>
-                <span className="avatar">
-                  {value?.session.username?.slice(0, 1).toUpperCase() ?? '?'}
-                </span>
-                <span>{value?.session.username}</span>
-              </summary>
-              <div>
-                <button onClick={() => void api.logout().then(() => location.assign('/login'))}>
-                  <LogOut size={17} />
-                  {t('Sign out')}
-                </button>
-              </div>
-            </details>
+            <HoverAccount
+              summary={
+                <>
+                  <span className="avatar">
+                    {value?.session.username?.slice(0, 1).toUpperCase() ?? '?'}
+                  </span>
+                  <span>{value?.session.username}</span>
+                </>
+              }
+            >
+              <button onClick={() => void api.logout().then(() => location.assign('/login'))}>
+                <LogOut size={17} />
+                {t('Sign out')}
+              </button>
+            </HoverAccount>
           </div>
         </header>
         <div className="admin-content">
@@ -252,51 +308,20 @@ export function Admin() {
                 <>
                   <div className="page-title">
                     <div>
-                      <span className="eyebrow">
-                        {new Intl.DateTimeFormat(locale, {
-                          weekday: 'long',
-                          day: 'numeric',
-                          month: 'long',
-                          timeZone: value.catalog.settings.timezone,
-                        }).format(new Date())}
-                      </span>
                       <h1>{t('A good day starts here.')}</h1>
                       <p>{t('Your café, at a glance.')}</p>
                     </div>
-                    <a href="/operations/" className="primary">
+                    <a
+                      href="/operations/"
+                      className="primary"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
                       {t('Open POS')}
                       <ArrowUpRight size={18} />
                     </a>
                   </div>
-                  <div className="stats-grid">
-                    {[
-                      [
-                        'Active orders',
-                        value.orders.filter((o) =>
-                          ['pending', 'accepted', 'preparing', 'ready'].includes(o.status),
-                        ).length,
-                        Coffee,
-                      ],
-                      [
-                        'Waiting',
-                        value.orders.filter((o) => o.status === 'pending').length,
-                        Ticket,
-                      ],
-                      ['Ready', value.orders.filter((o) => o.status === 'ready').length, Check],
-                    ].map(([label, count, Icon]) => {
-                      const Glyph = Icon as typeof Coffee;
-                      return (
-                        <div className="stat-card" key={String(label)}>
-                          <div>
-                            <span>{t(String(label))}</span>
-                            <Glyph size={21} />
-                          </div>
-                          <strong>{String(count).padStart(2, '0')}</strong>
-                          <span className="stat-rule" />
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <DashboardOverview value={value.dashboard} settings={value.catalog.settings} />
                   <div className="panel">
                     <div className="panel-heading">
                       <h2>{t('Recent orders')}</h2>
@@ -309,15 +334,13 @@ export function Admin() {
                   </div>
                 </>
               )}
-              {tab === 'Menu' && (
+              {tab === 'Products' && (
                 <>
                   <div className="page-title">
                     <div>
-                      <span className="eyebrow">YOUR DAILY SELECTION</span>
-                      <h1>{t('Menu')}</h1>
+                      <h1>{t('Products')}</h1>
                       <p>
-                        {value.catalog.products.filter((p) => !p.archived).length}{' '}
-                        {t('Products').toLowerCase()}
+                        {value.catalog.products.filter((p) => !p.archived).length} {t('Products')}
                       </p>
                     </div>
                     <button
@@ -347,13 +370,69 @@ export function Admin() {
                       {t('New category')}
                     </button>
                   </div>
+                  <div className="catalog-toolbar">
+                    <label>
+                      {t('Search products')}
+                      <input
+                        type="search"
+                        value={menuSearch}
+                        onChange={(e) => setMenuSearch(e.target.value)}
+                        placeholder={t('Name or description')}
+                      />
+                    </label>
+                    <label>
+                      {t('Category')}
+                      <select
+                        value={menuCategory}
+                        onChange={(e) => setMenuCategory(e.target.value)}
+                      >
+                        <option value="all">{t('All categories')}</option>
+                        {value.catalog.categories.map((category) => (
+                          <option key={category.id} value={category.id}>
+                            {category.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      {t('Product status')}
+                      <select value={menuStatus} onChange={(e) => setMenuStatus(e.target.value)}>
+                        {[
+                          ['active', 'Active products'],
+                          ['available', 'Available'],
+                          ['unavailable', 'Not available'],
+                          ['archived', 'Archived'],
+                          ['all', 'All statuses'],
+                        ].map(([key, label]) => (
+                          <option key={key} value={key}>
+                            {t(label)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
                   <p className="hint">
                     {t(
                       'Drag the handle to reorder products. With a keyboard, focus a handle and use the arrow keys.',
                     )}
                   </p>
+                  {!menuProducts.length && (
+                    <div className="panel">
+                      <Empty title={t('No matching products')} />
+                      <button
+                        className="secondary"
+                        onClick={() => {
+                          setMenuSearch('');
+                          setMenuCategory('all');
+                          setMenuStatus('active');
+                        }}
+                      >
+                        {t('Clear filters')}
+                      </button>
+                    </div>
+                  )}
                   <div className="admin-products">
-                    {[...value.catalog.products]
+                    {[...menuProducts]
                       .sort((a, b) =>
                         orderedIds.length
                           ? orderedIds.indexOf(a.id) - orderedIds.indexOf(b.id)
@@ -369,6 +448,22 @@ export function Admin() {
                             )?.color,
                           }}
                           key={product.id}
+                          tabIndex={0}
+                          onContextMenu={(event) => {
+                            event.preventDefault();
+                            if (!busy)
+                              setContextMenu({ product, x: event.clientX, y: event.clientY });
+                          }}
+                          onKeyDown={(event) => {
+                            if (
+                              event.key === 'ContextMenu' ||
+                              (event.shiftKey && event.key === 'F10')
+                            ) {
+                              event.preventDefault();
+                              const box = event.currentTarget.getBoundingClientRect();
+                              setContextMenu({ product, x: box.left + 20, y: box.top + 30 });
+                            }
+                          }}
                         >
                           <button
                             className="product-drag-handle"
@@ -422,6 +517,11 @@ export function Admin() {
                           <DrinkArt
                             name={product.name}
                             color={product.color}
+                            categoryColor={
+                              value.catalog.categories.find(
+                                (category) => category.id === product.categoryId,
+                              )?.color
+                            }
                             image={product.image}
                           />
                           <div>
@@ -432,16 +532,29 @@ export function Admin() {
                               }
                             </span>
                             <h3>{product.name}</h3>
+                            <small className="muted">
+                              {product.groups.length} {t('Option groups')}
+                            </small>
                             <p>{money(product.price, value.catalog.settings.currency, locale)}</p>
                             {product.archived && <span className="status">{t('Archived')}</span>}
                           </div>
                           <div className="product-row-actions">
-                            <AvailabilityToggle
+                            <ProductToggle
                               product={product}
                               busy={busy}
                               save={(available) =>
                                 action(() =>
                                   api.saveProduct({ ...inputOf(product), available }, product.id),
+                                )
+                              }
+                            />
+                            <ProductToggle
+                              product={product}
+                              busy={busy}
+                              field="signature"
+                              save={(signature) =>
+                                action(() =>
+                                  api.saveProduct({ ...inputOf(product), signature }, product.id),
                                 )
                               }
                             />
@@ -459,7 +572,6 @@ export function Admin() {
                 <>
                   <div className="page-title">
                     <div>
-                      <span className="eyebrow">GOOD COFFEE, GOOD COMPANY</span>
                       <h1>{t('Invite your people.')}</h1>
                       <p>
                         {t(
@@ -468,37 +580,34 @@ export function Admin() {
                       </p>
                     </div>
                   </div>
-                  <form
-                    className="inline-form panel"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const form = e.currentTarget;
-                      const label = String(new FormData(form).get('label'));
-                      void action(async () => {
-                        const result = await api.request<{ url: string }>('/admin/invitations', {
-                          method: 'POST',
-                          body: JSON.stringify({ label }),
-                        });
-                        setLink(result.url);
-                        setCopied(false);
-                        form.reset();
+                  <InvitationForm
+                    phraseMode={value.catalog.settings.pickup.mode === 'phrases'}
+                    busy={busy}
+                    save={async (input) => {
+                      let url = '';
+                      const ok = await action(async () => {
+                        url = (
+                          await api.request<{ url: string }>('/admin/invitations', {
+                            method: 'POST',
+                            body: JSON.stringify(input),
+                          })
+                        ).url;
                       });
+                      if (ok) {
+                        setLink(url);
+                        setCopied(false);
+                      }
+                      return ok;
                     }}
-                  >
-                    <label>
-                      {t('Invitation name')}
-                      <input name="label" required maxLength={80} placeholder="Friends & family" />
-                    </label>
-                    <button className="primary" disabled={busy}>
-                      <Plus size={18} />
-                      {t('Create invitation')}
-                    </button>
-                  </form>
+                  />
                   <div className="panel table-wrap">
-                    <table>
+                    <table className="invitation-table">
                       <thead>
                         <tr>
                           <th>{t('Name')}</th>
+                          <th>{t('Display name')}</th>
+                          <th>{t('Pickup prefix')}</th>
+                          <th>{t('Orders')}</th>
                           <th>{t('Created')}</th>
                           <th>{t('Status')}</th>
                           <th />
@@ -511,6 +620,15 @@ export function Admin() {
                               <Ticket size={17} />
                               {invite.label}
                             </td>
+                            <td>{invite.displayName || '—'}</td>
+                            <td>
+                              {value.catalog.settings.pickup.mode === 'phrases'
+                                ? '—'
+                                : invite.pickupPrefix === null
+                                  ? t('Default')
+                                  : invite.pickupPrefix || t('No prefix')}
+                            </td>
+                            <td>{invite.orderCount ?? 0}</td>
                             <td>{new Date(invite.createdAt).toLocaleDateString(locale)}</td>
                             <td>
                               <span className={`status ${invite.revoked ? '' : 'status-accepted'}`}>
@@ -518,6 +636,14 @@ export function Admin() {
                               </span>
                             </td>
                             <td>
+                              <button
+                                className="text-button"
+                                disabled={busy}
+                                onClick={() => setEditingInvitation(invite)}
+                              >
+                                <Pencil size={15} />
+                                {t('Edit')}
+                              </button>
                               <button
                                 className="text-button"
                                 disabled={busy}
@@ -574,7 +700,6 @@ export function Admin() {
                 <>
                   <div className="page-title">
                     <div>
-                      <span className="eyebrow">BEHIND EVERY GOOD CUP</span>
                       <h1>{t('Everyone has their place.')}</h1>
                     </div>
                   </div>
@@ -637,7 +762,6 @@ export function Admin() {
                 <>
                   <div className="page-title">
                     <div>
-                      <span className="eyebrow">EVERY CUP HAS A STORY</span>
                       <h1>{t('History')}</h1>
                     </div>
                   </div>
@@ -653,72 +777,120 @@ export function Admin() {
           product={editing === 'new' ? undefined : editing}
           categories={value.catalog.categories}
           currency={value.catalog.settings.currency}
+          initialSort={Math.max(-1, ...value.catalog.products.map((product) => product.sort)) + 1}
           onClose={() => setEditing(undefined)}
           save={async (product, id) => {
             await api.saveProduct(product, id);
+            fullRefresh.current = true;
             setEditing(undefined);
+            await data.reload();
+          }}
+          remove={
+            editing === 'new'
+              ? undefined
+              : () => {
+                  setDeleting({ kind: 'product', value: editing });
+                  setEditing(undefined);
+                }
+          }
+        />
+      )}
+      {editingInvitation && value && (
+        <Modal
+          className="invitation-modal"
+          title={t('Edit invitation')}
+          onClose={() => setEditingInvitation(undefined)}
+        >
+          <InvitationForm
+            invitation={editingInvitation}
+            phraseMode={value.catalog.settings.pickup.mode === 'phrases'}
+            busy={busy}
+            save={async (input) => {
+              const ok = await action(() =>
+                api.request(`/admin/invitations/${editingInvitation.id}`, {
+                  method: 'PUT',
+                  body: JSON.stringify(input),
+                }),
+              );
+              if (ok) setEditingInvitation(undefined);
+              return ok;
+            }}
+          />
+        </Modal>
+      )}
+      {category && (
+        <CategoryEditor
+          category={category}
+          remove={
+            category === 'new' || !value
+              ? undefined
+              : () => {
+                  setDeleting({
+                    kind: 'category',
+                    value: category,
+                    products: value.catalog.products.filter((p) => p.categoryId === category.id),
+                  });
+                  setCategory(undefined);
+                }
+          }
+          onClose={() => setCategory(undefined)}
+          save={async (body, id) => {
+            await api.saveCategory(body, id);
+            fullRefresh.current = true;
             await data.reload();
           }}
         />
       )}
-      {category && (
-        <Modal
-          title={t(category === 'new' ? 'New category' : 'Categories')}
-          onClose={() => setCategory(undefined)}
-        >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const fields = new FormData(e.currentTarget);
-              void action(async () => {
-                await api.saveCategory(
-                  {
-                    name: String(fields.get('name')),
-                    sort: Number(fields.get('sort')),
-                    color: String(fields.get('color') || '#e4ebd9'),
-                  },
-                  category === 'new' ? undefined : category.id,
-                );
-                setCategory(undefined);
-              });
-            }}
-          >
-            <label>
-              {t('Name')}
-              <input
-                name="name"
-                required
-                maxLength={80}
-                defaultValue={category === 'new' ? '' : category.name}
-              />
-            </label>
-            <label>
-              {t('Sort order')}
-              <input
-                name="sort"
-                type="number"
-                defaultValue={category === 'new' ? 0 : category.sort}
-              />
-            </label>
-            <fieldset className="pastel-palette">
-              <legend>{t('Category colour')}</legend>
-              {pastelPalette.map((color) => (
-                <label key={color} style={{ background: color }}>
-                  <input
-                    type="radio"
-                    name="color"
-                    value={color}
-                    defaultChecked={color === (category === 'new' ? '#e4ebd9' : category.color)}
-                  />
-                  <span>{color}</span>
-                </label>
-              ))}
-            </fieldset>
-            <button className="primary" disabled={busy}>
-              {t('Save')}
-            </button>
-          </form>
-        </Modal>
+      {contextMenu && (
+        <ProductContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          archived={contextMenu.product.archived}
+          close={() => setContextMenu(undefined)}
+          duplicate={() =>
+            void action(() =>
+              api.saveProduct({
+                ...inputOf(contextMenu.product),
+                name: contextMenu.product.name.slice(0, 100) + t(' (copy)'),
+                archived: false,
+                sort: Math.max(-1, ...(value?.catalog.products ?? []).map((p) => p.sort)) + 1,
+                groups: contextMenu.product.groups.map((g) => ({
+                  ...g,
+                  id: crypto.randomUUID(),
+                  options: g.options.map((o) => ({ ...o, id: crypto.randomUUID() })),
+                })),
+              }),
+            )
+          }
+          archive={() =>
+            void action(() =>
+              api.saveProduct(
+                { ...inputOf(contextMenu.product), archived: !contextMenu.product.archived },
+                contextMenu.product.id,
+              ),
+            )
+          }
+          remove={() => setDeleting({ kind: 'product', value: contextMenu.product })}
+        />
+      )}
+      {deleting && (
+        <CatalogDeleteDialog
+          target={deleting}
+          close={() => setDeleting(undefined)}
+          remove={async () => {
+            const path =
+              deleting.kind === 'product'
+                ? `/admin/products/${deleting.value.id}`
+                : `/admin/categories/${deleting.value.id}`;
+            const body =
+              deleting.kind === 'product'
+                ? { version: deleting.value.version }
+                : { products: deleting.products.map(({ id, version }) => ({ id, version })) };
+            await api.request(path, { method: 'DELETE', body: JSON.stringify(body) });
+            fullRefresh.current = true;
+            await data.reload();
+          }}
+        />
       )}
       {link && (
         <Modal title={t('Copy link')} onClose={() => setLink('')}>
@@ -741,33 +913,34 @@ export function Admin() {
     </div>
   );
 }
-function AvailabilityToggle({
+function ProductToggle({
   product,
   busy,
   save,
+  field = 'available',
 }: {
   product: Product;
+  field?: 'available' | 'signature';
   busy: boolean;
   save: (available: boolean) => Promise<boolean>;
 }) {
   const { t } = useLocale();
-  const [available, setAvailable] = useState(product.available);
-  useEffect(() => setAvailable(product.available), [product.available]);
+  const [available, setAvailable] = useState(Boolean(product[field]));
+  useEffect(() => setAvailable(Boolean(product[field])), [product[field]]);
   return (
     <label className="switch-label">
-      <input
-        type="checkbox"
+      <Switch
+        label={field === 'signature' ? 'Signature Picks' : t('Available')}
         checked={available}
         disabled={busy}
-        onChange={(event) => {
-          const next = event.target.checked;
+        change={(next) => {
           setAvailable(next);
           void save(next).then((ok) => {
-            if (!ok) setAvailable(product.available);
+            if (!ok) setAvailable(Boolean(product[field]));
           });
         }}
       />
-      {t(available ? 'Available' : 'Not available')}
+      {field === 'signature' ? 'Signature Picks' : t('Available')}
     </label>
   );
 }
@@ -1048,14 +1221,17 @@ function HistoryOrders({ settings }: { settings: Settings }) {
 
 function OrderTable({ orders, settings }: { orders: Order[]; settings: Settings }) {
   const { t, locale } = useLocale();
+  const showMethods = settings.orderMethodsEnabled || orders.some((order) => order.serviceMode);
   return orders.length ? (
     <div className="table-wrap">
       <table>
         <thead>
           <tr>
-            <th>{t('Order')}</th>
+            <th>{t('Pickup code')}</th>
+            <th>{t('Order number')}</th>
             <th>{t('Status')}</th>
             <th>{t('Source')}</th>
+            {showMethods && <th>{t('Order method')}</th>}
             <th>{t('Created at')}</th>
             <th />
           </tr>
@@ -1064,13 +1240,21 @@ function OrderTable({ orders, settings }: { orders: Order[]; settings: Settings 
           {orders.map((order) => (
             <tr key={order.id}>
               <td>
-                <strong>#{String(order.number).padStart(3, '0')}</strong>
+                <strong>{pickupLabel(order)}</strong>
                 <small>{order.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}</small>
               </td>
+              <td className="order-reference">{order.orderNumber ?? order.id}</td>
               <td>
                 <Status status={order.status} />
               </td>
               <td>{t(order.source === 'guest' ? 'Guest' : 'POS')}</td>
+              {showMethods && (
+                <td>
+                  {order.serviceMode
+                    ? t(order.serviceMode === 'dine-in' ? 'For here' : 'To take away')
+                    : '—'}
+                </td>
+              )}
               <td>
                 {new Intl.DateTimeFormat(locale, {
                   dateStyle: 'short',
@@ -1093,334 +1277,94 @@ function OrderTable({ orders, settings }: { orders: Order[]; settings: Settings 
     <Empty title={t('No orders yet')} description={t('Your first order will appear here.')} />
   );
 }
-function ProductEditor({
-  product,
-  categories,
-  currency,
-  onClose,
+
+function InvitationForm({
+  invitation,
+  phraseMode,
+  busy,
   save,
 }: {
-  product?: Product;
-  categories: Category[];
-  currency: string;
-  onClose: () => void;
-  save: (p: ProductInput, id?: string) => Promise<void>;
+  invitation?: Invitation;
+  phraseMode: boolean;
+  busy: boolean;
+  save: (input: {
+    label: string;
+    displayName: string;
+    pickupPrefix: string | null;
+  }) => Promise<boolean>;
 }) {
   const { t } = useLocale();
-  const [value, setValue] = useState<ProductInput>(
-      product
-        ? inputOf(product)
-        : {
-            name: '',
-            description: '',
-            categoryId: categories[0]?.id ?? '',
-            price: 0,
-            available: true,
-            archived: false,
-            image: '',
-            color: '#d9b995',
-            sort: 0,
-            groups: [],
-          },
-    ),
-    [error, setError] = useState(''),
-    [busy, setBusy] = useState(false);
-  const field = <K extends keyof ProductInput>(key: K, v: ProductInput[K]) =>
-    setValue((p) => ({ ...p, [key]: v }));
-  function groupField(index: number, key: string, v: unknown) {
-    field(
-      'groups',
-      value.groups.map((g, i) => (i === index ? { ...g, [key]: v } : g)),
-    );
-  }
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      await save(value, product?.id);
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function upload(file: File) {
-    setBusy(true);
-    try {
-      const body = new FormData();
-      body.append('image', file);
-      const response = await fetch('/api/v1/admin/media', {
-        method: 'POST',
-        headers: { 'x-duckling-request': '1' },
-        body,
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error);
-      field('image', data.image);
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const displayNameId = useId();
+  const [custom, setCustom] = useState(invitation?.pickupPrefix != null);
   return (
-    <Modal title={t(product ? 'Edit product' : 'New product')} onClose={onClose}>
-      <form onSubmit={submit}>
-        <ErrorBox message={error} />
-        <div className="form-grid">
-          <label>
-            {t('Name')}
-            <input
-              required
-              maxLength={120}
-              value={value.name}
-              onChange={(e) => field('name', e.target.value)}
-            />
-          </label>
-          <label>
-            {t('Category')}
-            <select value={value.categoryId} onChange={(e) => field('categoryId', e.target.value)}>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t('Price')} ({currency})
-            <input
-              type="number"
-              min="0"
-              max={100000 / currencyScale(currency)}
-              step={1 / currencyScale(currency)}
-              value={value.price / currencyScale(currency)}
-              onChange={(e) =>
-                field('price', Math.round(Number(e.target.value) * currencyScale(currency)))
-              }
-            />
-          </label>
-          <label>
-            {t('Sort order')}
-            <input
-              type="number"
-              value={value.sort}
-              onChange={(e) => field('sort', Number(e.target.value))}
-            />
-          </label>
-          <label>
-            {t('Preparation time (seconds, optional)')}
-            <input
-              type="number"
-              min="0"
-              max="86400"
-              step="1"
-              value={value.preparationSeconds || ''}
-              placeholder={t('No estimate')}
-              onChange={(e) => field('preparationSeconds', Number(e.target.value))}
-            />
-          </label>
-        </div>
+    <form
+      className="invitation-form panel"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget,
+          data = new FormData(form);
+        void save({
+          label: String(data.get('label')),
+          displayName: String(data.get('displayName') ?? ''),
+          pickupPrefix: phraseMode
+            ? (invitation?.pickupPrefix ?? null)
+            : custom
+              ? String(data.get('pickupPrefix') ?? '')
+              : null,
+        }).then((ok) => {
+          if (ok && !invitation) {
+            form.reset();
+            setCustom(false);
+          }
+        });
+      }}
+    >
+      <div className="form-grid">
         <label>
-          {t('Description')}
-          <textarea
-            rows={2}
-            maxLength={1000}
-            value={value.description}
-            onChange={(e) => field('description', e.target.value)}
-          />
+          {t('Invitation name')}
+          <input name="label" required maxLength={80} defaultValue={invitation?.label} />
         </label>
-        <div className="form-grid">
-          <label>
-            {t('Colour')}
-            <input
-              type="color"
-              value={value.color}
-              onChange={(e) => field('color', e.target.value)}
-            />
-          </label>
-          <label>
-            {t('Upload image')}
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void upload(file);
-              }}
-            />
-          </label>
+        <div>
+          <label htmlFor={displayNameId}>{t('Display name')}</label>
+          <input
+            id={displayNameId}
+            name="displayName"
+            maxLength={80}
+            defaultValue={invitation?.displayName}
+            aria-describedby={`${displayNameId}-hint`}
+          />
+          <small id={`${displayNameId}-hint`} className="hint">
+            {t('Optional. Used to greet the guest; leave empty to hide the greeting.')}
+          </small>
         </div>
-        {value.image && (
-          <div className="image-preview">
-            <img src={value.image} alt="" />
-            <button className="text-button" type="button" onClick={() => field('image', '')}>
-              {t('Remove')}
-            </button>
-          </div>
-        )}
-        <div className="checkbox-row">
-          {(['available', 'archived'] as const).map((key) => (
-            <label key={key}>
-              <input
-                type="checkbox"
-                checked={value[key]}
-                onChange={(e) => field(key, e.target.checked)}
-              />
-              {t(key === 'available' ? 'Available' : 'Archived')}
-            </label>
-          ))}
-        </div>
-        <div className="panel-heading">
-          <h3>{t('Options')}</h3>
-          <button
-            type="button"
-            className="text-button"
-            onClick={() =>
-              field('groups', [
-                ...value.groups,
-                { id: crypto.randomUUID(), name: '', min: 0, max: 1, options: [] },
-              ])
-            }
-          >
-            <Plus size={15} />
-            {t('Add group')}
-          </button>
-        </div>
-        {value.groups.map((group, index) => (
-          <fieldset className="group-editor" key={group.id}>
-            <div className="group-heading">
-              <label>
-                {t('Option group')}
-                <input
-                  required
-                  maxLength={80}
-                  value={group.name}
-                  onChange={(e) => groupField(index, 'name', e.target.value)}
-                />
-              </label>
-              <label>
-                {t('Minimum')}
-                <input
-                  type="number"
-                  min="0"
-                  max={group.max}
-                  value={group.min}
-                  onChange={(e) => groupField(index, 'min', Number(e.target.value))}
-                />
-              </label>
-              <label>
-                {t('Maximum')}
-                <input
-                  type="number"
-                  min="1"
-                  max="20"
-                  value={group.max}
-                  onChange={(e) => groupField(index, 'max', Number(e.target.value))}
-                />
-              </label>
-              <button
-                className="icon-button danger"
-                type="button"
-                aria-label={t('Remove')}
-                onClick={() =>
-                  field(
-                    'groups',
-                    value.groups.filter((_, i) => i !== index),
-                  )
-                }
-              >
-                <Trash2 size={17} />
-              </button>
-            </div>
-            {group.options.map((option, i) => (
-              <div className="option-editor" key={option.id}>
-                <label className="option-default">
-                  <input
-                    type="checkbox"
-                    checked={option.defaultActive ?? false}
-                    onChange={(e) =>
-                      groupField(
-                        index,
-                        'options',
-                        group.options.map((o, j) =>
-                          j === i ? { ...o, defaultActive: e.target.checked } : o,
-                        ),
-                      )
-                    }
-                  />
-                  {t('Default active')}
-                </label>
-                <input
-                  aria-label={t('Name')}
-                  required
-                  maxLength={80}
-                  value={option.name}
-                  onChange={(e) =>
-                    groupField(
-                      index,
-                      'options',
-                      group.options.map((o, j) => (j === i ? { ...o, name: e.target.value } : o)),
-                    )
-                  }
-                />
-                <input
-                  aria-label={t('Extra price')}
-                  type="number"
-                  min="0"
-                  step={1 / currencyScale(currency)}
-                  value={option.price / currencyScale(currency)}
-                  onChange={(e) =>
-                    groupField(
-                      index,
-                      'options',
-                      group.options.map((o, j) =>
-                        j === i
-                          ? {
-                              ...o,
-                              price: Math.round(Number(e.target.value) * currencyScale(currency)),
-                            }
-                          : o,
-                      ),
-                    )
-                  }
-                />
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label={t('Remove')}
-                  onClick={() =>
-                    groupField(
-                      index,
-                      'options',
-                      group.options.filter((_, j) => j !== i),
-                    )
-                  }
-                >
-                  <Trash2 size={15} />
-                </button>
-              </div>
-            ))}
-            <button
-              type="button"
-              className="text-button"
-              onClick={() =>
-                groupField(index, 'options', [
-                  ...group.options,
-                  { id: crypto.randomUUID(), name: '', price: 0 },
-                ])
-              }
-            >
-              <Plus size={15} />
-              {t('Add option')}
-            </button>
-          </fieldset>
-        ))}
-        <button className="primary full" disabled={busy}>
-          {t(busy ? 'Loading…' : 'Save')}
-        </button>
-      </form>
-    </Modal>
+      </div>
+      <fieldset className="prefix-setting" disabled={phraseMode}>
+        <legend>{t('Invitation pickup prefix')}</legend>
+        <label className="checkbox-row">
+          <input type="checkbox" checked={custom} onChange={(e) => setCustom(e.target.checked)} />
+          {t('Use a specific prefix')}
+        </label>
+        <input
+          name="pickupPrefix"
+          aria-label={t('Invitation pickup prefix')}
+          maxLength={12}
+          disabled={!custom}
+          defaultValue={invitation?.pickupPrefix ?? ''}
+        />
+        <small className="hint">
+          {t(
+            phraseMode
+              ? 'Prefixes are disabled in phrase mode.'
+              : custom
+                ? 'Leave empty for no prefix.'
+                : 'Inherits the guest prefix or global default.',
+          )}
+        </small>
+      </fieldset>
+      <button className="primary" disabled={busy}>
+        {invitation ? <Pencil size={16} /> : <Plus size={16} />}{' '}
+        {t(invitation ? 'Save' : 'Create invitation')}
+      </button>
+    </form>
   );
 }

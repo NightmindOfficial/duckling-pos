@@ -8,7 +8,7 @@ An open-source ordering system for cafes and home coffee bars.
 Self-hosted, touch-friendly and ready for your own branding.
 
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-176b53)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0--rc.6-176b53)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.0.0--rc.17-176b53)](CHANGELOG.md)
 [![Docker](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white)](docs/operations.md)
 [![Flutter](https://img.shields.io/badge/Operations-Flutter%20%2F%20BLoC-02569B?logo=flutter)](apps/operations)
 
@@ -58,7 +58,7 @@ Keep your project name, data volume and `.env`. An optional [guarded host update
 
 - Docker Engine/Desktop with Compose v2; published Linux images for **amd64 and arm64**.
 - A current browser. Local HTTP evaluation binds only to `127.0.0.1`; shared cafe devices use HTTPS with a trusted certificate.
-- **1.0.0-rc.6** is a release candidate. Until the first stable release, deployment downloads follow the `preview` image channel. Stable releases use `stable`; exact version tags are also available.
+- **1.0.0-rc.17** is a release candidate. Until the first stable release, deployment downloads follow the `preview` image channel. Stable releases use `stable`; exact version tags are also available.
 - German and English interfaces. Free ordering and manual guest acceptance are the defaults.
 - This release runs in the browser. Native Android/iOS, payment processing, fiscal cash-register functions and thermal printers are future work. Printed documents are order confirmations.
 

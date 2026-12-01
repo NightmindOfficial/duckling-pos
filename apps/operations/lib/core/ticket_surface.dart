@@ -52,8 +52,8 @@ class _TicketSurfaceState extends State<TicketSurface>
     child: widget.child,
     builder: (context, child) {
       final alert = widget.urgency == 2
-          ? const Color(0xffa62f2f)
-          : const Color(0xff946714);
+          ? tintText(context, const Color(0xffa62f2f))
+          : tintText(context, const Color(0xff946714));
       final base = widget.urgency == 2
           ? const Color(0xffffdeda)
           : const Color(0xffffedbd);
@@ -63,16 +63,20 @@ class _TicketSurfaceState extends State<TicketSurface>
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(8),
           color: widget.urgency > 0
-              ? Color.lerp(Colors.white, base, .25 + pulse.value * .75)
+              ? Color.lerp(
+                  surfaceOf(context),
+                  softTint(context, base),
+                  .25 + pulse.value * .75,
+                )
               : widget.attention
-              ? const Color(0xfffff3d5)
-              : Colors.white,
+              ? softTint(context, const Color(0xfffff3d5))
+              : surfaceOf(context),
           border: Border.all(
             color: widget.urgency > 0
                 ? alert
                 : widget.attention
                 ? const Color(0xffa17928)
-                : line,
+                : lineOf(context),
             width: widget.urgency > 0 || widget.attention ? 2 : 1,
           ),
         ),

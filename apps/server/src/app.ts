@@ -28,6 +28,11 @@ import {
   DisplayOrderSchema,
   SessionSchema,
   BootstrapSchema,
+  DashboardSchema,
+  AvailabilitySchema,
+  validAvailability,
+  productOrderable,
+  type Category,
   type ProductInput,
   type Settings,
   type Checkout,
@@ -54,10 +59,15 @@ import { DomainError, requireThat } from './errors.js';
 import { activeOrders, changeStatus, createOrder, trackedOrder, trackingToken } from './orders.js';
 import { seed } from './seed.js';
 import { backup } from './backup.js';
+import { InvitationInputSchema } from '@duckling/contracts';
 import { acquireDataLock } from './lock.js';
 import { acceptance, scheduleOverlaps } from './acceptance.js';
-import { beginEdit, finishEdit } from './editing.js';
+import { beginEdit, finishEdit, decideAddition, canAddToOrder } from './editing.js';
 import { sanitizeLogo } from './media.js';
+import { registerAccountRoutes } from './account.js';
+import { dashboard } from './dashboard.js';
+import { cropProductImage, CropSchema, type ImageCrop } from './product-image.js';
+import { registerCatalogDeletion } from './catalog-deletion.js';
 
 export interface AppOptions {
   dataDir: string;
@@ -121,11 +131,24 @@ export async function createApp(options: AppOptions) {
         [
           `${prefix}/orders/:id`,
           `${prefix}/orders/:id/status`,
+          `${prefix}/orders/:id/additions/:additionId`,
           `${prefix}/tracking`,
           `${prefix}/tracking/cancel`,
         ].includes(url)
       )
         response = { 200: OrderSchema };
+      if (url === `${prefix}/tracking/edit`)
+        response = {
+          200:
+            method === 'POST'
+              ? Type.Object({
+                  order: OrderSchema,
+                  lease: Type.String(),
+                  mode: Type.Union([Type.Literal('edit'), Type.Literal('add')]),
+                })
+              : OrderSchema,
+        };
+      if (url === `${prefix}/tracking/catalog`) response = { 200: CatalogSchema };
       if (url === `${prefix}/display`) response = { 200: Type.Array(DisplayOrderSchema) };
       if (
         [
@@ -143,6 +166,10 @@ export async function createApp(options: AppOptions) {
     await app.register(cookie);
     app.addHook('onRequest', async (req) => {
       req.principal = sessionFor(store, req.cookies.duckling_session);
+      if (req.principal?.kind === 'guest' && !['GET', 'HEAD', 'OPTIONS'].includes(req.method))
+        store.sqlite
+          .prepare('UPDATE sessions SET last_active_at=? WHERE token_hash=?')
+          .run(new Date().toISOString(), req.principal.sessionHash);
     });
     await app.register(rateLimit, {
       max: 180,
@@ -240,20 +267,30 @@ export async function createApp(options: AppOptions) {
         },
         async () => ({ ok: store.sqlite.prepare('SELECT 1').get() !== undefined }),
       );
+    const ordering = () => ({
+      ...acceptance(store.settings),
+      activeOrderCount: store.activeOrderCount(),
+    });
     const info = () => ({
       version: VERSION,
       setupRequired: !store.sqlite.prepare('SELECT id FROM users LIMIT 1').get(),
       sourceUrl: options.sourceUrl ?? '/source.zip',
       settings: store.settings,
-      ordering: acceptance(store.settings),
+      ordering: ordering(),
     });
     app.get(`${prefix}/info`, async () => info());
     const catalog = (p: NonNullable<FastifyRequest['principal']>) => {
       const settings = store.settings;
+      const categories = store.categories();
+      const now = new Date();
       return {
         products: store
           .products()
           .filter((item) => p.role === 'admin' || !item.archived)
+          .map((item) => ({
+            ...item,
+            orderable: productOrderable(item, categories, settings.timezone, now),
+          }))
           .map((item) =>
             settings.pricesEnabled || p.role === 'admin'
               ? item
@@ -266,15 +303,21 @@ export async function createApp(options: AppOptions) {
                   })),
                 },
           ),
-        categories: store.categories(),
+        categories,
         settings,
-        ordering: acceptance(settings),
+        ordering: ordering(),
       };
     };
     const pickup = () =>
       activeOrders(store)
         .filter((o) => ['accepted', 'preparing', 'ready'].includes(o.status))
-        .map(({ id, number, status, createdAt }) => ({ id, number, status, createdAt }));
+        .map(({ id, number, pickupCode, status, createdAt }) => ({
+          id,
+          number,
+          pickupCode,
+          status,
+          createdAt,
+        }));
     app.get(
       `${prefix}/bootstrap`,
       { schema: { response: { 200: BootstrapSchema } } },
@@ -304,7 +347,13 @@ export async function createApp(options: AppOptions) {
                 },
           };
         }
-        const session = { kind: p.kind, role: p.role, username: p.username };
+        const session = {
+          kind: p.kind,
+          darkMode: p.darkMode,
+          role: p.role,
+          username: p.username,
+          displayName: p.displayName,
+        };
         if (p.kind === 'display') return { revision, info: info(), session, display: pickup() };
         const menu = catalog(p);
         if (p.kind === 'guest') return { revision, info: info(), session, catalog: menu };
@@ -467,7 +516,25 @@ export async function createApp(options: AppOptions) {
         );
       }
       const p = authenticated(req);
-      return { kind: p.kind, role: p.role, username: p.username };
+      return {
+        kind: p.kind,
+        role: p.role,
+        username: p.username,
+        displayName: p.displayName,
+        darkMode: p.darkMode,
+      };
+    });
+    app.post(`${prefix}/session/activity`, async (req) => {
+      authenticated(req);
+      return { ok: true };
+    });
+    app.post(`${prefix}/session/guest/expire`, async (req) => {
+      if (req.principal?.kind === 'guest')
+        store.sqlite
+          .prepare('DELETE FROM sessions WHERE token_hash=?')
+          .run(req.principal.sessionHash);
+      // A delayed expiry response must never erase a freshly redeemed session cookie.
+      return { ok: true };
     });
     app.post(
       `${prefix}/invitations/redeem`,
@@ -483,7 +550,14 @@ export async function createApp(options: AppOptions) {
           'This invitation is invalid or has been revoked.',
         );
         createSession(store, reply, secureCookie, 'guest', null, row.id);
-        return { kind: 'guest' };
+        return {
+          kind: 'guest',
+          displayName: (
+            store.sqlite.prepare('SELECT display_name FROM invitations WHERE id=?').get(row.id) as {
+              display_name: string;
+            }
+          ).display_name,
+        };
       },
     );
     app.get(`${prefix}/catalog`, async (req) => {
@@ -564,7 +638,12 @@ export async function createApp(options: AppOptions) {
     );
     app.post(`${prefix}/orders/:id/status`, { schema: { body: TransitionSchema } }, async (req) => {
       const p = staff(req),
-        body = req.body as { status: OrderStatus; version: number };
+        body = req.body as {
+          status: OrderStatus;
+          version: number;
+          reason?: string;
+          reasonCode?: string;
+        };
       const order = store.order(param(req));
       requireThat(order, 404, 'ORDER_NOT_FOUND', 'Order not found.');
       if (p.role === 'kitchen')
@@ -575,10 +654,49 @@ export async function createApp(options: AppOptions) {
           'FORBIDDEN',
           'The kitchen cannot accept or reject orders.',
         );
-      const updated = changeStatus(store, param(req), body.version, body.status, p.username!);
+      const updated = changeStatus(
+        store,
+        param(req),
+        body.version,
+        body.status,
+        p.username!,
+        body.reason,
+        body.reasonCode,
+      );
       notify('orders', updated.id);
       return updated;
     });
+    app.post(
+      `${prefix}/orders/:id/additions/:additionId`,
+      {
+        schema: {
+          body: Type.Object(
+            {
+              version: Type.Integer({ minimum: 1 }),
+              decision: Type.Union([Type.Literal('accepted'), Type.Literal('rejected')]),
+            },
+            { additionalProperties: false },
+          ),
+        },
+      },
+      async (req) => {
+        const p = staff(req, ['admin', 'barista']);
+        const { version, decision } = req.body as {
+          version: number;
+          decision: 'accepted' | 'rejected';
+        };
+        const result = decideAddition(
+          store,
+          param(req),
+          (req.params as { additionId: string }).additionId,
+          version,
+          decision,
+          p.username!,
+        );
+        notify('orders', result.id);
+        return result;
+      },
+    );
     const publicOrder = (order: import('@duckling/contracts').Order) => ({
       ...order,
       history: order.history.map((h) => ({ ...h, actor: h.actor === 'guest' ? 'guest' : 'staff' })),
@@ -618,8 +736,10 @@ export async function createApp(options: AppOptions) {
     );
     app.get(`${prefix}/tracking/catalog`, async (req) => {
       const order = trackedOrder(store, header(req, 'x-order-token'));
-      // The private tracking capability also authorizes editing on a different device.
-      const settings = store.settings;
+      // Additions retain the original order's pricing mode; queued edits use the current menu.
+      const settings = canAddToOrder(store, order)
+        ? { ...store.settings, pricesEnabled: order.pricesEnabled }
+        : store.settings;
       return {
         settings,
         categories: store.categories(),
@@ -702,6 +822,41 @@ export async function createApp(options: AppOptions) {
         return { ...data, id, version: version + 1 };
       },
     );
+    app.post(
+      `${prefix}/products/:id/options/:optionId/availability`,
+      {
+        schema: {
+          body: Type.Object(
+            { available: Type.Boolean(), version: Type.Integer() },
+            { additionalProperties: false },
+          ),
+        },
+      },
+      async (req) => {
+        const p = staff(req, ['admin', 'barista']),
+          body = req.body as { available: boolean; version: number };
+        const product = store.products().find((item) => item.id === param(req));
+        requireThat(product, 404, 'PRODUCT_NOT_FOUND', 'Product not found.');
+        requireThat(
+          product.version === body.version,
+          409,
+          'CATALOG_CHANGED',
+          'The menu changed. Please try again.',
+        );
+        const option = product.groups
+          .flatMap((group) => group.options)
+          .find((item) => item.id === (req.params as { optionId: string }).optionId);
+        requireThat(option, 404, 'INVALID_OPTION', 'An option is invalid.');
+        option.available = body.available;
+        const { id, version, ...data } = product;
+        store.sqlite
+          .prepare('UPDATE products SET data=?,version=version+1 WHERE id=?')
+          .run(JSON.stringify(data), id);
+        store.audit(p.username!, 'option.availability', option.id);
+        notify('catalog');
+        return { ...data, id, version: version + 1 };
+      },
+    );
     app.get(`${prefix}/display`, async (req) => {
       const p = authenticated(req);
       requireThat(
@@ -762,6 +917,31 @@ export async function createApp(options: AppOptions) {
         sockets.delete(socket);
       });
     });
+    registerAccountRoutes(app, store, prefix);
+    app.get(
+      `${prefix}/admin/dashboard`,
+      { schema: { response: { 200: DashboardSchema } } },
+      async (req) => {
+        admin(req);
+        return dashboard(store);
+      },
+    );
+    app.put(
+      `${prefix}/operations/guest-ordering`,
+      {
+        schema: { body: Type.Object({ isOpen: Type.Boolean() }, { additionalProperties: false }) },
+      },
+      async (req) => {
+        const p = staff(req, ['admin', 'barista']);
+        const { isOpen } = req.body as { isOpen: boolean };
+        store.sqlite.transaction(() => {
+          store.settings = { ...store.settings, isOpen };
+          store.audit(p.username!, 'guest_ordering.changed', 'venue');
+        })();
+        notify('settings');
+        return { isOpen };
+      },
+    );
     app.get(`${prefix}/admin/settings`, async (req) => {
       admin(req);
       return store.settings;
@@ -813,6 +993,7 @@ export async function createApp(options: AppOptions) {
         name: Type.String({ minLength: 1, maxLength: 80 }),
         sort: Type.Integer(),
         color: Type.String({ pattern: '^#[0-9a-fA-F]{6}$', default: '#e4ebd9' }),
+        availability: Type.Optional(AvailabilitySchema),
       },
       { additionalProperties: false },
     );
@@ -823,7 +1004,7 @@ export async function createApp(options: AppOptions) {
         schema: { body: categoryBody },
         handler: async (req) => {
           const p = admin(req),
-            body = req.body as { name: string; sort: number; color: string },
+            body = req.body as Omit<Category, 'id'>,
             id = method === 'POST' ? randomUUID() : param(req);
           if (method === 'PUT')
             requireThat(
@@ -832,12 +1013,25 @@ export async function createApp(options: AppOptions) {
               'CATEGORY_NOT_FOUND',
               'Category not found.',
             );
-          store.sqlite
-            .prepare(
-              'INSERT INTO categories (id,name,sort,color) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,sort=excluded.sort,color=excluded.color',
-            )
-            .run(id, body.name, body.sort, body.color);
-          store.audit(p.username!, 'category.saved', id);
+          requireThat(
+            validAvailability(body.availability),
+            400,
+            'INVALID_AVAILABILITY',
+            'Availability periods overlap or have identical start and end times.',
+          );
+          store.sqlite.transaction(() => {
+            store.sqlite
+              .prepare(
+                'INSERT INTO categories (id,name,sort,color,availability) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,sort=excluded.sort,color=excluded.color,availability=excluded.availability',
+              )
+              .run(id, body.name, body.sort, body.color, JSON.stringify(body.availability ?? []));
+            store.sqlite
+              .prepare(
+                "UPDATE products SET version=version+1 WHERE json_extract(data,'$.categoryId')=?",
+              )
+              .run(id);
+            store.audit(p.username!, 'category.saved', id);
+          })();
           notify('catalog');
           return { id, ...body };
         },
@@ -851,6 +1045,12 @@ export async function createApp(options: AppOptions) {
             body = req.body as ProductInput,
             id = method === 'POST' ? randomUUID() : param(req);
           const previous = store.products().find((p) => p.id === id);
+          requireThat(
+            validAvailability(body.availability),
+            400,
+            'INVALID_AVAILABILITY',
+            'Availability periods overlap or have identical start and end times.',
+          );
           if (method === 'PUT')
             requireThat(previous, 404, 'PRODUCT_NOT_FOUND', 'Product not found.');
           requireThat(
@@ -860,7 +1060,9 @@ export async function createApp(options: AppOptions) {
             'Choose an existing category.',
           );
           requireThat(
-            !body.image || /^\/media\/[a-f0-9-]+\.(png|jpg|webp)$/.test(body.image),
+            [body.image, body.imageSource].every(
+              (image) => !image || /^\/media\/[a-f0-9-]+\.(png|jpg|webp)$/.test(image),
+            ),
             400,
             'INVALID_IMAGE',
             'Upload a product image first.',
@@ -879,6 +1081,12 @@ export async function createApp(options: AppOptions) {
             'INVALID_GROUPS',
             'Option IDs must be unique and selection limits valid.',
           );
+          if (body.serviceModes?.length === 1) {
+            body.groups = body.groups.map((group) => ({
+              ...group,
+              options: group.options.map(({ serviceModes: _, ...option }) => option),
+            }));
+          }
           const version = (previous?.version ?? 0) + 1;
           store.sqlite
             .prepare(
@@ -891,6 +1099,7 @@ export async function createApp(options: AppOptions) {
         },
       });
     }
+    registerCatalogDeletion(app, store, prefix, () => notify('catalog'));
     app.post(
       `${prefix}/admin/products/reorder`,
       {
@@ -937,22 +1146,55 @@ export async function createApp(options: AppOptions) {
     );
     app.post(`${prefix}/admin/media`, async (req) => {
       admin(req);
-      const file = await req.file();
+      const file = await req.file({ limits: { fileSize: 15 * 1024 * 1024, files: 1, fields: 1 } });
       requireThat(file, 400, 'IMAGE_REQUIRED', 'Choose an image.');
       const bytes = await file.toBuffer();
-      const extension = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-        ? 'png'
-        : bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255
-          ? 'jpg'
-          : bytes.subarray(0, 4).toString() === 'RIFF' &&
-              bytes.subarray(8, 12).toString() === 'WEBP'
-            ? 'webp'
-            : null;
-      requireThat(extension, 400, 'INVALID_IMAGE', 'Use a PNG, JPEG or WebP image.');
-      const name = `${randomUUID()}.${extension}`;
-      await writeFile(path.join(store.dir, 'media', name), bytes);
-      return { image: `/media/${name}` };
+      let crop: ImageCrop | undefined;
+      const field = file.fields.crop;
+      if (field && !Array.isArray(field) && field.type === 'field') {
+        try {
+          crop = JSON.parse(String(field.value));
+        } catch {
+          throw new DomainError(400, 'INVALID_CROP', 'Choose a valid image crop.');
+        }
+        requireThat(
+          crop && typeof crop === 'object',
+          400,
+          'INVALID_CROP',
+          'Choose a valid image crop.',
+        );
+      }
+      const result = await cropProductImage(bytes, crop);
+      const name = `${randomUUID()}.webp`,
+        original = `${randomUUID()}.${result.originalExtension}`;
+      await writeFile(path.join(store.dir, 'media', original), bytes);
+      await writeFile(path.join(store.dir, 'media', name), result.bytes);
+      return { image: `/media/${name}`, imageSource: `/media/${original}` };
     });
+    app.post(
+      `${prefix}/admin/media/crop`,
+      {
+        schema: {
+          body: Type.Object(
+            {
+              image: Type.String({ pattern: '^/media/[a-f0-9-]+\\.(png|jpg|webp)$' }),
+              crop: CropSchema,
+            },
+            { additionalProperties: false },
+          ),
+        },
+      },
+      async (req) => {
+        admin(req);
+        const body = req.body as { image: string; crop: ImageCrop };
+        const file = path.join(store.dir, 'media', path.basename(body.image));
+        requireThat(existsSync(file), 404, 'IMAGE_NOT_FOUND', 'Image not found.');
+        const result = await cropProductImage(readFileSync(file), body.crop),
+          name = `${randomUUID()}.webp`;
+        await writeFile(path.join(store.dir, 'media', name), result.bytes);
+        return { image: `/media/${name}`, imageSource: body.image };
+      },
+    );
     app.post(`${prefix}/admin/logos`, async (req) => {
       admin(req);
       const file = await req.file();
@@ -1076,7 +1318,7 @@ export async function createApp(options: AppOptions) {
       admin(req);
       const rows = store.sqlite
         .prepare(
-          'SELECT id,label,revoked,token_hash,created_at AS createdAt FROM invitations WHERE revoked=0 ORDER BY created_at DESC',
+          'SELECT id,label,display_name AS displayName,pickup_prefix AS pickupPrefix,order_count AS orderCount,revoked,token_hash,created_at AS createdAt FROM invitations WHERE revoked=0 ORDER BY created_at DESC',
         )
         .all() as {
         id: string;
@@ -1084,6 +1326,9 @@ export async function createApp(options: AppOptions) {
         revoked: number;
         token_hash: string;
         createdAt: string;
+        displayName: string;
+        pickupPrefix: string | null;
+        orderCount: number;
       }[];
       return rows.map(({ token_hash, ...row }) => ({
         ...row,
@@ -1111,22 +1356,55 @@ export async function createApp(options: AppOptions) {
       `${prefix}/admin/invitations`,
       {
         schema: {
-          body: Type.Object(
-            { label: Type.String({ minLength: 1, maxLength: 80 }) },
-            { additionalProperties: false },
-          ),
+          body: InvitationInputSchema,
         },
       },
       async (req) => {
         const p = admin(req),
           id = randomUUID(),
           code = invitationToken(store, id),
-          label = (req.body as { label: string }).label;
+          input = req.body as { label: string; displayName?: string; pickupPrefix?: string | null };
         store.sqlite
-          .prepare('INSERT INTO invitations VALUES (?,?,?,0,?)')
-          .run(id, label, digest(code), new Date().toISOString());
+          .prepare(
+            'INSERT INTO invitations(id,label,token_hash,revoked,created_at,display_name,pickup_prefix) VALUES (?,?,?,0,?,?,?)',
+          )
+          .run(
+            id,
+            input.label,
+            digest(code),
+            new Date().toISOString(),
+            input.displayName?.trim() ?? '',
+            input.pickupPrefix ?? null,
+          );
         store.audit(p.username!, 'invitation.created', id);
         return { id, code, url: `${origin}/invite#${code}` };
+      },
+    );
+    app.put(
+      `${prefix}/admin/invitations/:id`,
+      { schema: { body: InvitationInputSchema } },
+      async (req) => {
+        const p = admin(req),
+          input = req.body as { label: string; displayName?: string; pickupPrefix?: string | null };
+        const result = store.sqlite
+          .prepare(
+            'UPDATE invitations SET label=?,display_name=?,pickup_prefix=? WHERE id=? AND revoked=0',
+          )
+          .run(
+            input.label,
+            input.displayName?.trim() ?? '',
+            input.pickupPrefix ?? null,
+            param(req),
+          );
+        requireThat(
+          result.changes,
+          404,
+          'INVALID_INVITATION',
+          'This invitation is invalid or has been revoked.',
+        );
+        store.audit(p.username!, 'invitation.updated', param(req));
+        notify('settings');
+        return { ok: true };
       },
     );
     app.delete(`${prefix}/admin/invitations/:id`, async (req) => {
@@ -1255,12 +1533,27 @@ export async function createApp(options: AppOptions) {
     const timer =
       options.scheduledBackups === false ? undefined : setInterval(checkBackup, 3600000);
     timer?.unref();
+    // Time windows change without an admin write. Wake connected clients on minute boundaries.
+    let currentMinute = Math.floor(Date.now() / 60000);
+    const availabilityTimer = setInterval(() => {
+      const minute = Math.floor(Date.now() / 60000);
+      if (minute === currentMinute) return;
+      currentMinute = minute;
+      if (
+        store.settings.acceptanceMode === 'schedule' ||
+        store.categories().some((c) => c.availability?.length) ||
+        store.products().some((p) => p.availability?.length)
+      )
+        notify('catalog');
+    }, 1000);
+    availabilityTimer.unref();
     app.addHook('preClose', async () => {
       for (const socket of sockets.keys()) socket.terminate();
     });
     app.addHook('onClose', async () => {
       stopping = true;
       if (timer) clearInterval(timer);
+      clearInterval(availabilityTimer);
       await scheduledBackup;
       store.close();
       await releaseLock();

@@ -36,6 +36,10 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     document.documentElement.style.setProperty('--green', settings.accentColor);
+    document.documentElement.style.setProperty(
+      '--accent-ink',
+      contrastText(settings.accentColor) === '#ffffff' ? settings.accentColor : '#183c33',
+    );
     document.documentElement.style.setProperty('--accent-text', contrastText(settings.accentColor));
     document.documentElement.style.setProperty(
       '--mint',
@@ -45,6 +49,14 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       ? 'Admin Interface'
       : 'Bestellungen';
     document.title = `${area} · ${settings.name}`;
+    let favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!favicon) {
+      favicon = document.createElement('link');
+      favicon.rel = 'icon';
+      document.head.append(favicon);
+    }
+    favicon.removeAttribute('type');
+    favicon.href = settings.smallLogo || '/icon.svg';
   }, [settings]);
   return <BrandingContext.Provider value={settings}>{children}</BrandingContext.Provider>;
 }

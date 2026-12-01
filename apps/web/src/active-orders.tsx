@@ -2,11 +2,17 @@ import { useEffect, useState } from 'react';
 import { ShoppingBag, X, ArrowUpRight } from 'lucide-react';
 import { terminalStatuses } from '@duckling/contracts/status';
 import type { Order } from '@duckling/contracts';
-import { api, statusKeys } from './lib';
+import { api, statusKeys, pickupLabel } from './lib';
 import { useBranding } from './branding';
 import { useLocale } from './i18n';
 
-type SavedOrder = { token: string; number: number; status: string; createdAt: string };
+type SavedOrder = {
+  token: string;
+  number: number;
+  pickupCode?: string;
+  status: string;
+  createdAt: string;
+};
 export function savedOrders(): SavedOrder[] {
   try {
     return JSON.parse(localStorage.getItem('duckling.activeOrders') || '[]');
@@ -22,6 +28,7 @@ export function rememberOrder(token: string, order: Order) {
     orders.unshift({
       token,
       number: order.number,
+      pickupCode: order.pickupCode,
       status: order.status,
       createdAt: order.createdAt,
     });
@@ -78,7 +85,7 @@ export function ActiveOrders() {
               target="_blank"
               rel="noopener noreferrer"
             >
-              <strong>#{String(order.number).padStart(3, '0')}</strong>
+              <strong>{pickupLabel(order)}</strong>
               <span className={order.status === 'ready' ? 'ready-pulse' : ''}>
                 {t(
                   order.status === 'accepted' && !settings.detailedPreparation

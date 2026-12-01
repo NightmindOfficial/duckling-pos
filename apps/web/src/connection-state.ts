@@ -8,6 +8,8 @@ export class ConnectionMonitor {
   private failures = 0;
   private active = false;
   private probing = false;
+  private lastProbe = Date.now();
+  static readonly retryInterval = 4000;
   private confirm?: ReturnType<typeof setTimeout>;
   private retry?: ReturnType<typeof setTimeout>;
   private heartbeat?: ReturnType<typeof setTimeout>;
@@ -49,7 +51,7 @@ export class ConnectionMonitor {
     this.failures++;
     this.firstFailure ??= Date.now();
     if (!this.active) return;
-    const grace = this.lastSuccess === -Infinity ? 6000 : 2000;
+    const grace = this.lastSuccess === -Infinity ? 8000 : 3000;
     if (!this.confirm)
       this.confirm = setTimeout(
         () => {
@@ -63,18 +65,22 @@ export class ConnectionMonitor {
         },
         Math.max(0, grace - (Date.now() - this.firstFailure)),
       );
-    this.check(this.failures === 1 ? 200 : 1000);
+    this.check(ConnectionMonitor.retryInterval);
   }
   check(delay = 0) {
     if (!this.active || this.probing || this.retry) return;
-    this.retry = setTimeout(() => {
-      this.retry = undefined;
-      void this.probe();
-    }, delay);
+    this.retry = setTimeout(
+      () => {
+        this.retry = undefined;
+        void this.probe();
+      },
+      Math.max(delay, ConnectionMonitor.retryInterval - (Date.now() - this.lastProbe)),
+    );
   }
   private async probe() {
     if (!this.active || this.probing) return;
     this.probing = true;
+    this.lastProbe = Date.now();
     const stamp = this.stamp();
     try {
       if (await this.health()) {
@@ -84,7 +90,7 @@ export class ConnectionMonitor {
       if (this.active) this.failed(stamp);
     } finally {
       this.probing = false;
-      if (this.active && this.failures) this.check(1000);
+      if (this.active && this.failures) this.check(ConnectionMonitor.retryInterval);
     }
   }
   start() {
@@ -97,7 +103,7 @@ export class ConnectionMonitor {
     this.heartbeat = setTimeout(() => {
       this.check();
       this.scheduleHeartbeat();
-    }, 10000);
+    }, 20000);
   }
   stop() {
     this.active = false;

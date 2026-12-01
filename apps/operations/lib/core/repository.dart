@@ -10,6 +10,7 @@ class OperationsSnapshot {
   final Session? session;
   final Catalog? catalog;
   final SettingsDto? settings;
+  final OrderingDto? ordering;
   final List<Order> orders;
   final List<Order> recentOrders;
   final List<DisplayOrder> display;
@@ -20,6 +21,7 @@ class OperationsSnapshot {
     this.session,
     this.catalog,
     this.settings,
+    this.ordering,
     this.orders = const [],
     this.recentOrders = const [],
     this.display = const [],
@@ -34,13 +36,14 @@ class OperationsRepository {
   final _controller = StreamController<OperationsSnapshot>.broadcast();
   OperationsSnapshot current = const OperationsSnapshot();
   WebSocketChannel? _socket;
-  Timer? _poll, _retry, _heartbeat;
+  Timer? _poll, _retry, _heartbeat, _hintProbe;
   bool _socketReady = false, _probing = false;
   bool _started = false;
   bool _closed = false, _loading = false, _dirty = false;
   bool _fullRefreshRequested = true;
   Completer<void>? _refreshDone;
-  int _delay = 1;
+  int _delay = 4;
+  DateTime _lastProbe = DateTime.now();
   int? _revision;
   bool _everConnected = false;
   late final ConnectionMonitor _monitor;
@@ -69,6 +72,7 @@ class OperationsRepository {
       session: current.session,
       catalog: current.catalog,
       settings: current.settings,
+      ordering: current.ordering,
       orders: current.orders,
       recentOrders: current.recentOrders,
       display: current.display,
@@ -82,6 +86,17 @@ class OperationsRepository {
 
   Future<void> _checkHealth() async {
     if (_probing || _closed) return;
+    final elapsed = DateTime.now().difference(_lastProbe);
+    if (elapsed < const Duration(seconds: 4)) {
+      _hintProbe ??= Timer(const Duration(seconds: 4) - elapsed, () {
+        _hintProbe = null;
+        unawaited(_checkHealth());
+      });
+      return;
+    }
+    _hintProbe?.cancel();
+    _hintProbe = null;
+    _lastProbe = DateTime.now();
     _probing = true;
     try {
       await api.health();
@@ -104,7 +119,7 @@ class OperationsRepository {
 
   void _scheduleHeartbeat() {
     _heartbeat?.cancel();
-    _heartbeat = Timer(const Duration(seconds: 10), () {
+    _heartbeat = Timer(const Duration(seconds: 20), () {
       if (_closed) return;
       unawaited(_checkHealth());
       _scheduleHeartbeat();
@@ -126,17 +141,21 @@ class OperationsRepository {
         _fullRefreshRequested ||
         current.session == null ||
         current.settings == null ||
+        (current.settings?.display.showClosedNotice == true &&
+            current.ordering?.isOpen == false) ||
         (current.session?.kind == 'staff' && current.catalog == null);
+    final displayOnly = current.session?.kind == 'display';
     _fullRefreshRequested = false;
     SettingsDto? settings = current.settings;
     try {
-      if (full) {
+      if (full || displayOnly) {
         final initial = await api.bootstrap();
         _revision = initial.revision;
         settings = initial.settings;
         current = OperationsSnapshot(
           session: initial.session,
           settings: settings,
+          ordering: initial.ordering,
           catalog: initial.catalog,
           orders: List.unmodifiable(
             initial.orders.where(
@@ -157,6 +176,7 @@ class OperationsRepository {
           current = OperationsSnapshot(
             session: session,
             settings: settings,
+            ordering: current.ordering,
             display: List.unmodifiable(await api.display()),
             connected: _socketReady,
           );
@@ -170,6 +190,7 @@ class OperationsRepository {
             session: session,
             catalog: result[0] as Catalog,
             settings: settings,
+            ordering: current.ordering,
             orders: List.unmodifiable(
               (result[1] as List<Order>).where(
                 (o) =>
@@ -189,6 +210,7 @@ class OperationsRepository {
         session: expired ? null : current.session,
         catalog: current.catalog,
         settings: settings,
+        ordering: current.ordering,
         orders: current.orders,
         recentOrders: current.recentOrders,
         display: current.display,
@@ -223,8 +245,22 @@ class OperationsRepository {
     _socket = channel;
     channel.ready
         .then((_) {
+          if (_closed || _socket != channel) return;
           _socketReady = true;
-          _delay = 1;
+          _delay = 4;
+          current = OperationsSnapshot(
+            session: current.session,
+            catalog: current.catalog,
+            settings: current.settings,
+            ordering: current.ordering,
+            orders: current.orders,
+            recentOrders: current.recentOrders,
+            display: current.display,
+            connected: true,
+            unreachable: current.unreachable,
+            error: current.error,
+          );
+          _controller.add(current);
         })
         .catchError((Object error) {
           _disconnected(channel);
@@ -258,6 +294,7 @@ class OperationsRepository {
       session: current.session,
       catalog: current.catalog,
       settings: current.settings,
+      ordering: current.ordering,
       orders: current.orders,
       recentOrders: current.recentOrders,
       display: current.display,
@@ -287,13 +324,36 @@ class OperationsRepository {
     await refresh();
   }
 
+  Future<void> optionAvailability(
+    Product product,
+    String optionId,
+    bool available,
+  ) async {
+    await api.optionAvailability(product, optionId, available);
+    await refresh();
+  }
+
   Future<void> pair(String code) async {
     await api.pair(code);
     await start();
   }
 
-  Future<void> transition(Order order, String status) async {
-    await api.transition(order, status);
+  Future<void> transition(
+    Order order,
+    String status, {
+    String? reason,
+    String? reasonCode,
+  }) async {
+    await api.transition(order, status, reason: reason, reasonCode: reasonCode);
+    await refresh(ordersOnly: true);
+  }
+
+  Future<void> decideAddition(
+    Order order,
+    String additionId,
+    bool accept,
+  ) async {
+    await api.decideAddition(order, additionId, accept);
     await refresh(ordersOnly: true);
   }
 
@@ -301,11 +361,30 @@ class OperationsRepository {
     _closed = true;
     _poll?.cancel();
     _heartbeat?.cancel();
+    _hintProbe?.cancel();
     _monitor.close();
     await _networkHints?.cancel();
     _retry?.cancel();
     await _socket?.sink.close();
     await _controller.close();
     api.close();
+  }
+
+  Future<void> setGuestOrdering(bool value) async {
+    await api.request(
+      'operations/guest-ordering',
+      method: 'PUT',
+      body: {'isOpen': value},
+    );
+    await refresh();
+  }
+
+  Future<void> setDarkMode(bool value) async {
+    await api.request(
+      'account/preferences',
+      method: 'PUT',
+      body: {'darkMode': value},
+    );
+    await refresh();
   }
 }

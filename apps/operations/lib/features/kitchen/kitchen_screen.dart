@@ -8,6 +8,7 @@ import '../../core/theme.dart';
 import '../../core/session_cubit.dart';
 import '../../core/ticket_surface.dart';
 import 'kitchen_bloc.dart';
+import 'order_reason_dialog.dart';
 
 class KitchenScreen extends StatefulWidget {
   final bool allOrders;
@@ -55,10 +56,17 @@ class _KitchenScreenState extends State<KitchenScreen> {
         .where(
           (o) =>
               (status == 'active' && o.status != 'pending') ||
-              o.status == status ||
-              (!detailed && status == 'preparing' && o.status == 'accepted'),
+              (o.status == status &&
+                  !(status == 'accepted' && o.preparationStartedAt != null)) ||
+              (status == 'preparing' &&
+                  o.status == 'accepted' &&
+                  (!detailed || o.preparationStartedAt != null)),
         )
         .toList();
+    if (!widget.allOrders) {
+      final now = DateTime.now();
+      orders.sort((a, b) => comparePreparationUrgency(a, b, at: now));
+    }
     return Expanded(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
@@ -82,7 +90,7 @@ class _KitchenScreenState extends State<KitchenScreen> {
                   ),
                   Text(
                     '${orders.length}',
-                    style: const TextStyle(color: muted),
+                    style: TextStyle(color: mutedOf(context)),
                   ),
                 ],
               ),
@@ -96,15 +104,18 @@ class _KitchenScreenState extends State<KitchenScreen> {
                       padding: const EdgeInsets.only(top: 45),
                       child: Column(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.coffee_outlined,
-                            color: muted,
+                            color: mutedOf(context),
                             size: 30,
                           ),
                           const SizedBox(height: 12),
                           Text(
                             tr(context, 'Nothing here yet.'),
-                            style: const TextStyle(color: muted, fontSize: 14),
+                            style: TextStyle(
+                              color: mutedOf(context),
+                              fontSize: 14,
+                            ),
                           ),
                         ],
                       ),
@@ -139,6 +150,8 @@ class _KitchenScreenState extends State<KitchenScreen> {
                     (seen[o.id]?.startsWith('pending:') ?? false)) ||
                 (o.status == 'pending' &&
                     seen.containsKey(o.id) &&
+                    seen[o.id] != '${o.status}:${o.updatedAt}') ||
+                (o.pendingAddition != null &&
                     seen[o.id] != '${o.status}:${o.updatedAt}'),
           )
           .toList();
@@ -146,9 +159,7 @@ class _KitchenScreenState extends State<KitchenScreen> {
         attentionTimer?.cancel();
         setState(() {
           attention = incoming.map((o) => o.id).toSet();
-          notice = incoming
-              .map((o) => '#${o.number.toString().padLeft(3, '0')}')
-              .join(' · ');
+          notice = incoming.map((o) => o.pickupLabel).join(' · ');
         });
         attentionTimer = Timer(const Duration(seconds: 12), () {
           if (mounted) {
@@ -195,14 +206,14 @@ class _KitchenScreenState extends State<KitchenScreen> {
                 margin: const EdgeInsets.symmetric(horizontal: 25, vertical: 8),
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: const Color(0xffffedc2),
+                  color: softTint(context, const Color(0xffffedc2)),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.notifications_active_outlined,
-                      color: Color(0xff785416),
+                      color: tintText(context, const Color(0xff785416)),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -315,8 +326,7 @@ class OrderCard extends StatelessWidget {
     final timed =
         estimate > 0 &&
         order.preparationStartedAt != null &&
-        (order.status == 'preparing' ||
-            (order.status == 'accepted' && !detailed));
+        (order.status == 'preparing' || order.status == 'accepted');
     final remaining = timed
         ? estimate -
               DateTime.now()
@@ -329,25 +339,45 @@ class OrderCard extends StatelessWidget {
         '${timed && remaining < 0 ? '-' : ''}${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
     final urgency = !timed
         ? 0
-        : remaining < 0
+        : remaining <= 0
         ? 2
         : remaining <= (estimate * .2).clamp(5, 60)
         ? 1
         : 0;
     final next = {
       'pending': ('accepted', 'Accept'),
-      'accepted': detailed
+      'accepted': detailed && order.preparationStartedAt == null
           ? ('preparing', 'Start preparing')
           : ('ready', 'Mark ready'),
       'preparing': ('ready', 'Mark ready'),
       'ready': ('completed', 'Collected'),
     }[order.status];
     final action = allOrders && order.status != 'pending' ? null : next;
-    void change(String status) =>
-        context.read<KitchenBloc>().add(TransitionOrder(order, status));
+    Future<void> change(String status) async {
+      final bloc = context.read<KitchenBloc>();
+      if (['cancelled', 'rejected'].contains(status)) {
+        final reason = await askOrderReason(context, order, status);
+        if (reason != null && !bloc.isClosed) {
+          bloc.add(
+            TransitionOrder(
+              order,
+              status,
+              reason: reason.text,
+              reasonCode: reason.code,
+            ),
+          );
+        }
+      } else {
+        bloc.add(TransitionOrder(order, status));
+      }
+    }
+
     final editing =
         order.editingUntil != null &&
         DateTime.parse(order.editingUntil!).isAfter(DateTime.now());
+    final addition = order.pendingAddition;
+    final canReview =
+        context.watch<SessionCubit>().state.session?.role != 'kitchen';
     return TicketSurface(
       urgency: urgency,
       attention: attention,
@@ -356,19 +386,25 @@ class OrderCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                '#${order.number.toString().padLeft(3, '0')}',
-                style: const TextStyle(
-                  fontSize: 27,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -1,
+              Expanded(
+                child: Text(
+                  order.pickupLabel,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 27,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -1,
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               Icon(
                 timed ? Icons.hourglass_bottom : Icons.schedule,
                 size: 15,
-                color: urgency == 2 ? const Color(0xffa62f2f) : muted,
+                color: urgency == 2
+                    ? tintText(context, const Color(0xffa62f2f))
+                    : mutedOf(context),
               ),
               const SizedBox(width: 4),
               Tooltip(
@@ -381,16 +417,44 @@ class OrderCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: timed ? FontWeight.w600 : FontWeight.normal,
-                    color: urgency == 2 ? const Color(0xffa62f2f) : muted,
+                    color: urgency == 2
+                        ? tintText(context, const Color(0xffa62f2f))
+                        : mutedOf(context),
                   ),
                 ),
               ),
             ],
           ),
+          if (order.serviceMode != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Chip(
+                avatar: Icon(
+                  order.serviceMode == 'dine-in'
+                      ? Icons.coffee_outlined
+                      : Icons.shopping_bag_outlined,
+                  size: 16,
+                ),
+                label: Text(
+                  tr(
+                    context,
+                    order.serviceMode == 'dine-in' ? 'For here' : 'To Go',
+                  ),
+                ),
+              ),
+            ),
+          if (order.orderNumber != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                order.orderNumber!,
+                style: TextStyle(fontSize: 11, color: mutedOf(context)),
+              ),
+            ),
           const SizedBox(height: 5),
           Text(
             tr(context, order.source == 'guest' ? 'Guest' : 'POS'),
-            style: const TextStyle(fontSize: 12, color: muted),
+            style: TextStyle(fontSize: 12, color: mutedOf(context)),
           ),
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 10),
@@ -414,7 +478,7 @@ class OrderCard extends StatelessWidget {
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(
                         item.options.map((o) => o.name).join(' · '),
-                        style: const TextStyle(fontSize: 14, color: muted),
+                        style: TextStyle(fontSize: 14, color: mutedOf(context)),
                       ),
                     ),
                   if (item.note.isNotEmpty)
@@ -438,7 +502,7 @@ class OrderCard extends StatelessWidget {
               padding: const EdgeInsets.all(11),
               margin: const EdgeInsets.only(bottom: 16),
               decoration: BoxDecoration(
-                color: const Color(0xfffaf3df),
+                color: softTint(context, const Color(0xfffaf3df)),
                 borderRadius: BorderRadius.circular(7),
               ),
               child: Text(order.note, style: const TextStyle(fontSize: 14)),
@@ -459,19 +523,73 @@ class OrderCard extends StatelessWidget {
                 ],
               ),
             ),
+          if (addition != null)
+            Container(
+              padding: const EdgeInsets.all(14),
+              margin: const EdgeInsets.only(bottom: 14),
+              decoration: BoxDecoration(
+                color: softTint(context, const Color(0xfffff4d8)),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xffd8bd78)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    tr(context, 'Additions awaiting approval'),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 10),
+                  for (final item in addition.items)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        '${item.quantity} × ${item.name}${item.options.isEmpty ? '' : '\n${item.options.map((option) => option.name).join(' · ')}'}${item.note.isEmpty ? '' : '\n${item.note}'}',
+                      ),
+                    ),
+                  if (addition.note.isNotEmpty) Text(addition.note),
+                  if (canReview)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton(
+                          onPressed: busy || editing
+                              ? null
+                              : () => context.read<KitchenBloc>().add(
+                                  ReviewAddition(order, addition.id, true),
+                                ),
+                          child: Text(tr(context, 'Accept additions')),
+                        ),
+                        OutlinedButton(
+                          onPressed: busy || editing
+                              ? null
+                              : () => context.read<KitchenBloc>().add(
+                                  ReviewAddition(order, addition.id, false),
+                                ),
+                          child: Text(tr(context, 'Decline additions')),
+                        ),
+                      ],
+                    )
+                  else
+                    Text(tr(context, 'A barista must review these additions.')),
+                ],
+              ),
+            ),
           if (allOrders && order.status != 'pending')
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(
                 tr(
                   context,
-                  order.status == 'accepted' && !detailed
+                  order.status == 'accepted' &&
+                          (!detailed || order.preparationStartedAt != null)
                       ? 'In preparation'
                       : statusLabel(order.status),
                 ),
-                style: const TextStyle(
+                style: TextStyle(
                   fontWeight: FontWeight.w600,
-                  color: muted,
+                  color: mutedOf(context),
                 ),
               ),
             ),
@@ -479,7 +597,12 @@ class OrderCard extends StatelessWidget {
             SizedBox(
               width: double.infinity,
               child: FilledButton(
-                onPressed: busy || editing ? null : () => change(action.$1),
+                onPressed:
+                    busy ||
+                        editing ||
+                        (action.$1 == 'ready' && addition != null)
+                    ? null
+                    : () => change(action.$1),
                 child: Text(tr(context, action.$2)),
               ),
             ),
@@ -509,31 +632,7 @@ class OrderCard extends StatelessWidget {
               ),
               Expanded(
                 child: TextButton(
-                  onPressed: busy || editing
-                      ? null
-                      : () async {
-                          final bloc = context.read<KitchenBloc>();
-                          final ok = await showDialog<bool>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: Text(tr(context, 'Cancel order')),
-                              content: Text('#${order.number}'),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(ctx, false),
-                                  child: Text(tr(context, 'Cancel')),
-                                ),
-                                FilledButton(
-                                  onPressed: () => Navigator.pop(ctx, true),
-                                  child: Text(tr(context, 'Confirm')),
-                                ),
-                              ],
-                            ),
-                          );
-                          if (ok == true) {
-                            bloc.add(TransitionOrder(order, 'cancelled'));
-                          }
-                        },
+                  onPressed: busy || editing ? null : () => change('cancelled'),
                   child: Text(
                     tr(context, 'Cancel order'),
                     style: const TextStyle(

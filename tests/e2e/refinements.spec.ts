@@ -281,7 +281,7 @@ test('pending guest edits lock staff actions, audio runs, visual alert appears a
     .toBeGreaterThanOrEqual(initialChimes + 3);
   await expect(operations.getByRole('button', { name: 'Annehmen', exact: true })).toBeEnabled();
   await operations.getByRole('button', { name: 'Annehmen', exact: true }).click();
-  await expect(guest.getByRole('button', { name: /Editing has ended/ })).toBeDisabled();
+  await expect(guest.getByRole('button', { name: 'Add more', exact: true })).toBeEnabled();
   await expect(guest.getByRole('heading', { name: 'In preparation', exact: true })).toBeVisible();
   await operations.screenshot({ path: 'test-results/kitchen-alert.png', fullPage: true });
   await operations.getByRole('button', { name: 'Neue Bestellung', exact: true }).click();
@@ -357,25 +357,23 @@ test('day-group rules reject overlaps and pickup remains readable from phone to 
   const errors: string[] = [];
   display.on('pageerror', (error) => errors.push(error.message));
   await display.goto(pair.url);
-  await expect(display.getByText('Achte auf deine Nummer.', { exact: true })).toBeVisible({
+  await expect(display.getByText('Achte auf deinen Abholcode.', { exact: true })).toBeVisible({
     timeout: 45000,
   });
   await expect(display.getByText('Hier ist noch alles ruhig.', { exact: true })).toHaveCount(0);
   await expect(display.getByText('Nothing here yet.', { exact: true })).toHaveCount(0);
   await display.screenshot({ path: 'test-results/pickup-mobile.png', fullPage: true });
   const titleBefore = await display
-    .getByText('Achte auf deine Nummer.', { exact: true })
+    .getByText('Achte auf deinen Abholcode.', { exact: true })
     .boundingBox();
   const response = await page.request.post(`/api/v1/orders/${created.order.id}/status`, {
     headers: protection,
     data: { version: created.order.version, status: 'ready' },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
-  await expect(
-    display.getByText(String(created.order.number).padStart(3, '0'), { exact: true }),
-  ).toBeVisible();
+  await expect(display.getByText(created.order.pickupCode, { exact: true })).toBeVisible();
   expect(
-    (await display.getByText('Achte auf deine Nummer.', { exact: true }).boundingBox())!.y,
+    (await display.getByText('Achte auf deinen Abholcode.', { exact: true }).boundingBox())!.y,
   ).toBe(titleBefore!.y);
   await display.setViewportSize({ width: 3840, height: 2160 });
   await display.screenshot({ path: 'test-results/pickup-4k.png', fullPage: true });

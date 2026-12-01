@@ -3,6 +3,134 @@ import 'package:intl/intl.dart';
 import 'dart:math' as math;
 
 const translations = <String, String>{
+  'Incompatible options in this product will be deselected.':
+      'Nicht passende Optionen dieses Produkts werden abgewählt.',
+  'Operations controls': 'Betrieb',
+  'Adjust the daily operation of your café.':
+      'Steuere den laufenden Betrieb deiner Kaffeebar.',
+  'Accept new guest orders': 'Neue Gastbestellungen erlauben',
+  'Pausing affects guest orders. POS orders remain possible after confirmation.':
+      'Eine Pause betrifft Gastbestellungen. POS-Bestellungen bleiben nach Bestätigung möglich.',
+  'Guest ordering is open.': 'Gastbestellungen werden entgegengenommen.',
+  'Guest ordering is enabled, but the opening-hours policy is currently closed.':
+      'Gastbestellungen sind freigegeben, laut Öffnungszeiten aber gerade geschlossen.',
+  'Guest ordering is paused.': 'Gastbestellungen sind pausiert.',
+  'Existing orders continue. Your acceptance policy and opening hours remain in effect.':
+      'Bestehende Bestellungen laufen weiter. Deine Annahmeregeln und Öffnungszeiten gelten weiterhin.',
+  'Order method conflict': 'Bestellmethode passt nicht',
+  'These options cannot share an order method. Change your selection.':
+      'Für diese Optionen gibt es keine gemeinsame Bestellmethode. Bitte ändere die Auswahl.',
+  'This selection does not match the current order method. Change the method for this order?':
+      'Diese Auswahl passt nicht zur aktuellen Bestellmethode. Möchtest du die Methode für diese Bestellung ändern?',
+  'Existing basket items will be checked against the new method.':
+      'Bereits vorhandene Produkte im Warenkorb werden auf die neue Methode geprüft.',
+  'Change order method': 'Bestellmethode ändern',
+  'This configuration needs a different order method. You can change it when adding the product.':
+      'Diese Konfiguration benötigt eine andere Bestellmethode. Du kannst sie beim Hinzufügen ändern.',
+  'These items do not match the selected order method.':
+      'Diese Produkte passen nicht zur gewählten Bestellmethode.',
+  'Change the order method or remove the marked items before submitting.':
+      'Ändere die Bestellmethode oder entferne die markierten Produkte, bevor du die Bestellung abschickst.',
+  'Discounts': 'Rabatte',
+  'Discount': 'Rabatt',
+  'Order discount': 'Bestellrabatt',
+  'Takeaway discount': 'To-Go-Rabatt',
+  'Apply to': 'Anwenden auf',
+  'Entire order': 'Gesamte Bestellung',
+  'Percentage': 'Prozent',
+  'Discount value': 'Rabatthöhe',
+  'Enter a valid discount.': 'Gib einen gültigen Rabatt ein.',
+  'Description (optional)': 'Beschreibung (optional)',
+  'Discounts are capped at the remaining amount. Order discounts follow position and takeaway discounts.':
+      'Rabatte sind auf den verbleibenden Betrag begrenzt. Bestellrabatte folgen nach Positions- und To-Go-Rabatten.',
+  'Remove discount': 'Rabatt entfernen',
+  'Reason (optional)': 'Grund (optional)',
+  'Additional details (optional)': 'Weitere Angaben (optional)',
+  'No reason': 'Kein Grund',
+  'Product cannot be prepared': 'Produkt kann nicht zubereitet werden',
+  'Cancelled at the customer’s request':
+      'Bestellung wurde auf Kundenwunsch storniert',
+  'Order entered incorrectly': 'Fehler bei der Bestellung',
+  'Outside opening hours': 'Außerhalb der Öffnungszeiten',
+  'Order was not collected': 'Bestellung wurde nicht abgeholt',
+  'Too many order requests': 'Zu viele Bestellanfragen',
+  'Ordering link blocked': 'Bestell-Link gesperrt',
+  'Decline order': 'Bestellung ablehnen',
+  'For here only': 'Nur für hier',
+  'Takeaway only': 'Nur zum Mitnehmen',
+  'An item is not available for this order method.':
+      'Ein Produkt ist für diese Bestellmethode nicht verfügbar.',
+  'An option is not available for this order method.':
+      'Eine Option ist für diese Bestellmethode nicht verfügbar.',
+  'Discounts can only be granted by staff when enabled.':
+      'Rabatte müssen im Preis-Funktionspaket aktiviert sein.',
+  'A percentage discount cannot exceed 100%.':
+      'Ein prozentualer Rabatt darf höchstens 100 % betragen.',
+  'Order method': 'Bestellmethode',
+  'For here': 'Für hier',
+  'To take away': 'Zum Mitnehmen',
+  'Switch to dark mode': 'Dark Mode einschalten',
+  'Switch to light mode': 'Hellen Modus einschalten',
+  'Submit order': 'Bestellung abschicken',
+  'Submit order outside product ordering periods?':
+      'Außerhalb der Produktzeiten bestellen?',
+  'These products are outside their ordering periods. Confirm that they should still be prepared.':
+      'Diese Produkte liegen außerhalb ihrer Bestellzeiten. Bestätige, dass sie trotzdem zubereitet werden sollen.',
+  'This product is outside its ordering periods. Confirm the exception when submitting the order.':
+      'Dieses Produkt liegt außerhalb seiner Bestellzeiten. Bestätige die Ausnahme beim Abschicken der Bestellung.',
+  'You can order up to 20 of each product configuration.':
+      'Pro Produkt und Konfiguration sind höchstens 20 Stück möglich.',
+  'Account settings': 'Kontoeinstellungen',
+  'Current password': 'Aktuelles Passwort',
+  'New password': 'Neues Passwort',
+  'Repeat new password': 'Neues Passwort wiederholen',
+  'Enter your current password.': 'Gib dein aktuelles Passwort ein.',
+  'Use at least 12 characters and matching passwords.':
+      'Verwende mindestens 12 Zeichen und übereinstimmende Passwörter.',
+  'Enter a six-digit PIN.': 'Gib eine sechsstellige PIN ein.',
+  'Password changed. Your other sessions were signed out.':
+      'Passwort geändert. Deine anderen Sitzungen wurden abgemeldet.',
+  'PIN removed.': 'PIN entfernt.',
+  'PIN updated.': 'PIN aktualisiert.',
+  'Your current password is incorrect.':
+      'Dein aktuelles Passwort ist nicht korrekt.',
+  'Your account changed. Please try again.':
+      'Dein Konto wurde geändert. Bitte versuche es erneut.',
+  'Choose another PIN.': 'Diese PIN wird bereits verwendet. Wähle eine andere.',
+  'We retry every four seconds. Keep this window open; your current entries are safe here.':
+      'Wir versuchen es alle vier Sekunden erneut. Lass dieses Fenster geöffnet; deine Eingaben bleiben erhalten.',
+  'Waiting for the server': 'Warten auf den Server',
+  'Connection restored': 'Verbindung wiederhergestellt',
+  'Available at these times': 'Zu diesen Zeiten bestellbar',
+  'Got it': 'Verstanden',
+  'Ends on the following day.': 'Endet am Folgetag.',
+  'Timezone': 'Zeitzone',
+  'Guest ordering is paused. POS orders are still possible and need an extra confirmation.':
+      'Gastbestellungen sind pausiert. POS-Bestellungen sind weiterhin möglich und müssen zusätzlich bestätigt werden.',
+  'Send order while guest ordering is paused?': 'Trotz Bestellpause absenden?',
+  'The café is not accepting guest orders right now. This POS order will still be sent to preparation.':
+      'Die Kaffeebar nimmt gerade keine Gastbestellungen entgegen. Diese POS-Bestellung wird trotzdem an die Zubereitung gesendet.',
+  'Send anyway': 'Trotzdem absenden',
+  'Guest ordering is closed. Confirm this POS order before sending it.':
+      'Gastbestellungen sind pausiert. Bestätige diese POS-Bestellung vor dem Absenden.',
+  'Outside ordering periods': 'Zurzeit nicht bestellbar',
+  'Contains': 'Enthält',
+  'Additives and declarations': 'Zusatzstoffe und Hinweise',
+  'The café is taking a break.': 'Die Kaffeebar macht eine Pause.',
+  'We are not accepting new orders right now.':
+      'Wir nehmen gerade keine neuen Bestellungen entgegen.',
+  'Products': 'Produkte',
+  'Additions awaiting approval': 'Ergänzungen warten auf Annahme',
+  'Accept additions': 'Ergänzungen annehmen',
+  'Decline additions': 'Ergänzungen ablehnen',
+  'A barista must review these additions.':
+      'Ein Barista muss über die Ergänzungen entscheiden.',
+
+  'Watch for your pickup code.': 'Achte auf deinen Abholcode.',
+  'Option availability': 'Optionen verwalten',
+  'Order due soon': 'Bestellung läuft bald ab',
+  'Order overdue': 'Bestellung überfällig',
+
   'Connection interrupted': 'Verbindung unterbrochen',
   'The server is currently unreachable. We are reconnecting automatically. Please keep this window open; your current entries will stay here.':
       'Der Server ist gerade nicht erreichbar. Die Verbindung wird automatisch wiederhergestellt. Lass dieses Fenster bitte geöffnet; deine aktuellen Eingaben bleiben erhalten.',
@@ -134,3 +262,7 @@ String statusLabel(String status) =>
       'cancelled': 'Cancelled',
     }[status] ??
     status;
+
+int currencyMinorUnits(String currency) => math
+    .pow(10, NumberFormat.simpleCurrency(name: currency).decimalDigits ?? 2)
+    .toInt();

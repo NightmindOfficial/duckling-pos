@@ -34,21 +34,23 @@ export function daysLabel(days: number[], locale: string) {
 export function ScheduleEditor({
   value,
   onChange,
+  availabilityOnly = false,
 }: {
   value: Settings['acceptanceSchedule'];
   onChange: (value: Settings['acceptanceSchedule']) => void;
+  availabilityOnly?: boolean;
 }) {
   const { t, locale } = useLocale();
   const conflicts = scheduleConflicts(value);
   const change = (index: number, patch: Partial<Settings['acceptanceSchedule'][number]>) =>
     onChange(value.map((slot, i) => (i === index ? { ...slot, ...patch } : slot)));
   return (
-    <div className="schedule-editor">
+    <div className={`schedule-editor ${availabilityOnly ? 'availability-schedule' : ''}`}>
       <div className="schedule-intro">
         <Clock size={20} />
         <p>
           {t(
-            'Each period defines whether orders are accepted automatically, manually or not at all. Periods may touch, but cannot overlap.',
+            availabilityOnly ? 'Available during these periods. Periods may touch, but cannot overlap.' : 'Each period defines whether orders are accepted automatically, manually or not at all. Periods may touch, but cannot overlap.',
           )}
         </p>
       </div>
@@ -98,7 +100,7 @@ export function ScheduleEditor({
                 />
               </label>
             ))}
-            <label>
+            {!availabilityOnly && <label>
               {t('During this period')}
               <select
                 value={slot.mode}
@@ -109,7 +111,7 @@ export function ScheduleEditor({
                 <option value="manual">{t('Accept manually')}</option>
                 <option value="closed">{t('Closed')}</option>
               </select>
-            </label>
+            </label>}
             <button
               type="button"
               className="icon-button danger"

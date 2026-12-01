@@ -10,11 +10,61 @@ export const StatusSchema = Type.Union(
 export type OrderStatus =
   'pending' | 'accepted' | 'preparing' | 'ready' | 'completed' | 'rejected' | 'cancelled';
 export type Role = 'admin' | 'barista' | 'kitchen';
+const timeOfDay = () => Type.String({ pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' });
+export const AvailabilitySlotSchema = object({
+  days: Type.Array(Type.Integer({ minimum: 0, maximum: 6 }), {
+    minItems: 1,
+    maxItems: 7,
+    uniqueItems: true,
+  }),
+  start: timeOfDay(),
+  end: timeOfDay(),
+});
+export const AvailabilitySchema = Type.Array(AvailabilitySlotSchema, { maxItems: 100 });
+export type Availability = Static<typeof AvailabilitySchema>;
+const foodDeclarations = () =>
+  Type.Optional(
+    Type.Array(Type.String({ minLength: 1, maxLength: 160 }), { maxItems: 40, uniqueItems: true }),
+  );
+export const ProductTagsSchema = Type.Array(
+  Type.Union([
+    Type.Literal('gluten-free'),
+    Type.Literal('lactose-free'),
+    Type.Literal('alcohol-free'),
+    Type.Literal('quinine'),
+    Type.Literal('vegetarian'),
+    Type.Literal('vegan'),
+    Type.Literal('spicy'),
+    Type.Literal('organic'),
+  ]),
+  { maxItems: 8, uniqueItems: true },
+);
+export const ServiceModesSchema = Type.Array(
+  Type.Union([Type.Literal('dine-in'), Type.Literal('takeaway')]),
+  { minItems: 1, maxItems: 2, uniqueItems: true },
+);
+export const DiscountInputSchema = object({
+  type: Type.Union([Type.Literal('percent'), Type.Literal('amount')]),
+  value: Type.Integer({ minimum: 1, maximum: 10000000 }),
+  description: Type.String({ maxLength: 160 }),
+});
+export type DiscountInput = Static<typeof DiscountInputSchema>;
+export const AppliedDiscountSchema = object({
+  ...DiscountInputSchema.properties,
+  amount: Type.Integer({ minimum: 0 }),
+  source: Type.Union([Type.Literal('manual'), Type.Literal('takeaway')]),
+});
+export type AppliedDiscount = Static<typeof AppliedDiscountSchema>;
 export const OptionSchema = object({
   id: Type.String(),
   name: Type.String({ minLength: 1, maxLength: 80 }),
-  price: Type.Integer({ minimum: 0, maximum: 100000 }),
+  price: Type.Integer({ minimum: -100000, maximum: 100000 }),
+  serviceModes: Type.Optional(ServiceModesSchema),
   defaultActive: Type.Optional(Type.Boolean()),
+  available: Type.Optional(Type.Boolean()),
+  allergens: foodDeclarations(),
+  additives: foodDeclarations(),
+  tags: Type.Optional(ProductTagsSchema),
 });
 export const OptionGroupSchema = object({
   id: Type.String(),
@@ -28,8 +78,10 @@ export const CategorySchema = object({
   name: Type.String({ minLength: 1, maxLength: 80 }),
   sort: Type.Integer(),
   color: Type.String({ pattern: '^#[0-9a-fA-F]{6}$' }),
+  availability: Type.Optional(AvailabilitySchema),
 });
 export const ProductInputSchema = object({
+  serviceModes: Type.Optional(ServiceModesSchema),
   name: Type.String({ minLength: 1, maxLength: 120 }),
   description: Type.String({ maxLength: 1000 }),
   categoryId: Type.String(),
@@ -37,17 +89,32 @@ export const ProductInputSchema = object({
   available: Type.Boolean(),
   archived: Type.Boolean(),
   image: Type.String({ maxLength: 200 }),
+  imageSource: Type.Optional(Type.String({ maxLength: 200 })),
   color: Type.String({ pattern: '^#[0-9a-fA-F]{6}$' }),
   sort: Type.Integer(),
-  preparationSeconds: Type.Optional(Type.Integer({ minimum: 0, maximum: 86400 })),
   groups: Type.Array(OptionGroupSchema, { maxItems: 10 }),
+  signature: Type.Optional(Type.Boolean()),
+  highlights: Type.Optional(
+    Type.Array(
+      Type.Union([Type.Literal('new'), Type.Literal('bestseller'), Type.Literal('limited')]),
+      { maxItems: 3, uniqueItems: true },
+    ),
+  ),
+  tags: Type.Optional(ProductTagsSchema),
+  availability: Type.Optional(AvailabilitySchema),
+  allergens: foodDeclarations(),
+  additives: foodDeclarations(),
 });
 export const ProductSchema = Type.Intersect([
   ProductInputSchema,
-  Type.Object({ id: Type.String(), version: Type.Integer() }),
+  Type.Object({
+    id: Type.String(),
+    version: Type.Integer(),
+    orderable: Type.Optional(Type.Boolean()),
+  }),
 ]);
 export type ProductInput = Static<typeof ProductInputSchema>;
-export type Product = ProductInput & { id: string; version: number };
+export type Product = ProductInput & { id: string; version: number; orderable?: boolean };
 export type Category = Static<typeof CategorySchema>;
 export type OptionGroup = Static<typeof OptionGroupSchema>;
 export const ScheduleSlotSchema = object({
@@ -71,6 +138,179 @@ export const DisplaySettingsSchema = object({
   animationSeconds: Type.Integer({ minimum: 3, maximum: 20 }),
   showLogo: Type.Boolean(),
   showClock: Type.Boolean(),
+  ambientAnimation: Type.Boolean(),
+  rotateLanguages: Type.Boolean(),
+  languages: Type.Array(Type.Union([Type.Literal('de'), Type.Literal('en')]), {
+    minItems: 1,
+    maxItems: 2,
+    uniqueItems: true,
+  }),
+  languageIntervalSeconds: Type.Integer({ minimum: 5, maximum: 120 }),
+  titleEn: Type.String({ maxLength: 120 }),
+  subtitleEn: Type.String({ maxLength: 200 }),
+  footerEn: Type.String({ maxLength: 200 }),
+  showClosedNotice: Type.Boolean(),
+  closedTitle: Type.String({ maxLength: 160 }),
+  closedText: Type.String({ maxLength: 400 }),
+  closedTitleEn: Type.String({ maxLength: 160 }),
+  closedTextEn: Type.String({ maxLength: 400 }),
+});
+export const GuestPlaceholderSchema = object({
+  title: Type.String({ maxLength: 160 }),
+  text: Type.String({ maxLength: 400 }),
+  titleEn: Type.String({ maxLength: 160 }),
+  textEn: Type.String({ maxLength: 400 }),
+  icon: Type.Union(
+    ['coffee', 'bag', 'invitation', 'clock', 'menu', 'none'].map((v) => Type.Literal(v)),
+  ),
+  style: Type.Union(['soft', 'outlined', 'minimal'].map((v) => Type.Literal(v))),
+  alignment: Type.Union([Type.Literal('center'), Type.Literal('left')]),
+});
+export const GuestPlaceholdersSchema = object({
+  emptyCart: GuestPlaceholderSchema,
+  invitation: GuestPlaceholderSchema,
+  invalidInvitation: GuestPlaceholderSchema,
+  emptyMenu: GuestPlaceholderSchema,
+  closed: GuestPlaceholderSchema,
+  closedCategory: GuestPlaceholderSchema,
+});
+export const SignatureSettingsSchema = object({
+  enabled: Type.Boolean(),
+  title: Type.String({ maxLength: 160 }),
+  titleEn: Type.String({ maxLength: 160 }),
+  text: Type.String({ maxLength: 400 }),
+  textEn: Type.String({ maxLength: 400 }),
+  color: Type.String({ pattern: '^#[0-9a-fA-F]{6}$' }),
+  style: Type.Union(['soft', 'outlined', 'minimal'].map((v) => Type.Literal(v))),
+  layout: Type.Union(['row', 'grid'].map((v) => Type.Literal(v))),
+  cardSize: Type.Union(['compact', 'regular'].map((v) => Type.Literal(v))),
+  maxItems: Type.Integer({ minimum: 1, maximum: 12 }),
+  showImages: Type.Boolean(),
+  showDescriptions: Type.Boolean(),
+  showHighlights: Type.Boolean(),
+  showIcon: Type.Boolean(),
+});
+export const AppearanceSettingsSchema = object({
+  guest: object({
+    showHero: Type.Boolean(),
+    heroTitle: Type.String({ maxLength: 160 }),
+    heroText: Type.String({ maxLength: 300 }),
+    layout: Type.Union([Type.Literal('grid'), Type.Literal('list')]),
+    columns: Type.Integer({ minimum: 2, maximum: 4 }),
+    density: Type.Union([Type.Literal('comfortable'), Type.Literal('compact')]),
+    cardStyle: Type.Union([Type.Literal('outlined'), Type.Literal('elevated')]),
+    background: Type.Union([Type.Literal('warm'), Type.Literal('white'), Type.Literal('tinted')]),
+    textScale: Type.Integer({ minimum: 90, maximum: 120 }),
+    showImages: Type.Boolean(),
+    imageShape: Type.Union([Type.Literal('landscape'), Type.Literal('square')]),
+    showDescriptions: Type.Boolean(),
+    showSearch: Type.Boolean(),
+    showCategoryFilter: Type.Boolean(),
+    showProductCount: Type.Boolean(),
+    placeholders: GuestPlaceholdersSchema,
+    closedCategoryCountdown: Type.Boolean(),
+    signature: SignatureSettingsSchema,
+    copy: object({
+      menuTitle: Type.String({ maxLength: 160 }),
+      menuTitleEn: Type.String({ maxLength: 160 }),
+      greetingMorning: Type.String({ maxLength: 160 }),
+      greetingMorningEn: Type.String({ maxLength: 160 }),
+      greetingAfternoon: Type.String({ maxLength: 160 }),
+      greetingAfternoonEn: Type.String({ maxLength: 160 }),
+      greetingEvening: Type.String({ maxLength: 160 }),
+      greetingEveningEn: Type.String({ maxLength: 160 }),
+      cartHint: Type.String({ maxLength: 300 }),
+      cartHintEn: Type.String({ maxLength: 300 }),
+      reviewTitle: Type.String({ maxLength: 160 }),
+      reviewTitleEn: Type.String({ maxLength: 160 }),
+      reviewText: Type.String({ maxLength: 400 }),
+      reviewTextEn: Type.String({ maxLength: 400 }),
+    }),
+  }),
+  tracker: object({
+    keepPageText: Type.String({ maxLength: 300 }),
+    keepPageTextEn: Type.String({ maxLength: 300 }),
+    detailsTitle: Type.String({ maxLength: 300 }),
+    detailsTitleEn: Type.String({ maxLength: 300 }),
+    receiptLabel: Type.String({ maxLength: 300 }),
+    receiptLabelEn: Type.String({ maxLength: 300 }),
+    newOrderLabel: Type.String({ maxLength: 300 }),
+    newOrderLabelEn: Type.String({ maxLength: 300 }),
+    editLabel: Type.String({ maxLength: 300 }),
+    editLabelEn: Type.String({ maxLength: 300 }),
+    addLabel: Type.String({ maxLength: 300 }),
+    addLabelEn: Type.String({ maxLength: 300 }),
+    showAnimation: Type.Boolean(),
+    showProgress: Type.Boolean(),
+    showEstimate: Type.Boolean(),
+    showTimeline: Type.Boolean(),
+    showDetails: Type.Boolean(),
+    showHistory: Type.Boolean(),
+    showOrderNumber: Type.Boolean(),
+    showReceipt: Type.Boolean(),
+    showNewOrder: Type.Boolean(),
+    cardStyle: Type.Union([Type.Literal('outlined'), Type.Literal('elevated')]),
+    background: Type.Union([Type.Literal('warm'), Type.Literal('white'), Type.Literal('tinted')]),
+    textScale: Type.Integer({ minimum: 90, maximum: 120 }),
+    animationSize: Type.Integer({ minimum: 120, maximum: 240 }),
+    copy: object({
+      pending: object({
+        title: Type.String({ maxLength: 160 }),
+        titleEn: Type.String({ maxLength: 160 }),
+        text: Type.String({ maxLength: 400 }),
+        textEn: Type.String({ maxLength: 400 }),
+      }),
+      accepted: object({
+        title: Type.String({ maxLength: 160 }),
+        titleEn: Type.String({ maxLength: 160 }),
+        text: Type.String({ maxLength: 400 }),
+        textEn: Type.String({ maxLength: 400 }),
+      }),
+      preparing: object({
+        title: Type.String({ maxLength: 160 }),
+        titleEn: Type.String({ maxLength: 160 }),
+        text: Type.String({ maxLength: 400 }),
+        textEn: Type.String({ maxLength: 400 }),
+      }),
+      ready: object({
+        title: Type.String({ maxLength: 160 }),
+        titleEn: Type.String({ maxLength: 160 }),
+        text: Type.String({ maxLength: 400 }),
+        textEn: Type.String({ maxLength: 400 }),
+      }),
+      completed: object({
+        title: Type.String({ maxLength: 160 }),
+        titleEn: Type.String({ maxLength: 160 }),
+        text: Type.String({ maxLength: 400 }),
+        textEn: Type.String({ maxLength: 400 }),
+      }),
+      rejected: object({
+        title: Type.String({ maxLength: 160 }),
+        titleEn: Type.String({ maxLength: 160 }),
+        text: Type.String({ maxLength: 400 }),
+        textEn: Type.String({ maxLength: 400 }),
+      }),
+      cancelled: object({
+        title: Type.String({ maxLength: 160 }),
+        titleEn: Type.String({ maxLength: 160 }),
+        text: Type.String({ maxLength: 400 }),
+        textEn: Type.String({ maxLength: 400 }),
+      }),
+    }),
+  }),
+  pos: object({
+    columns: Type.Integer({ minimum: 2, maximum: 6 }),
+    density: Type.Union([Type.Literal('comfortable'), Type.Literal('compact')]),
+    textScale: Type.Integer({ minimum: 90, maximum: 120 }),
+    showImages: Type.Boolean(),
+    showDescriptions: Type.Boolean(),
+    showPrices: Type.Boolean(),
+    showSearch: Type.Boolean(),
+    showCategoryFilter: Type.Boolean(),
+    categoryColors: Type.Boolean(),
+    navigation: Type.Union([Type.Literal('expanded'), Type.Literal('compact')]),
+    showClock: Type.Boolean(),
+  }),
 });
 export const ReceiptSettingsSchema = object({
   logo: Type.Union([Type.Literal('full'), Type.Literal('small'), Type.Literal('none')]),
@@ -87,6 +327,8 @@ export const ReceiptSettingsSchema = object({
   showAddress: Type.Boolean(),
   showContact: Type.Boolean(),
   showDate: Type.Boolean(),
+  showPickupCode: Type.Boolean(),
+  showOrderNumber: Type.Boolean(),
   showStatus: Type.Boolean(),
   showOptions: Type.Boolean(),
   showItemNotes: Type.Boolean(),
@@ -96,6 +338,33 @@ export const ReceiptSettingsSchema = object({
   showTrackingLink: Type.Boolean(),
   compact: Type.Boolean(),
 });
+export const PickupSettingsSchema = object({
+  mode: Type.Union([Type.Literal('numbers'), Type.Literal('phrases')]),
+  digits: Type.Integer({ minimum: 1, maximum: 4 }),
+  reset: Type.Union(['hourly', 'daily', 'weekly', 'never'].map((v) => Type.Literal(v))),
+  defaultPrefix: Type.String({ maxLength: 12, pattern: '^[^\\r\\n]*$' }),
+  // Accept null in the first branch too, so Ajv never coerces inheritance into an empty prefix.
+  posPrefix: Type.Union([
+    Type.String({ nullable: true, maxLength: 12, pattern: '^[^\\r\\n]*$' }),
+    Type.Null(),
+  ]),
+  guestPrefix: Type.Union([
+    Type.String({ nullable: true, maxLength: 12, pattern: '^[^\\r\\n]*$' }),
+    Type.Null(),
+  ]),
+  phraseList: Type.Literal('cities'),
+  phraseLocale: Type.Union([Type.Literal('de'), Type.Literal('en')]),
+});
+export const InvitationInputSchema = object({
+  label: Type.String({ minLength: 1, maxLength: 80 }),
+  displayName: Type.Optional(Type.String({ maxLength: 80 })),
+  pickupPrefix: Type.Optional(
+    Type.Union([
+      Type.String({ nullable: true, maxLength: 12, pattern: '^[^\\r\\n]*$' }),
+      Type.Null(),
+    ]),
+  ),
+});
 export const SettingsSchema = object({
   name: Type.String({ minLength: 1, maxLength: 80 }),
   subtitle: Type.String({ maxLength: 160 }),
@@ -104,7 +373,12 @@ export const SettingsSchema = object({
   address: Type.String({ maxLength: 500 }),
   contact: Type.String({ maxLength: 300 }),
   accentColor: Type.String({ pattern: '^#[0-9a-fA-F]{6}$' }),
+  appearance: AppearanceSettingsSchema,
   pricesEnabled: Type.Boolean(),
+  orderMethodsEnabled: Type.Boolean(),
+  discountsEnabled: Type.Boolean(),
+  takeawayDiscountEnabled: Type.Boolean(),
+  takeawayDiscountPercent: Type.Integer({ minimum: 1, maximum: 10000 }),
   autoAccept: Type.Boolean(),
   acceptanceMode: Type.Union([
     Type.Literal('manual'),
@@ -118,6 +392,8 @@ export const SettingsSchema = object({
     Type.Literal('automatic'),
   ]),
   detailedPreparation: Type.Boolean(),
+  serviceTargetSeconds: Type.Integer({ minimum: 5, maximum: 7200 }),
+  pickup: PickupSettingsSchema,
   display: DisplaySettingsSchema,
   receipt: ReceiptSettingsSchema,
   isOpen: Type.Boolean(),
@@ -127,8 +403,13 @@ export const SettingsSchema = object({
 });
 export type Settings = Static<typeof SettingsSchema>;
 export const CheckoutSchema = object({
+  discount: Type.Optional(DiscountInputSchema),
+  serviceMode: Type.Optional(Type.Union([Type.Literal('dine-in'), Type.Literal('takeaway')])),
+  closedOrderingConfirmed: Type.Optional(Type.Boolean()),
+  productHoursConfirmed: Type.Optional(Type.Boolean()),
   items: Type.Array(
     object({
+      discount: Type.Optional(DiscountInputSchema),
       productId: Type.String(),
       version: Type.Integer(),
       quantity: Type.Integer({ minimum: 1, maximum: 20 }),
@@ -141,6 +422,20 @@ export const CheckoutSchema = object({
 });
 export type Checkout = Static<typeof CheckoutSchema>;
 export const TransitionSchema = object({
+  reason: Type.Optional(Type.String({ maxLength: 500 })),
+  reasonCode: Type.Optional(
+    Type.Union(
+      [
+        'cannot-prepare',
+        'customer-request',
+        'mistake',
+        'closed',
+        'not-collected',
+        'too-many',
+        'link-blocked',
+      ].map((v) => Type.Literal(v)),
+    ),
+  ),
   status: StatusSchema,
   version: Type.Integer({ minimum: 1 }),
 });
@@ -158,6 +453,36 @@ export const UserInputSchema = object({
   role: Type.Union([Type.Literal('admin'), Type.Literal('barista'), Type.Literal('kitchen')]),
 });
 export const PinSchema = object({ pin: Type.String({ pattern: '^[0-9]{6}$' }) });
+export const AccountPasswordSchema = object({
+  currentPassword: Type.String({ minLength: 1, maxLength: 200 }),
+  newPassword: CredentialsSchema.properties.password,
+});
+export const AccountPinSchema = object({
+  currentPassword: Type.String({ minLength: 1, maxLength: 200 }),
+  pin: Type.Union([Type.String({ pattern: '^[0-9]{6}$', nullable: true }), Type.Null()]),
+});
+export const DashboardSchema = object({
+  generatedAt: Type.String(),
+  today: object({
+    orders: Type.Integer(),
+    completed: Type.Integer(),
+    cancelled: Type.Integer(),
+    rejected: Type.Integer(),
+    guests: Type.Integer(),
+    pos: Type.Integer(),
+    orderValue: Type.Integer(),
+    averagePreparationSeconds: Type.Union([Type.Number(), Type.Null()]),
+  }),
+  active: object({
+    pending: Type.Integer(),
+    preparing: Type.Integer(),
+    ready: Type.Integer(),
+    overdue: Type.Integer(),
+  }),
+  trend: Type.Array(object({ date: Type.String(), orders: Type.Integer() })),
+  popular: Type.Array(object({ name: Type.String(), quantity: Type.Integer() })),
+});
+export type Dashboard = Static<typeof DashboardSchema>;
 export const EditLeaseSchema = object({
   version: Type.Integer({ minimum: 1 }),
   lease: Type.Optional(Type.String({ minLength: 32, maxLength: 100 })),
@@ -168,6 +493,7 @@ export const EditOrderSchema = object({
   lease: Type.String({ minLength: 32, maxLength: 100 }),
 });
 export interface OrderItem {
+  discount?: AppliedDiscount;
   productId: string;
   name: string;
   quantity: number;
@@ -175,10 +501,23 @@ export interface OrderItem {
   options: { id: string; name: string; price: number }[];
   note: string;
   preparationSeconds?: number;
+  allergens?: string[];
+  additives?: string[];
+  tags?: Static<typeof ProductTagsSchema>;
 }
 export interface Order {
+  discount?: DiscountInput;
+  discounts?: AppliedDiscount[];
+  takeawayDiscountPercent?: number;
+  statusReason?: string;
+  serviceMode?: 'dine-in' | 'takeaway';
   id: string;
   number: number;
+  pickupCode?: string;
+  orderNumber?: string;
+  pickupKey?: string;
+  pickupPhraseId?: string;
+  serviceTargetSeconds?: number;
   status: OrderStatus;
   version: number;
   source: 'pos' | 'guest';
@@ -189,18 +528,34 @@ export interface Order {
   currency: string;
   createdAt: string;
   updatedAt: string;
-  history: { status: OrderStatus; at: string; actor: string }[];
+  history: { status: OrderStatus; at: string; actor: string; reason?: string }[];
   editingUntil?: string;
   preparationSeconds?: number;
   preparationStartedAt?: string;
+  additions?: OrderAddition[];
+}
+export interface OrderAddition {
+  id: string;
+  status: 'pending' | 'accepted' | 'rejected';
+  items: OrderItem[];
+  note: string;
+  total: number;
+  createdAt: string;
+  decidedAt?: string;
 }
 export interface Catalog {
   products: Product[];
   categories: Category[];
   settings: Settings;
-  ordering?: { isOpen: boolean; autoAccept: boolean; inSchedule: boolean };
+  ordering?: {
+    isOpen: boolean;
+    autoAccept: boolean;
+    inSchedule: boolean;
+    activeOrderCount?: number;
+  };
 }
 export interface Session {
+  displayName?: string;
   kind: 'staff' | 'guest' | 'display';
   username?: string;
   role?: Role;
@@ -208,6 +563,7 @@ export interface Session {
 export interface DisplayOrder {
   id: string;
   number: number;
+  pickupCode?: string;
   status: OrderStatus;
   createdAt: string;
 }
@@ -224,6 +580,7 @@ export const SnapshotOptionSchema = object({
   price: Type.Integer(),
 });
 export const OrderItemSchema = object({
+  discount: Type.Optional(AppliedDiscountSchema),
   productId: Type.String(),
   name: Type.String(),
   quantity: Type.Integer(),
@@ -231,15 +588,36 @@ export const OrderItemSchema = object({
   options: Type.Array(SnapshotOptionSchema),
   note: Type.String(),
   preparationSeconds: Type.Optional(Type.Integer({ minimum: 0 })),
+  allergens: foodDeclarations(),
+  additives: foodDeclarations(),
+  tags: Type.Optional(ProductTagsSchema),
 });
 export const HistorySchema = object({
+  reason: Type.Optional(Type.String()),
   status: StatusSchema,
   at: Type.String(),
   actor: Type.String(),
 });
+export const OrderAdditionSchema = object({
+  id: Type.String(),
+  status: Type.Union(['pending', 'accepted', 'rejected'].map((v) => Type.Literal(v))),
+  items: Type.Array(OrderItemSchema),
+  note: Type.String(),
+  total: Type.Integer(),
+  createdAt: Type.String(),
+  decidedAt: Type.Optional(Type.String()),
+});
 export const OrderSchema = object({
+  discount: Type.Optional(DiscountInputSchema),
+  discounts: Type.Optional(Type.Array(AppliedDiscountSchema)),
+  takeawayDiscountPercent: Type.Optional(Type.Integer()),
+  statusReason: Type.Optional(Type.String()),
+  serviceMode: Type.Optional(Type.Union([Type.Literal('dine-in'), Type.Literal('takeaway')])),
   id: Type.String(),
   number: Type.Integer(),
+  pickupCode: Type.Optional(Type.String()),
+  orderNumber: Type.Optional(Type.String()),
+  serviceTargetSeconds: Type.Optional(Type.Integer()),
   status: StatusSchema,
   version: Type.Integer(),
   source: Type.Union([Type.Literal('pos'), Type.Literal('guest')]),
@@ -254,24 +632,38 @@ export const OrderSchema = object({
   editingUntil: Type.Optional(Type.String()),
   preparationSeconds: Type.Optional(Type.Integer({ minimum: 0 })),
   preparationStartedAt: Type.Optional(Type.String()),
+  additions: Type.Optional(Type.Array(OrderAdditionSchema)),
 });
 export const CatalogSchema = object({
   products: Type.Array(
-    Type.Object({ ...ProductInputSchema.properties, id: Type.String(), version: Type.Integer() }),
+    Type.Object({
+      ...ProductInputSchema.properties,
+      id: Type.String(),
+      version: Type.Integer(),
+      orderable: Type.Optional(Type.Boolean()),
+    }),
   ),
   categories: Type.Array(CategorySchema),
   settings: SettingsSchema,
   ordering: Type.Optional(
-    object({ isOpen: Type.Boolean(), autoAccept: Type.Boolean(), inSchedule: Type.Boolean() }),
+    object({
+      isOpen: Type.Boolean(),
+      autoAccept: Type.Boolean(),
+      inSchedule: Type.Boolean(),
+      activeOrderCount: Type.Optional(Type.Integer({ minimum: 0 })),
+    }),
   ),
 });
 export const DisplayOrderSchema = object({
   id: Type.String(),
   number: Type.Integer(),
+  pickupCode: Type.Optional(Type.String()),
   status: StatusSchema,
   createdAt: Type.String(),
 });
 export const SessionSchema = object({
+  darkMode: Type.Optional(Type.Boolean()),
+  displayName: Type.Optional(Type.String()),
   kind: Type.String(),
   username: Type.Optional(Type.String()),
   role: Type.Optional(Type.String()),
@@ -285,6 +677,7 @@ export const InfoSchema = object({
     isOpen: Type.Boolean(),
     autoAccept: Type.Boolean(),
     inSchedule: Type.Boolean(),
+    activeOrderCount: Type.Optional(Type.Integer({ minimum: 0 })),
   }),
 });
 export const BootstrapSchema = object({
@@ -308,12 +701,14 @@ export interface Bootstrap {
   accessError?: { status: number; code: string; message: string };
 }
 export const schemas = {
+  Ordering: InfoSchema.properties.ordering,
   Settings: SettingsSchema,
   Category: CategorySchema,
   Product: Type.Object({
     ...ProductInputSchema.properties,
     id: Type.String(),
     version: Type.Integer(),
+    orderable: Type.Optional(Type.Boolean()),
   }),
   Option: OptionSchema,
   OptionGroup: OptionGroupSchema,
@@ -330,3 +725,16 @@ export * from './version.js';
 export * from './defaults.js';
 
 export * from './schedule.js';
+export * from './food.js';
+export * from './features.js';
+export * from './product-tags.js';
+
+export {
+  permitsServiceMode,
+  permitsOptionServiceMode,
+  configurationServiceModes,
+  canMatchProductTags,
+  possibleProductTags,
+  orderReasonDefinitions,
+} from './commerce.js';
+export type { ServiceMode } from './commerce.js';

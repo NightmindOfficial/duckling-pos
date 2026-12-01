@@ -7,10 +7,12 @@ class DisplayState {
   final List<DisplayOrder> orders;
   final bool connected;
   final SettingsDto? settings;
+  final OrderingDto? ordering;
   const DisplayState({
     this.orders = const [],
     this.connected = false,
     this.settings,
+    this.ordering,
   });
 }
 
@@ -22,6 +24,7 @@ class DisplayCubit extends Cubit<DisplayState> {
           orders: repository.current.display,
           connected: repository.current.connected,
           settings: repository.current.settings,
+          ordering: repository.current.ordering,
         ),
       ) {
     _subscription = repository.snapshots.listen(
@@ -30,6 +33,7 @@ class DisplayCubit extends Cubit<DisplayState> {
           orders: s.display,
           connected: s.connected,
           settings: s.settings,
+          ordering: s.ordering,
         ),
       ),
     );

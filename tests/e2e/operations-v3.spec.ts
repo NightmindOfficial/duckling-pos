@@ -73,8 +73,9 @@ test('tracking-only editing, queue locks, preparation ring and semantic colours'
     detailedPreparation: true,
     isOpen: true,
     accentColor: '#694f78',
+    serviceTargetSeconds: 90,
   });
-  const p = await product(page, { preparationSeconds: 90, groups: [], available: true });
+  const p = await product(page, { groups: [], available: true });
   const invitation = await (
     await page.request.post('/api/v1/admin/invitations', { headers, data: { label: 'V3 editing' } })
   ).json();
@@ -98,10 +99,11 @@ test('tracking-only editing, queue locks, preparation ring and semantic colours'
   expect((await blocked.json()).code).toBe('ORDER_EDITING');
   await tracker.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(tracker.getByRole('dialog')).toHaveCount(0);
-  expect(
-    (await (await page.request.get(`/api/v1/orders/${created.order.id}`)).json())
-      .preparationSeconds,
-  ).toBe(180);
+  const editedEstimate = (
+    await (await page.request.get(`/api/v1/orders/${created.order.id}`)).json()
+  ).preparationSeconds;
+  expect(editedEstimate).toBeGreaterThan(created.order.preparationSeconds);
+  expect(editedEstimate).toBeLessThan(created.order.preparationSeconds * 2);
   await transition(page, created.order.id, 'accepted');
   await tracker.getByRole('button', { name: 'Edit order', exact: true }).click();
   await tracker.getByLabel('Order note', { exact: true }).fill('Auch wartend bearbeitbar');
@@ -110,21 +112,21 @@ test('tracking-only editing, queue locks, preparation ring and semantic colours'
   await transition(page, created.order.id, 'preparing');
   await expect(tracker.getByRole('progressbar')).toBeVisible();
   await expect(tracker.locator('.tracker-layer.visible')).toHaveCSS('opacity', '1');
-  await expect(tracker.getByRole('timer')).toContainText('Estimated remaining');
-  await expect(tracker.getByRole('button', { name: /Editing has ended/ })).toBeDisabled();
+  await expect(tracker.getByRole('timer')).toContainText(/~ \d+ min/);
+  await expect(tracker.getByRole('button', { name: 'Add more', exact: true })).toBeEnabled();
   await tracker.screenshot({ path: 'test-results/tracking-timer.png', fullPage: true });
   await transition(page, created.order.id, 'ready');
   await expect(tracker.locator('.tracker-art-ready')).toHaveCSS('color', 'rgb(36, 98, 66)');
   await expect(tracker.locator('.tracker-layer.visible')).toHaveCount(1);
   await transition(page, created.order.id, 'completed');
   await expect(tracker.locator('.tracking-card h2')).toHaveCSS('color', 'rgb(36, 98, 66)');
-  const noEstimate = await product(page, { preparationSeconds: 0 });
+  const noEstimate = await product(page, {});
   const second = await create(guest, noEstimate);
   await transition(page, second.order.id, 'accepted');
   await transition(page, second.order.id, 'preparing');
   await tracker.goto(`/track#${second.trackingToken}`);
   await expect(tracker.getByRole('heading', { name: 'In preparation', exact: true })).toBeVisible();
-  await expect(tracker.getByRole('progressbar')).toHaveCount(0);
+  await expect(tracker.getByRole('progressbar')).toBeVisible();
   await transition(page, second.order.id, 'cancelled');
   await expect(tracker.locator('.tracking-card h2')).toHaveCSS('color', 'rgb(150, 60, 52)');
   await context.close();
@@ -135,8 +137,12 @@ test('grid drag ordering, optional defaults and lazy archive pages', async ({ pa
   test.setTimeout(120000);
   await owner(page);
   await clear(page);
-  await settings(page, { acceptanceMode: 'manual', detailedPreparation: false });
-  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await settings(page, {
+    acceptanceMode: 'manual',
+    detailedPreparation: false,
+    serviceTargetSeconds: 8,
+  });
+  await page.getByRole('button', { name: 'Products', exact: true }).click();
   const first = page.locator('.admin-product').nth(0),
     second = page.locator('.admin-product').nth(1);
   const firstId = await first.getAttribute('data-product-id'),
@@ -157,7 +163,6 @@ test('grid drag ordering, optional defaults and lazy archive pages', async ({ pa
     })
     .toEqual([secondId, firstId]);
   const p = await product(page, {
-    preparationSeconds: 0,
     groups: [
       {
         id: 'extras-v3',
@@ -172,18 +177,22 @@ test('grid drag ordering, optional defaults and lazy archive pages', async ({ pa
     ],
   });
   await page.reload();
-  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Products', exact: true }).click();
   const espresso = page
     .locator('.admin-product')
     .filter({ has: page.getByRole('heading', { name: 'Espresso', exact: true }) });
   await espresso.getByRole('button', { name: 'Edit product' }).click();
-  await page.getByLabel('Preparation time (seconds, optional)').fill('75');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^Options/ })
+    .click();
+  await expect(page.getByLabel('Preparation time (seconds, optional)')).toHaveCount(0);
   await expect(page.getByLabel('Default active')).toHaveCount(2);
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/admin-menu-v3.png', fullPage: true });
   // Use two checkout sessions so the intentional 20/minute checkout limit remains enforced.
-  const current = await product(page, { groups: [], preparationSeconds: 0 });
+  const current = await product(page, { groups: [] });
   const context = page.context();
   await page.close();
   for (let i = 0; i < 32; i++) {
@@ -211,7 +220,11 @@ test('physical PIN autosubmit, distinct audio, countdown urgency, tracking link,
   test.setTimeout(120000);
   await owner(page);
   await clear(page);
-  await settings(page, { acceptanceMode: 'manual', detailedPreparation: false });
+  await settings(page, {
+    acceptanceMode: 'manual',
+    detailedPreparation: false,
+    serviceTargetSeconds: 8,
+  });
   const users = await (await page.request.get('/api/v1/admin/users')).json(),
     user = users.find((u: any) => u.username === 'owner');
   await page.request.put(`/api/v1/admin/users/${user.id}/pin`, {
@@ -239,7 +252,7 @@ test('physical PIN autosubmit, distinct audio, countdown urgency, tracking link,
   await expect(ops.getByRole('button', { name: /^Konto owner/ })).toBeVisible();
   await expect(ops).toHaveTitle(/^Operations/);
   await ops.getByRole('button', { name: 'Bestellungen', exact: true }).click();
-  const p = await product(page, { preparationSeconds: 8, groups: [] });
+  const p = await product(page, { groups: [] });
   const result = await create(page, p);
   await expect(ops.getByRole('button', { name: 'Tracking öffnen', exact: true })).toBeVisible();
   const [tracking] = await Promise.all([
@@ -298,7 +311,7 @@ test('connection dialogs recover across admin, guest, tracking and Flutter witho
   await settings(page, { acceptanceMode: 'manual', isOpen: true });
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Subtitle', { exact: true }).fill('Noch nicht gespeichert');
-  const p = await product(page, { preparationSeconds: 0, groups: [] });
+  const p = await product(page, { groups: [] });
   const result = await create(page, p);
   const ops = await page.context().newPage();
   await ops.goto('/operations/');

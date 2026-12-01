@@ -1,7 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import type { Catalog, Order } from '@duckling/contracts';
-import { api, checkoutInput, errorMessage, validOptions, type CartLine } from './lib';
+import {
+  permitsServiceMode,
+  productOrderable,
+  type Catalog,
+  type Order,
+} from '@duckling/contracts';
+import {
+  api,
+  checkoutInput,
+  errorMessage,
+  mergeCartLines,
+  validOptions,
+  type CartLine,
+} from './lib';
 import { ErrorBox, Modal } from './components';
 import { useLocale } from './i18n';
 import { ProductPicker } from './shop';
@@ -19,6 +31,7 @@ export function OrderEditor({
   onSaved: () => void;
 }) {
   const { t } = useLocale();
+  const [adding, setAdding] = useState(false);
   const [catalog, setCatalog] = useState<Catalog>(),
     [lines, setLines] = useState<CartLine[]>([]),
     [note, setNote] = useState(order.note),
@@ -45,18 +58,25 @@ export function OrderEditor({
         }
         setLease(lock);
         setCatalog(c);
+        const append = lock.mode === 'add';
+        setAdding(append);
+        if (append) setNote('');
         setLines(
-          lock.order.items.map((item) => {
-            const product = c.products.find((p) => p.id === item.productId);
-            if (!product) throw new Error(t('A product is no longer available.'));
-            return {
-              id: crypto.randomUUID(),
-              product,
-              quantity: item.quantity,
-              optionIds: item.options.map((o) => o.id),
-              note: item.note,
-            };
-          }),
+          append
+            ? []
+            : mergeCartLines(
+                lock.order.items.map((item) => {
+                  const product = c.products.find((p) => p.id === item.productId);
+                  if (!product) throw new Error(t('A product is no longer available.'));
+                  return {
+                    id: crypto.randomUUID(),
+                    product,
+                    quantity: item.quantity,
+                    optionIds: item.options.map((o) => o.id),
+                    note: item.note,
+                  };
+                }),
+              ),
         );
       } catch (e) {
         if (active) setError(errorMessage(e));
@@ -109,16 +129,21 @@ export function OrderEditor({
     !lines.length ||
     lines.some(
       (line) =>
-        !line.product.available ||
+        !catalog ||
+        !productOrderable(line.product, catalog.categories, catalog.settings.timezone) ||
         !Number.isInteger(line.quantity) ||
         line.quantity < 1 ||
         line.quantity > 20 ||
-        !validOptions(line.product, line.optionIds),
+        !validOptions(
+          line.product,
+          line.optionIds,
+          catalog?.settings.orderMethodsEnabled ? order.serviceMode : undefined,
+        ),
     );
   return (
     <>
       <Modal
-        title={t('Edit order')}
+        title={t(adding ? 'Add more' : 'Edit order')}
         onClose={() => {
           if (!busy) onClose();
         }}
@@ -128,13 +153,28 @@ export function OrderEditor({
             starting
               ? 'Reserving your order…'
               : lease
-                ? 'Your order is reserved while you edit. Staff cannot accept it yet.'
+                ? adding
+                  ? 'Your original order stays unchanged. Additions need barista approval. Your order cannot be marked ready while you add items.'
+                  : 'Your order is reserved while you edit. Staff cannot accept it yet.'
                 : 'Editing is unavailable. Close this window and try again.',
           )}
         </p>
         <ErrorBox message={error} />
         {catalog && lease && (
           <>
+            {adding && (
+              <section className="original-order">
+                <h3>{t('Already ordered')}</h3>
+                {order.items.map((item, i) => (
+                  <p key={i}>
+                    {item.quantity} × {item.name}
+                    <small>
+                      {item.options.map((option) => option.name).join(' · ')} {item.note}
+                    </small>
+                  </p>
+                ))}
+              </section>
+            )}
             {lines.map((line, i) => (
               <div className="edit-order-line" key={line.id}>
                 <div>
@@ -187,7 +227,12 @@ export function OrderEditor({
               <select value="" onChange={(e) => setPicker(e.target.value)}>
                 <option value="">{t('Choose a product')}</option>
                 {catalog.products
-                  .filter((p) => p.available && !p.archived)
+                  .filter(
+                    (p) =>
+                      productOrderable(p, catalog.categories, catalog.settings.timezone) &&
+                      (!catalog.settings.orderMethodsEnabled ||
+                        permitsServiceMode(p, order.serviceMode)),
+                  )
                   .map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -196,22 +241,26 @@ export function OrderEditor({
               </select>
             </label>
             <label>
-              {t('Order note')}
+              {t(adding ? 'Note for additions' : 'Order note')}
               <textarea maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
             </label>
             <button className="primary full" disabled={busy || invalid} onClick={() => void save()}>
-              {t(busy ? 'Loading…' : 'Save changes')}
+              {t(busy ? 'Loading…' : adding ? 'Request additions' : 'Save changes')}
             </button>
           </>
         )}
       </Modal>
       {product && catalog && (
         <ProductPicker
+          serviceMode={catalog.settings.orderMethodsEnabled ? order.serviceMode : undefined}
           product={product}
           catalog={catalog}
           onClose={() => setPicker('')}
           onAdd={(line) => {
-            setLines((v) => [...v, line]);
+            const next = mergeCartLines([...lines, line]);
+            if (next.some((item) => item.quantity > 20))
+              setError(t('You can order up to 20 of each product configuration.'));
+            else setLines(next);
             setPicker('');
           }}
         />

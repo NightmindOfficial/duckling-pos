@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Category, Order, Product, Settings } from '@duckling/contracts';
 import * as schema from './schema.js';
+import { legacyIdentifiers } from './pickup.js';
 import { defaultSettings } from '@duckling/contracts';
 export { defaultSettings } from '@duckling/contracts';
 
@@ -45,6 +46,19 @@ export class Store {
     this.sqlite
       .prepare('INSERT OR IGNORE INTO settings VALUES (?,?)')
       .run('venue', JSON.stringify(defaultSettings));
+    for (const row of this.sqlite
+      .prepare(
+        "SELECT id,data FROM orders WHERE json_extract(data,'$.pickupCode') IS NULL OR json_extract(data,'$.orderNumber') IS NULL",
+      )
+      .all() as { id: string; data: string }[]) {
+      const order = JSON.parse(row.data);
+      this.sqlite
+        .prepare('UPDATE orders SET data=? WHERE id=?')
+        .run(
+          JSON.stringify({ ...order, ...legacyIdentifiers(order, this.settings.timezone) }),
+          row.id,
+        );
+    }
     for (const user of this.sqlite
       .prepare('SELECT id,username FROM users WHERE username_key IS NULL')
       .all() as { id: string; username: string }[]) {
@@ -74,6 +88,35 @@ export class Store {
         .map(({ day: _, ...slot }: any) => slot),
       display: { ...defaultSettings.display, ...saved.display },
       receipt: { ...defaultSettings.receipt, ...saved.receipt },
+      pickup: { ...defaultSettings.pickup, ...saved.pickup },
+      appearance: {
+        tracker: {
+          ...defaultSettings.appearance.tracker,
+          ...saved.appearance?.tracker,
+          copy: Object.fromEntries(
+            Object.entries(defaultSettings.appearance.tracker.copy).map(([key, fallback]) => [
+              key,
+              { ...fallback, ...saved.appearance?.tracker?.copy?.[key] },
+            ]),
+          ) as Settings['appearance']['tracker']['copy'],
+        },
+        guest: {
+          ...defaultSettings.appearance.guest,
+          ...saved.appearance?.guest,
+          copy: { ...defaultSettings.appearance.guest.copy, ...saved.appearance?.guest?.copy },
+          signature: {
+            ...defaultSettings.appearance.guest.signature,
+            ...saved.appearance?.guest?.signature,
+          },
+          placeholders: Object.fromEntries(
+            Object.entries(defaultSettings.appearance.guest.placeholders).map(([key, fallback]) => [
+              key,
+              { ...fallback, ...saved.appearance?.guest?.placeholders?.[key] },
+            ]),
+          ) as Settings['appearance']['guest']['placeholders'],
+        },
+        pos: { ...defaultSettings.appearance.pos, ...saved.appearance?.pos },
+      },
     };
   }
   set settings(value: Settings) {
@@ -93,6 +136,10 @@ export class Store {
       .select()
       .from(schema.categories)
       .all()
+      .map((row) => ({
+        ...row,
+        availability: JSON.parse(row.availability) as NonNullable<Category['availability']>,
+      }))
       .sort((a, b) => a.sort - b.sort);
   }
   order(id: string): Order | undefined {
@@ -124,6 +171,15 @@ export class Store {
         )
         .all() as { data: string }[]
     ).map((r) => this.withEdit(JSON.parse(r.data) as Order));
+  }
+  activeOrderCount(): number {
+    return (
+      this.sqlite
+        .prepare(
+          "SELECT count(*) AS count FROM orders WHERE json_extract(data,'$.status') IN ('pending','accepted','preparing','ready')",
+        )
+        .get() as { count: number }
+    ).count;
   }
   historyPage(before: number | undefined, limit: number): Order[] {
     return (

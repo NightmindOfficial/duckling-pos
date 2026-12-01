@@ -8,12 +8,14 @@ import '../../core/order_repository.dart';
 import '../../core/models.dart';
 
 class CartLine {
+  final Map<String, dynamic>? discount;
   final String id;
   final Product product;
   final int quantity;
   final List<String> optionIds;
   final String note;
   const CartLine({
+    this.discount,
     required this.id,
     required this.product,
     required this.quantity,
@@ -21,19 +23,25 @@ class CartLine {
     required this.note,
   });
   int get unitPrice =>
-      product.price +
-      product.groups
-          .expand((g) => g.options)
-          .where((o) => optionIds.contains(o.id))
-          .fold(0, (sum, o) => sum + o.price);
+      (product.price +
+              product.groups
+                  .expand((g) => g.options)
+                  .where((o) => optionIds.contains(o.id))
+                  .fold<int>(0, (sum, o) => sum + o.price))
+          .clamp(0, 100000000)
+          .toInt();
+  int get total =>
+      unitPrice * quantity - cartDiscountAmount(unitPrice * quantity, discount);
   CartLine withQuantity(int value) => CartLine(
     id: id,
+    discount: discount,
     product: product,
     quantity: value,
     optionIds: optionIds,
     note: note,
   );
   Map<String, dynamic> toJson() => {
+    if (discount != null) 'discount': discount,
     'id': id,
     'product': product.toJson(),
     'quantity': quantity,
@@ -42,6 +50,9 @@ class CartLine {
   };
   factory CartLine.fromJson(Map<String, dynamic> json) => CartLine(
     id: json['id'],
+    discount: json['discount'] == null
+        ? null
+        : Map<String, dynamic>.from(json['discount']),
     product: Product.fromJson(json['product']),
     quantity: json['quantity'],
     optionIds: List<String>.from(json['optionIds']),
@@ -49,30 +60,81 @@ class CartLine {
   );
 }
 
+List<CartLine> mergeCartLines(Iterable<CartLine> lines) {
+  final grouped = <String, CartLine>{};
+  for (final line in lines) {
+    final options = line.optionIds.toSet().toList()..sort();
+    final note = line.note.trim();
+    final key = jsonEncode([line.product.id, options, note]);
+    final previous = grouped[key];
+    grouped[key] = previous == null
+        ? CartLine(
+            id: line.id,
+            discount: line.discount,
+            product: line.product,
+            quantity: line.quantity,
+            optionIds: options,
+            note: note,
+          )
+        : previous.withQuantity(previous.quantity + line.quantity);
+  }
+  return grouped.values.toList();
+}
+
+int cartDiscountAmount(int base, Map<String, dynamic>? discount) =>
+    discount == null
+    ? 0
+    : (discount['type'] == 'percent'
+              ? (base * (discount['value'] as int) / 10000).round()
+              : discount['value'] as int)
+          .clamp(0, base)
+          .toInt();
+
 class CartState {
+  final Map<String, dynamic>? discount;
+  final String serviceMode;
   final List<CartLine> lines;
   final String note, key;
   final Map<String, dynamic>? pending;
   final bool busy;
   final String? error, receiptId;
+  final String? errorCode;
   final int? orderNumber;
+  final String? pickupCode;
   const CartState({
+    this.discount,
+    this.serviceMode = 'dine-in',
     this.lines = const [],
     this.note = '',
     required this.key,
     this.pending,
     this.busy = false,
     this.error,
+    this.errorCode,
     this.receiptId,
     this.orderNumber,
+    this.pickupCode,
   });
   bool get locked => busy || pending != null;
-  int get total => lines.fold(0, (sum, l) => sum + l.unitPrice * l.quantity);
+  int get subtotal => lines.fold(0, (sum, l) => sum + l.total);
+  int totalWith({int takeawayPercent = 0, bool manual = true}) {
+    final base = lines.fold<int>(
+      0,
+      (sum, l) => sum + (manual ? l.total : l.unitPrice * l.quantity),
+    );
+    final afterTakeaway = base - (base * takeawayPercent / 10000).round();
+    return afterTakeaway -
+        (manual ? cartDiscountAmount(afterTakeaway, discount) : 0);
+  }
+
+  int get total => totalWith();
   int get count => lines.fold(0, (sum, l) => sum + l.quantity);
   Map<String, dynamic> get checkout => {
+    if (discount != null) 'discount': discount,
     'items': lines
         .map(
           (l) => {
+            if (l.discount != null) 'discount': l.discount,
             'productId': l.product.id,
             'version': l.product.version,
             'quantity': l.quantity,
@@ -127,7 +189,18 @@ class SetNote extends CartEvent {
   SetNote(this.note);
 }
 
-class SubmitCart extends CartEvent {}
+class SubmitCart extends CartEvent {
+  final bool includeDiscounts;
+  final bool includeServiceMode;
+  final bool closedOrderingConfirmed;
+  final bool productHoursConfirmed;
+  SubmitCart({
+    this.includeDiscounts = false,
+    this.includeServiceMode = false,
+    this.closedOrderingConfirmed = false,
+    this.productHoursConfirmed = false,
+  });
+}
 
 class ReviewCatalog extends CartEvent {
   final Catalog catalog;
@@ -136,35 +209,95 @@ class ReviewCatalog extends CartEvent {
 
 class DismissReceipt extends CartEvent {}
 
+class SetCartDiscount extends CartEvent {
+  final String? lineId;
+  final Map<String, dynamic>? discount;
+  SetCartDiscount(this.discount, {this.lineId});
+}
+
+class SetServiceMode extends CartEvent {
+  final String mode;
+  SetServiceMode(this.mode);
+}
+
 class CartBloc extends Bloc<CartEvent, CartState> {
   final OrderSubmissionRepository orders;
   final DraftStorage storage;
   static const _uuid = Uuid();
+  static const quantityLimitMessage =
+      'You can order up to 20 of each product configuration.';
   CartBloc(this.orders, this.storage) : super(_restore(storage)) {
     on<CartEvent>((event, emit) async {
       if (event is SubmitCart) {
-        await _submit(emit);
+        await _submit(
+          emit,
+          event.closedOrderingConfirmed,
+          event.productHoursConfirmed,
+          event.includeServiceMode,
+          event.includeDiscounts,
+        );
         return;
       }
       if (state.locked) return;
       if (event is DismissReceipt) {
-        emit(CartState(lines: state.lines, note: state.note, key: state.key));
+        emit(
+          CartState(
+            lines: state.lines,
+            note: state.note,
+            key: state.key,
+            serviceMode: state.serviceMode,
+            discount: state.discount,
+          ),
+        );
         return;
       }
+      var discount = state.discount;
       var lines = state.lines;
       var note = state.note;
-      if (event is AddLine) lines = [...lines, event.line];
+      String? error;
+      if (event is AddLine) {
+        lines = mergeCartLines([...lines, event.line]);
+        if (lines.any((line) => line.quantity > 20)) {
+          lines = state.lines;
+          error = quantityLimitMessage;
+        }
+      }
       if (event is SetQuantity) {
         lines = lines
             .where((l) => l.id != event.id || event.quantity > 0)
             .map(
               (l) => l.id == event.id
-                  ? l.withQuantity(event.quantity.clamp(1, 20))
+                  ? l.withQuantity(
+                      event.quantity.clamp(
+                        1,
+                        l.quantity > 20 ? l.quantity : 20,
+                      ),
+                    )
                   : l,
             )
             .toList();
       }
       if (event is SetNote) note = event.note;
+      if (event is SetCartDiscount) {
+        if (event.lineId == null) {
+          discount = event.discount;
+        } else {
+          lines = lines
+              .map(
+                (l) => l.id != event.lineId
+                    ? l
+                    : CartLine(
+                        id: l.id,
+                        product: l.product,
+                        quantity: l.quantity,
+                        optionIds: l.optionIds,
+                        note: l.note,
+                        discount: event.discount,
+                      ),
+              )
+              .toList();
+        }
+      }
       if (event is ReviewCatalog) {
         lines = lines.map((line) {
           final matches = event.catalog.products.where(
@@ -178,17 +311,26 @@ class CartBloc extends Bloc<CartEvent, CartState> {
               .toSet();
           return CartLine(
             id: line.id,
+            discount: line.discount,
             product: product,
             quantity: line.quantity,
             optionIds: line.optionIds.where(ids.contains).toList(),
             note: line.note,
           );
         }).toList();
+        lines = mergeCartLines(lines);
       }
       final next = CartState(
+        discount: discount,
+        serviceMode: event is SetServiceMode ? event.mode : state.serviceMode,
         lines: List.unmodifiable(lines),
         note: note,
         key: _uuid.v4(),
+        error:
+            error ??
+            (lines.any((line) => line.quantity > 20)
+                ? quantityLimitMessage
+                : null),
       );
       await _persist(next);
       emit(next);
@@ -200,11 +342,19 @@ class CartBloc extends Bloc<CartEvent, CartState> {
       if (raw != null) {
         return CartState(
           lines: List.unmodifiable(
-            (raw['lines'] as List).map((l) => CartLine.fromJson(l)),
+            mergeCartLines(
+              (raw['lines'] as List).map((l) => CartLine.fromJson(l)),
+            ),
           ),
           note: raw['note'] ?? '',
+          discount: raw['discount'] == null
+              ? null
+              : Map<String, dynamic>.from(raw['discount']),
           key: raw['key'],
           pending: raw['pending'],
+          serviceMode: raw['serviceMode'] == 'takeaway'
+              ? 'takeaway'
+              : 'dine-in',
         );
       }
     } catch (_) {
@@ -214,20 +364,57 @@ class CartBloc extends Bloc<CartEvent, CartState> {
   }
 
   Future<void> _persist(CartState value) => storage.save({
+    if (value.discount != null) 'discount': value.discount,
+    'serviceMode': value.serviceMode,
     'lines': value.lines.map((l) => l.toJson()).toList(),
     'note': value.note,
     'key': value.key,
     'pending': value.pending,
   });
-  Future<void> _submit(Emitter<CartState> emit) async {
+  Future<void> _submit(
+    Emitter<CartState> emit,
+    bool closedOrderingConfirmed,
+    bool productHoursConfirmed,
+    bool includeServiceMode,
+    bool includeDiscounts,
+  ) async {
     if (state.busy || state.lines.isEmpty) return;
     final before = state;
-    final body = before.pending ?? before.checkout;
+    if (before.pending == null &&
+        before.lines.any((line) => line.quantity > 20)) {
+      emit(
+        CartState(
+          lines: before.lines,
+          note: before.note,
+          key: before.key,
+          error: quantityLimitMessage,
+          serviceMode: before.serviceMode,
+          discount: before.discount,
+        ),
+      );
+      return;
+    }
+    final body =
+        before.pending ??
+        {
+          ...before.checkout,
+          if (includeServiceMode) 'serviceMode': before.serviceMode,
+          if (closedOrderingConfirmed) 'closedOrderingConfirmed': true,
+          if (productHoursConfirmed) 'productHoursConfirmed': true,
+        };
+    if (before.pending == null && !includeDiscounts) {
+      body.remove('discount');
+      for (final line in body['items'] as List) {
+        (line as Map).remove('discount');
+      }
+    }
     final sending = CartState(
+      discount: before.discount,
       lines: before.lines,
       note: before.note,
       key: before.key,
       pending: body,
+      serviceMode: before.serviceMode,
       busy: true,
     );
     try {
@@ -238,6 +425,7 @@ class CartBloc extends Bloc<CartEvent, CartState> {
         key: _uuid.v4(),
         receiptId: result.id,
         orderNumber: result.number,
+        pickupCode: result.pickupCode,
       );
       await _persist(completed);
       emit(completed);
@@ -245,11 +433,14 @@ class CartBloc extends Bloc<CartEvent, CartState> {
       final definitive =
           error is ApiException && error.status >= 400 && error.status < 500;
       final failed = CartState(
+        discount: before.discount,
         lines: before.lines,
         note: before.note,
         key: before.key,
         pending: definitive ? null : body,
+        serviceMode: before.serviceMode,
         error: error.toString(),
+        errorCode: error is ApiException ? error.code : null,
       );
       await _persist(failed);
       emit(failed);

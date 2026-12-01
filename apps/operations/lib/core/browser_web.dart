@@ -19,6 +19,18 @@ Stream<void> networkChanges() {
 }
 
 web.AudioContext? _audio;
+void setBrandIcon(String path) {
+  final icon =
+      (web.document.querySelector('link[rel="icon"]')
+          as web.HTMLLinkElement?) ??
+      web.HTMLLinkElement();
+  icon.rel = 'icon';
+  icon.removeAttribute('type');
+  final href = path.isEmpty ? '/icon.svg' : path;
+  if (icon.getAttribute('href') != href) icon.href = href;
+  if (icon.parentNode == null) web.document.head?.append(icon);
+}
+
 void openReceipt(String id) => web.window.open(
   '/receipt?id=${Uri.encodeComponent(id)}',
   '_blank',
@@ -69,9 +81,11 @@ void installSoundUnlock({void Function()? onReady}) {
 
   web.window.addEventListener('click', unlock.toJS);
   web.window.addEventListener('keydown', unlock.toJS);
-  prepareSound(
-    test: false,
-  ).then((_) => onReady?.call()).catchError((Object _) {});
+  if (_soundEnabled) {
+    prepareSound(
+      test: false,
+    ).then((_) => onReady?.call()).catchError((Object _) {});
+  }
 }
 
 Future<void> prepareSound({bool test = true}) async {
@@ -85,6 +99,7 @@ Future<void> prepareSound({bool test = true}) async {
 
 bool soundIsReady() => _audio?.state == 'running';
 void playChime([String action = 'created']) {
+  if (action == 'ready' || action == 'completed') return;
   final audio = _audio;
   if (!_soundEnabled || audio == null || audio.state != 'running') return;
   final notes = switch (action) {
@@ -93,8 +108,8 @@ void playChime([String action = 'created']) {
     'edited' => [783.99, 659.25, 783.99],
     'accepted' => [523.25, 659.25],
     'preparing' => [440.0, 587.33],
-    'ready' => [783.99, 987.77, 1174.66, 1567.98],
-    'completed' => [659.25, 523.25],
+    'expiring' => [587.33, 783.99],
+    'overdue' => [880.0, 440.0, 880.0, 440.0],
     _ => [659.25, 830.61, 987.77],
   };
   for (var i = 0; i < notes.length; i++) {

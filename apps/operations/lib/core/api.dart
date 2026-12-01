@@ -82,6 +82,15 @@ class DucklingApi {
     method: 'POST',
     body: {'version': product.version, 'available': available},
   );
+  Future<void> optionAvailability(
+    Product product,
+    String optionId,
+    bool available,
+  ) async => request(
+    'products/${product.id}/options/$optionId/availability',
+    method: 'POST',
+    body: {'version': product.version, 'available': available},
+  );
   Future<Catalog> catalog() async => Catalog.fromJson(await request('catalog'));
   Future<List<Order>> orders() async =>
       (await request('orders?recent=true') as List)
@@ -94,10 +103,32 @@ class DucklingApi {
       (await request('display') as List)
           .map((o) => DisplayOrder.fromJson(o))
           .toList();
-  Future<void> transition(Order order, String status) async => request(
+  Future<void> transition(
+    Order order,
+    String status, {
+    String? reason,
+    String? reasonCode,
+  }) async => request(
     'orders/${order.id}/status',
     method: 'POST',
-    body: {'status': status, 'version': order.version},
+    body: {
+      'status': status,
+      'version': order.version,
+      'reason': ?reason,
+      'reasonCode': ?reasonCode,
+    },
+  );
+  Future<void> decideAddition(
+    Order order,
+    String additionId,
+    bool accept,
+  ) async => request(
+    'orders/${order.id}/additions/$additionId',
+    method: 'POST',
+    body: {
+      'version': order.version,
+      'decision': accept ? 'accepted' : 'rejected',
+    },
   );
   Future<Map<String, dynamic>> checkout(
     Map<String, dynamic> body,
@@ -123,6 +154,7 @@ class DucklingApi {
 
 class OperationsBootstrap {
   final SettingsDto settings;
+  final OrderingDto ordering;
   final Session? session;
   final Catalog? catalog;
   final List<Order> orders;
@@ -130,6 +162,7 @@ class OperationsBootstrap {
   final int revision;
   OperationsBootstrap.fromJson(Map<String, dynamic> json)
     : settings = SettingsDto.fromJson(json['info']['settings']),
+      ordering = OrderingDto.fromJson(json['info']['ordering']),
       session = json['session'] == null || json['session']['kind'] == 'guest'
           ? null
           : Session.fromJson(json['session']),

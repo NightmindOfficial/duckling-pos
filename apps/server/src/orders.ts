@@ -5,11 +5,19 @@ import {
   type Order,
   type OrderStatus,
   type OrderItem,
+  productOrderable,
+  combinedFoodInformation,
+  permitsServiceMode,
+  permitsOptionServiceMode,
+  orderReasonDefinitions,
 } from '@duckling/contracts';
 import { digest, secret, type Principal } from './auth.js';
 import type { Store } from './db.js';
 import { requireThat } from './errors.js';
 import { acceptance } from './acceptance.js';
+import { allocatePickup } from './pickup.js';
+import { estimatePreparation } from './estimates.js';
+import { appliedDiscount, repriceOrder } from './pricing.js';
 
 export function trackingToken(store: Store, id: string): string {
   let key = store.sqlite.prepare('SELECT value FROM settings WHERE key=?').get('tracking-key') as
@@ -22,9 +30,16 @@ export function trackingToken(store: Store, id: string): string {
   }
   return createHmac('sha256', key.value).update(id).digest('base64url');
 }
-export function orderItems(store: Store, input: Checkout): OrderItem[] {
+export function orderItems(
+  store: Store,
+  input: Checkout,
+  pricesEnabled = store.settings.pricesEnabled,
+  hours: { pos?: boolean; confirmed?: boolean } = {},
+): OrderItem[] {
   const settings = store.settings;
   const products = store.products();
+  const categories = store.categories();
+  const now = new Date();
   return input.items.map((line) => {
     const product = products.find((p) => p.id === line.productId);
     requireThat(
@@ -34,10 +49,25 @@ export function orderItems(store: Store, input: Checkout): OrderItem[] {
       'An item is no longer available. Please review your cart.',
     );
     requireThat(
+      productOrderable(product, categories, settings.timezone, now) ||
+        (hours.pos && hours.confirmed),
+      409,
+      hours.pos ? 'PRODUCT_HOURS_CONFIRMATION_REQUIRED' : 'PRODUCT_UNAVAILABLE',
+      hours.pos
+        ? 'Confirm ordering these products outside their ordering periods.'
+        : 'An item is outside its ordering periods. Please review your cart.',
+    );
+    requireThat(
       product.version === line.version,
       409,
       'CATALOG_CHANGED',
       'The menu has changed. Please review your cart.',
+    );
+    requireThat(
+      !settings.orderMethodsEnabled || permitsServiceMode(product, input.serviceMode),
+      409,
+      'SERVICE_MODE_UNAVAILABLE',
+      'An item is not available for this order method.',
     );
     const allOptions = product.groups.flatMap((g) => g.options);
     requireThat(
@@ -56,21 +86,37 @@ export function orderItems(store: Store, input: Checkout): OrderItem[] {
       );
     }
     const options = allOptions.filter((o) => line.optionIds.includes(o.id));
-    return {
+    requireThat(
+      options.every((option) => option.available !== false),
+      409,
+      'OPTION_UNAVAILABLE',
+      'An option is no longer available. Please review your cart.',
+    );
+    requireThat(
+      !settings.orderMethodsEnabled ||
+        options.every((option) => permitsOptionServiceMode(product, option, input.serviceMode)),
+      409,
+      'SERVICE_MODE_UNAVAILABLE',
+      'An option is not available for this order method.',
+    );
+    const item: OrderItem = {
       productId: product.id,
       name: product.name,
       quantity: line.quantity,
-      preparationSeconds: product.preparationSeconds ?? 0,
-      unitPrice: settings.pricesEnabled
-        ? product.price + options.reduce((n, o) => n + o.price, 0)
+      unitPrice: pricesEnabled
+        ? Math.max(0, product.price + options.reduce((n, o) => n + o.price, 0))
         : 0,
       options: options.map((o) => ({
         id: o.id,
         name: o.name,
-        price: settings.pricesEnabled ? o.price : 0,
+        price: pricesEnabled ? o.price : 0,
       })),
       note: line.note,
+      ...combinedFoodInformation(product, line.optionIds),
     };
+    if (line.discount)
+      item.discount = appliedDiscount(item.unitPrice * item.quantity, line.discount);
+    return item;
   });
 }
 
@@ -106,12 +152,36 @@ export function createOrder(store: Store, input: Checkout, key: string, principa
     }
     const settings = store.settings;
     requireThat(
+      !(input.discount || input.items.some((i) => i.discount)) ||
+        (principal.kind === 'staff' && settings.pricesEnabled && settings.discountsEnabled),
+      403,
+      'DISCOUNTS_DISABLED',
+      'Discounts can only be granted by staff when enabled.',
+    );
+    requireThat(
+      !settings.orderMethodsEnabled || input.serviceMode !== undefined,
+      409,
+      'ORDER_METHOD_REQUIRED',
+      'Choose whether this order is for here or to take away.',
+    );
+    requireThat(
       principal.kind === 'staff' || acceptance(settings).isOpen,
       409,
       'SHOP_CLOSED',
       'The café is not accepting orders.',
     );
-    const items = orderItems(store, input);
+    requireThat(
+      principal.kind !== 'staff' ||
+        acceptance(settings).isOpen ||
+        input.closedOrderingConfirmed === true,
+      409,
+      'CLOSED_CONFIRMATION_REQUIRED',
+      'Guest ordering is closed. Confirm this POS order before sending it.',
+    );
+    const items = orderItems(store, input, settings.pricesEnabled, {
+      pos: principal.kind === 'staff',
+      confirmed: input.productHoursConfirmed === true,
+    });
     const at = new Date().toISOString();
     const number = (
       store.sqlite
@@ -122,19 +192,26 @@ export function createOrder(store: Store, input: Checkout, key: string, principa
       principal.kind === 'staff' || acceptance(settings).autoAccept ? 'accepted' : 'pending';
     const order: Order = {
       id: randomUUID(),
+      ...allocatePickup(store, principal, new Date(at)),
       number,
       status,
       version: 1,
       source: principal.kind === 'staff' ? 'pos' : 'guest',
+      ...(settings.orderMethodsEnabled ? { serviceMode: input.serviceMode! } : {}),
       items,
       note: input.note,
       total: items.reduce((n, i) => n + i.quantity * i.unitPrice, 0),
       pricesEnabled: settings.pricesEnabled,
       currency: settings.currency,
-      preparationSeconds: items.reduce(
-        (sum, item) => sum + item.quantity * (item.preparationSeconds ?? 0),
-        0,
-      ),
+      ...(input.discount ? { discount: input.discount } : {}),
+      ...(settings.pricesEnabled &&
+      settings.orderMethodsEnabled &&
+      settings.takeawayDiscountEnabled &&
+      input.serviceMode === 'takeaway'
+        ? { takeawayDiscountPercent: settings.takeawayDiscountPercent }
+        : {}),
+      serviceTargetSeconds: settings.serviceTargetSeconds,
+      preparationSeconds: estimatePreparation(store, items, input.note),
       ...(status === 'accepted' && !settings.detailedPreparation
         ? { preparationStartedAt: at }
         : {}),
@@ -142,6 +219,7 @@ export function createOrder(store: Store, input: Checkout, key: string, principa
       updatedAt: at,
       history: [{ status, at, actor: principal.username ?? 'guest' }],
     };
+    repriceOrder(order);
     const token = trackingToken(store, order.id);
     store.sqlite
       .prepare('INSERT INTO orders VALUES (?,?,?,?)')
@@ -149,6 +227,10 @@ export function createOrder(store: Store, input: Checkout, key: string, principa
     store.sqlite
       .prepare('INSERT INTO idempotency VALUES (?,?,?,?)')
       .run(scope, key, requestHash, order.id);
+    if (principal.invitationId)
+      store.sqlite
+        .prepare('UPDATE invitations SET order_count=order_count+1 WHERE id=?')
+        .run(principal.invitationId);
     store.audit(principal.username ?? 'guest', 'order.created', order.id);
     return { order, trackingToken: token };
   })();
@@ -159,6 +241,8 @@ export function changeStatus(
   version: number,
   status: OrderStatus,
   actor: string,
+  reason?: string,
+  reasonCode?: string,
 ): Order {
   return store.sqlite.transaction(() => {
     const order = store.order(id);
@@ -175,18 +259,68 @@ export function changeStatus(
       'INVALID_TRANSITION',
       'This status change is not possible.',
     );
+    const preset = orderReasonDefinitions.find((r) => r.id === reasonCode);
+    requireThat(
+      !(reason?.trim() || reasonCode) || ['cancelled', 'rejected'].includes(status),
+      400,
+      'INVALID_REASON',
+      'Reasons are only supported for cancellations and rejections.',
+    );
+    requireThat(
+      !reasonCode ||
+        (preset &&
+          (preset.statuses as readonly string[]).includes(status) &&
+          (!('readyOnly' in preset) || order.status === 'ready')),
+      400,
+      'INVALID_REASON',
+      'This reason does not apply to the current order status.',
+    );
+    const explanation = [preset ? preset[store.settings.locale] : '', reason?.trim()]
+      .filter(Boolean)
+      .join(' · ');
+    if (explanation) order.statusReason = explanation;
     requireThat(
       !order.editingUntil,
       409,
       'ORDER_EDITING',
       'The guest is editing this order. Please wait.',
     );
+    requireThat(
+      status !== 'ready' || !order.additions?.some((addition) => addition.status === 'pending'),
+      409,
+      'ADDITION_PENDING',
+      'Review the requested additions before marking this order ready.',
+    );
+    if (['cancelled', 'rejected'].includes(status)) {
+      for (const addition of order.additions ?? []) {
+        if (addition.status === 'pending') {
+          addition.status = 'rejected';
+          addition.decidedAt = new Date().toISOString();
+        }
+      }
+    }
     order.status = status;
     order.version++;
     order.updatedAt = new Date().toISOString();
-    if (status === 'preparing' || (status === 'accepted' && !store.settings.detailedPreparation))
-      order.preparationStartedAt ??= order.updatedAt;
-    order.history.push({ status, at: order.updatedAt, actor });
+    if (
+      (status === 'preparing' || (status === 'accepted' && !store.settings.detailedPreparation)) &&
+      !order.preparationStartedAt
+    ) {
+      order.preparationStartedAt = order.updatedAt;
+      order.preparationSeconds = estimatePreparation(
+        store,
+        order.items,
+        order.note,
+        order.id,
+        order.serviceTargetSeconds,
+      );
+    }
+    order.history.push({
+      status,
+      at: order.updatedAt,
+      actor,
+      ...(explanation ? { reason: explanation } : {}),
+    });
     store.saveOrder(order);
     store.audit(actor, `order.${status}`, id);
     return order;
