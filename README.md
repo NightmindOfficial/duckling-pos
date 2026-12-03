@@ -62,7 +62,7 @@ Keep your project name, data volume and `.env`. An optional [guarded host update
 - German and English interfaces. Free ordering and manual guest acceptance are the defaults.
 - This release runs in the browser. Native Android/iOS, payment processing, fiscal cash-register functions and thermal printers are future work. Printed documents are order confirmations.
 
-Registry images become available after the first successful `main` publication and public GHCR package setup. Source checkout Compose files intentionally contain an `OWNER/REPOSITORY` placeholder; install from published downloads or build from source.
+Registry images become available after the first successful `release` publication and public GHCR package setup. Source checkout Compose files intentionally contain an `OWNER/REPOSITORY` placeholder; install from published downloads or build from source.
 
 ## Develop from Source
 

@@ -7,6 +7,7 @@ import { compare, notes, version } from '../common.mjs';
 import { policy } from '../metadata.mjs';
 import { digest } from '../package.mjs';
 import { publishDraft, publishImages, main } from '../publish.mjs';
+import { GitHub } from '../github.mjs';
 
 test('semantic versions order numeric prereleases correctly and reject ambiguous versions', () => {
   const ordered = [
@@ -116,7 +117,7 @@ test('published releases remain immutable, including a repeated release job', as
   assert.equal(await publishDraft(f.api, f.dir, f.verified), true);
   assert.deepEqual(f.changes, []);
 });
-test('foreign drafts, corrupted uploads and an advancing main never publish', async (t) => {
+test('foreign drafts, corrupted uploads and an advancing release branch never publish', async (t) => {
   for (const mode of ['foreign', 'corrupt', 'superseded']) {
     const f = await draftFixture(t, mode);
     await assert.rejects(publishDraft(f.api, f.dir, f.verified));
@@ -188,7 +189,7 @@ test('only matching tested images publish and an obsolete run cannot push', asyn
   const stale = imageFixture();
   await assert.rejects(
     publishImages({ current: async () => false }, manifest, stale),
-    /main advanced/,
+    /release branch advanced/,
   );
   assert.equal(
     stale.calls.some(([command]) => ['tag', 'push', 'buildx'].includes(command)),
@@ -199,13 +200,46 @@ test('only matching tested images publish and an obsolete run cannot push', asyn
   assert.equal(fresh.calls.filter(([command]) => command === 'push').length, 2);
   assert.equal(fresh.calls.at(-1)[0], 'buildx');
 });
-test('publication entry point rejects development and pull request runs', async () => {
-  const previous = process.env.GITHUB_REF;
+test('freshness checks read the release branch head', async () => {
+  const api = new GitHub('example/duckling-pos', 'local-test-token');
+  api.request = async (method, endpoint) => {
+    assert.equal(method, 'GET');
+    assert.equal(endpoint, '/git/ref/heads/release');
+    return { object: { sha: commit } };
+  };
+  assert.equal(await api.current(commit), true);
+  assert.equal(await api.current('b'.repeat(40)), false);
+});
+
+test('publication allows only release pushes/manual runs and rejects main, development and PR runs', async () => {
+  const keys = ['GITHUB_REF', 'GITHUB_EVENT_NAME', 'GITHUB_SHA'];
+  const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   try {
-    process.env.GITHUB_REF = 'refs/heads/dev';
-    await assert.rejects(main(), /restricted to a main/);
+    process.env.GITHUB_SHA = 'invalid-local-test-commit';
+    process.env.GITHUB_EVENT_NAME = 'push';
+    for (const ref of [
+      'refs/heads/main',
+      'refs/heads/dev',
+      'refs/heads/development',
+      'refs/pull/42/merge',
+    ]) {
+      process.env.GITHUB_REF = ref;
+      await assert.rejects(main(), /restricted to a release-branch/);
+    }
+    process.env.GITHUB_REF = 'refs/heads/release';
+    for (const event of ['pull_request', 'pull_request_target']) {
+      process.env.GITHUB_EVENT_NAME = event;
+      await assert.rejects(main(), /restricted to a release-branch/);
+    }
+    for (const event of ['push', 'workflow_dispatch']) {
+      process.env.GITHUB_EVENT_NAME = event;
+      // Reaching commit validation proves the branch/event gate passed without publishing.
+      await assert.rejects(main(), /Invalid release commit/);
+    }
   } finally {
-    if (previous === undefined) delete process.env.GITHUB_REF;
-    else process.env.GITHUB_REF = previous;
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
   }
 });

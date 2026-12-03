@@ -10,16 +10,16 @@ Released images include their publishing repository for automatic admin update n
 
 ## Normal release
 
-1. Start a fresh feature branch from current `main`, or work on `dev`/`development`. Pull before starting the next release.
+1. Start a fresh feature branch from current `release`, or work on `dev`/`development`. Pull before starting the next release.
 2. For shipped changes, run `npm run version:set -- 1.0.0-rc.7` (choose the intended version). This updates workspace manifests/lockfile, contract version, Flutter version/build, README and source-build tag together. Replace the TODO changelog entry with actual changes and configuration/migration instructions.
 3. Run `npm run contracts`, then `dart format apps/operations/lib/core/generated`. Commit generated contracts along with source. Run the checks in CONTRIBUTING.
-4. Push and open a PR to `main`. **CI gate** must pass. Titles and commit messages do not determine release versions.
-5. Merge. The `main` run repeats validation, builds and tests the web clients and both Linux image architectures, then creates a GitHub Release automatically if the version is pending.
+4. Push and open a PR to `release`. **CI gate** must pass. Titles and commit messages do not determine release versions.
+5. Merge. The `release` run repeats validation, builds and tests the web clients and both Linux image architectures, then creates a GitHub Release automatically if the version is pending.
 6. Confirm **Publish release / Publish tested artifacts** succeeded. Check the expected version, downloads and GHCR channel. Only then update installations.
 
 A source/configuration change requires a newer version than the PR base and latest reachable release. Documentation, tests and release tools alone can merge without a release. Version numbers cannot go backwards or reuse a published version for new shipped content. After 1.0, incompatible public API, deployment/configuration or compatibility changes require a major bump; compatible features a minor bump, fixes a patch bump. Build metadata is deliberately excluded from release filenames/tags.
 
-The workflow runs on PRs and pushes to `main`, `dev` and `development`, plus manual **Run workflow**. Only a `main` push/manual run can publish. Tags do not trigger another release pipeline. First `main` push can publish the initial candidate; prepare GitHub settings before doing it.
+The workflow runs on PRs and pushes to `release`, `dev` and `development`, plus manual **Run workflow**. Only a `release` push/manual run can publish. Tags do not trigger another release pipeline. First `release` push can publish the initial candidate; prepare GitHub settings before doing it.
 
 ## What CI checks
 
@@ -38,18 +38,18 @@ The publish job downloads artifacts from **the same successful run** and loads t
 
 1. Publish immutable amd64/arm64 version images and their multi-platform manifest. Existing version tags must contain the same tested content; conflicting content is refused.
 2. Create a GitHub release **draft** for the checked commit. Upload known assets, then verify names, sizes and available GitHub SHA-256 digests. Unknown draft assets or a different target commit stop the run. Published release assets are never changed.
-3. Verify `main` is still the checked commit, then publish. Prereleases stay marked as prereleases and do not become GitHub Latest.
+3. Verify `release` is still the checked commit, then publish. Prereleases stay marked as prereleases and do not become GitHub Latest.
 4. Only after the matching release exists, promote its image to `preview` or `stable`. A prerelease never moves `stable`.
 
 Each release includes a deployment ZIP, complete source ZIP, ready-to-use Compose/environment/proxy/updater files, release notes, `release-manifest.json` and `SHA256SUMS.txt`. The manifest binds version, repository, checked commit and artifact hashes. It is an integrity record, not a digital signature. CI provenance is marked separately from local packaging.
 
-Concurrency keeps in-progress runs intact. The publisher checks whether `main` advanced before upload/publication/promotion; an obsolete queued run cannot move the update channel. GitHub and GHCR are separate services, so a version image can exist before its GitHub Release. The channel is the final promotion boundary.
+Concurrency keeps in-progress runs intact. The publisher checks whether `release` advanced before upload/publication/promotion; an obsolete queued run cannot move the update channel. GitHub and GHCR are separate services, so a version image can exist before its GitHub Release. The channel is the final promotion boundary.
 
 ## Retry and recovery
 
 If publication fails, inspect the failed job, draft and registry state. Retry **failed jobs**, reusing the same tested artifacts while they are retained (seven days). A matching published release remains unchanged; the job can complete a missing channel promotion. Do not delete/repoint version tags or replace a published release's files.
 
-A complete rebuild can produce different bytes even from the same source commit. Conflicting existing image bytes are refused. If artifacts expired, dependencies changed, or the draft belongs to another commit, investigate and release a new version. If `main` advanced during upload, the draft stays unpublished; inspect it and bump the next shipped release. Do not force an obsolete run to publish.
+A complete rebuild can produce different bytes even from the same source commit. Conflicting existing image bytes are refused. If artifacts expired, dependencies changed, or the draft belongs to another commit, investigate and release a new version. If `release` advanced during upload, the draft stays unpublished; inspect it and bump the next shipped release. Do not force an obsolete run to publish.
 
 ## Local package inspection
 

@@ -6,6 +6,7 @@ All components share one semantic product version.
 
 ### Changed
 
+- CI publishes from the `release` branch. Version comparisons, freshness guards and publication tests use the same branch; development and pull-request runs cannot publish.
 - POS notifications use the configured business accent with contrasting message/action text in both light and dark themes.
 - Overlapping dialogs and checkout success share a scroll lock, preventing a frozen tracker after navigation. Pending guest orders can change methods with server-validated restrictions, limits and recalculated takeaway discounts.
 - Administration history adds search, source/status/method/date filters, selectable page size and stable numbered pages. Connection indicators rotate continuously; reduced-motion preferences remain respected.

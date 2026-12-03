@@ -1,9 +1,9 @@
 name: CI and Release
 on:
   pull_request:
-    branches: [main, dev, development]
+    branches: [release, dev, development]
   push:
-    branches: [main, dev, development]
+    branches: [release, dev, development]
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,7 +29,7 @@ jobs:
       - id: release
         name: Validate version, history and notes
         env:
-          CI_BASE_SHA: ${{ (github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.sha) || (github.ref == 'refs/heads/main' && github.event.before) || '' }}
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.ref == 'release' && github.event.pull_request.base.sha) || (github.ref == 'refs/heads/release' && github.event.before) || '' }}
         run: npm run release:metadata
       - name: Validate workflow definitions
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
@@ -76,10 +76,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Package verified deployment and source
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.metadata.outputs.release == 'true'
+        if: github.ref == 'refs/heads/release' && github.event_name != 'pull_request' && needs.metadata.outputs.release == 'true'
         run: npm run release:package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.metadata.outputs.release == 'true'
+        if: github.ref == 'refs/heads/release' && github.event_name != 'pull_request' && needs.metadata.outputs.release == 'true'
         with:
           name: release-package
           path: dist/releases/${{ needs.metadata.outputs.version }}/
@@ -129,13 +129,13 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: node scripts/docker-smoke.mjs "duckling-ci:$ARCH"
       - name: Save the exact tested image
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.metadata.outputs.release == 'true'
+        if: github.ref == 'refs/heads/release' && github.event_name != 'pull_request' && needs.metadata.outputs.release == 'true'
         env:
           ARCH: ${{ matrix.arch }}
         shell: bash
         run: docker save "duckling-ci:$ARCH" | gzip -1 > tested-image.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.metadata.outputs.release == 'true'
+        if: github.ref == 'refs/heads/release' && github.event_name != 'pull_request' && needs.metadata.outputs.release == 'true'
         with:
           name: tested-image-${{ matrix.arch }}
           path: tested-image.tar.gz
@@ -155,7 +155,7 @@ jobs:
         run: node -e 'const jobs=JSON.parse(process.env.RESULTS); console.log(Object.fromEntries(Object.entries(jobs).map(([k,v])=>[k,v.result]))); if(Object.values(jobs).some(v=>v.result!=="success"))process.exit(1)'
   release:
     name: Publish release
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.metadata.outputs.release == 'true'
+    if: github.ref == 'refs/heads/release' && github.event_name != 'pull_request' && needs.metadata.outputs.release == 'true'
     needs: [gate, metadata]
     permissions:
       contents: write

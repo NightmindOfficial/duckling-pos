@@ -44,7 +44,7 @@ export class GitHub {
     throw new Error('Tag does not resolve to a commit.');
   }
   async current(commit) {
-    return (await this.request('GET', '/git/ref/heads/main')).object.sha === commit;
+    return (await this.request('GET', '/git/ref/heads/release')).object.sha === commit;
   }
   async release(tag) {
     const published = await this.request('GET', `/releases/tags/${encodeURIComponent(tag)}`);

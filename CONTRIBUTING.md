@@ -27,10 +27,10 @@ For API changes, regenerate contracts and format generated Dart. Run `flutter an
 
 ## Branches and releases
 
-Use a fresh branch for a focused change; `dev` and `development` are supported integration branches, `main` is the release branch. PRs describe resulting behavior, validation and API/database/environment compatibility. Review shipped scope and the target version before release.
+Use a fresh branch for a focused change; `dev` and `development` are supported integration branches, `release` is the release branch. PRs describe resulting behavior, validation and API/database/environment compatibility. Review shipped scope and the target version before release.
 
 All components share one semantic product version. Run `npm run version:set -- VERSION`, write CHANGELOG, regenerate contracts and commit the result. Documentation/tests/CI-tool changes alone do not require a new product release; shipped code/config changes do. CI validates this against the PR base and release history.
 
-After merging to `main`, green checks publish pending versions automatically with tested images and verified downloads. Do not create tags manually or overwrite released artifacts. See [release guide](docs/RELEASING.md) and [hosting](docs/operations.md).
+After merging to `release`, green checks publish pending versions automatically with tested images and verified downloads. Do not create tags manually or overwrite released artifacts. See [release guide](docs/RELEASING.md) and [hosting](docs/operations.md).
 
 Preserve third-party notices and avoid incompatible copied code. The repository license does not transfer contributors' copyrights or authorize relicensing their earlier work. Earlier license grants remain unaffected. Follow the [community conduct](CODE_OF_CONDUCT.md).

@@ -60,7 +60,7 @@ export async function publishDraft(api, directory, verified) {
       throw new Error('Upload integrity failed; release stays a draft.');
   }
   if (!(await api.current(manifest.commit)))
-    throw new Error('main advanced; release stays a draft.');
+    throw new Error('release branch advanced; release stays a draft.');
   await api.request('PATCH', endpoint, {
     draft: false,
     body,
@@ -136,21 +136,21 @@ export async function publishImages(api, manifest, { command = docker, lookup = 
         throw new Error('Architecture tag already has different content.');
     } else {
       if (!(await api.current(manifest.commit)))
-        throw new Error('main advanced before image upload.');
+        throw new Error('release branch advanced before image upload.');
       command('tag', image.Id, archRef);
       command('push', archRef);
     }
   }
   if (!(await api.current(manifest.commit)))
-    throw new Error('main advanced before manifest publication.');
+    throw new Error('release branch advanced before manifest publication.');
   command('buildx', 'imagetools', 'create', '--tag', ref, `${ref}-amd64`, `${ref}-arm64`);
 }
 export async function main() {
   if (
-    process.env.GITHUB_REF !== 'refs/heads/main' ||
+    process.env.GITHUB_REF !== 'refs/heads/release' ||
     !['push', 'workflow_dispatch'].includes(process.env.GITHUB_EVENT_NAME)
   )
-    throw new Error('Publication is restricted to a main push or manual main run.');
+    throw new Error('Publication is restricted to a release-branch push or manual run on release.');
   const repo = process.env.GITHUB_REPOSITORY,
     commit = process.env.GITHUB_SHA;
   if (!/^[a-f0-9]{40}$/.test(commit ?? '')) throw new Error('Invalid release commit.');
@@ -165,7 +165,7 @@ export async function main() {
   });
   const api = new GitHub(repo, process.env.GITHUB_TOKEN);
   if (!(await api.current(commit))) {
-    console.info('main advanced; skipping obsolete publication.');
+    console.info('release branch advanced; skipping obsolete publication.');
     return;
   }
   const tagged = await api.tagCommit(`v${verified.manifest.version}`);
@@ -173,7 +173,7 @@ export async function main() {
   await publishImages(api, verified.manifest);
   if (!(await publishDraft(api, directory, verified))) return;
   if (!(await api.current(commit))) {
-    console.info('main advanced; update channel was not moved.');
+    console.info('release branch advanced; update channel was not moved.');
     return;
   }
   const release = await api.release(`v${verified.manifest.version}`);
