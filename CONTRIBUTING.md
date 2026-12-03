@@ -11,7 +11,7 @@ For authorized changes, keep the scope focused and describe user-visible behavio
 - Keep customer data, secrets, databases and build outputs out of Git.
 - Support German/English text, semantic labels and primary touch targets of at least 48 logical pixels.
 
-Run the README checks. Format TypeScript/React/CSS/docs with `npx prettier --write .` and Flutter with `dart format lib test`. API changes require regenerated schemas and DTOs.
+Run the checks below. Format TypeScript/React/CSS/docs with `npx prettier --write .` and Flutter with `dart format lib test`. API changes require regenerated schemas and DTOs.
 
 ## Checks
 
