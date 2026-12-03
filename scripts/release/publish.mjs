@@ -94,7 +94,10 @@ async function remote(api, ref) {
   throw new Error('Registry lookup failed; no existing version tag was changed.');
 }
 function testedImage(architecture, manifest, command = docker) {
-  const image = JSON.parse(command('image', 'inspect', `duckling-ci:${architecture}`))[0];
+  const source = JSON.parse(command('image', 'inspect', `duckling-ci:${architecture}`))[0];
+  const image = JSON.parse(
+    command('image', 'inspect', '--platform', `linux/${architecture}`, source.Id),
+  )[0];
   const labels = image.Config.Labels ?? {};
   if (
     image.Os !== 'linux' ||
@@ -104,7 +107,8 @@ function testedImage(architecture, manifest, command = docker) {
     labels['org.opencontainers.image.source'] !== `https://github.com/${manifest.repository}`
   )
     throw new Error('Image does not match the tested release.');
-  return image;
+  // Docker's containerd store returns a platform manifest ID here; tag the verified parent index.
+  return { ...image, tagId: source.Id };
 }
 export async function publishImages(api, manifest, { command = docker, lookup = remote } = {}) {
   const ref = `${imageName(manifest.repository)}:${manifest.version}`;
@@ -123,7 +127,10 @@ export async function publishImages(api, manifest, { command = docker, lookup = 
       throw new Error('Version manifest has different platforms.');
     for (const [arch, image] of images) {
       command('pull', '--platform', `linux/${arch}`, ref);
-      if (JSON.parse(command('image', 'inspect', ref))[0].Id !== image.Id)
+      if (
+        JSON.parse(command('image', 'inspect', '--platform', `linux/${arch}`, ref))[0].Id !==
+        image.Id
+      )
         throw new Error('Version already exists with different content. Never overwrite it.');
     }
     return;
@@ -132,13 +139,16 @@ export async function publishImages(api, manifest, { command = docker, lookup = 
     const archRef = `${ref}-${arch}`;
     if (await lookup(api, archRef)) {
       command('pull', '--platform', `linux/${arch}`, archRef);
-      if (JSON.parse(command('image', 'inspect', archRef))[0].Id !== image.Id)
+      if (
+        JSON.parse(command('image', 'inspect', '--platform', `linux/${arch}`, archRef))[0].Id !==
+        image.Id
+      )
         throw new Error('Architecture tag already has different content.');
     } else {
       if (!(await api.current(manifest.commit)))
         throw new Error('release branch advanced before image upload.');
-      command('tag', image.Id, archRef);
-      command('push', archRef);
+      command('tag', image.tagId, archRef);
+      command('push', '--platform', `linux/${arch}`, archRef);
     }
   }
   if (!(await api.current(manifest.commit)))

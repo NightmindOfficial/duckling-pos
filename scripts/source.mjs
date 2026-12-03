@@ -25,6 +25,7 @@ const roots = new Set([
   'package.json',
   'package-lock.json',
   'tsconfig.base.json',
+  'tsconfig.e2e.json',
   'README.md',
   'LICENSE',
   'CHANGELOG.md',

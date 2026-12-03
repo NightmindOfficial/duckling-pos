@@ -41,18 +41,20 @@ try {
     'PUBLIC_ORIGIN=http://localhost:8080',
     image,
   );
-  const port = docker('port', container, '3000/tcp').split(':').at(-1),
+  let origin;
+  const ready = async (phase) => {
+    // Docker can assign a different ephemeral host port when this container restarts.
+    const port = docker('port', container, '3000/tcp').split(':').at(-1);
     origin = `http://127.0.0.1:${port}`;
-  const ready = async () => {
     for (let i = 0; i < 45; i++) {
       try {
         if ((await fetch(`${origin}/health`, { signal: AbortSignal.timeout(2000) })).ok) return;
       } catch {}
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
-    throw new Error('Image did not become healthy.');
+    throw new Error(`Image did not become healthy after ${phase} (${origin}).`);
   };
-  await ready();
+  await ready('startup');
   const info = await (await fetch(`${origin}/api/v1/info`)).json();
   if (info.version !== (await productVersion()) || !info.setupRequired)
     throw new Error('Wrong image version/setup state.');
@@ -125,7 +127,7 @@ try {
     'const D=require("better-sqlite3");const d=new D("/data/duckling.db");if(d.prepare("SELECT count(*) AS n FROM users").get().n!==1)throw Error("Restore lost owner");d.close()',
   );
   docker('start', container);
-  await ready();
+  await ready('persistent restart');
   if ((await (await fetch(`${origin}/api/v1/info`)).json()).setupRequired)
     throw new Error('Restart lost persistent data.');
   // Render both shipped deployment files with the actual Compose implementation.

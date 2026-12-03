@@ -25,6 +25,10 @@ npx prettier --check .
 
 For API changes, regenerate contracts and format generated Dart. Run `flutter analyze`, `flutter test` and `dart format --output=none --set-exit-if-changed lib test` in `apps/operations`. Build both web clients before browser checks; run `npm run test:e2e` and the focused Firefox cases from the release guide. All fixture databases must be temporary.
 
+For release validation, install and use Playwright's bundled Chromium and Firefox (`npx playwright install chromium firefox`). Leave `PLAYWRIGHT_CHANNEL` unset: a locally installed Edge or Chrome can behave differently from the browser version pinned by the lockfile. Flutter text inputs should use the shared focus-aware helper in `tests/e2e/helpers/flutter.ts`.
+
+`npm run check` also type-checks the browser tests and Playwright configuration. Use `npm run check:e2e` to run that check separately.
+
 ## Branches and releases
 
 Use a fresh branch for a focused change; `dev` and `development` are supported integration branches, `release` is the release branch. PRs describe resulting behavior, validation and API/database/environment compatibility. Review shipped scope and the target version before release.

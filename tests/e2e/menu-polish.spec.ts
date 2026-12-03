@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { useOwnerSession } from './helpers/owner';
+import { fillFlutterField } from './helpers/flutter';
 import sharp from 'sharp';
 
 const headers = { 'x-duckling-request': '1' };
@@ -173,9 +174,7 @@ test('POS account settings update a personal PIN and password, and unpriced cart
   await staff.getByText('Account settings', { exact: true }).click();
   async function enter(label: string, value: string) {
     const input = staff.getByRole('textbox', { name: label, exact: true });
-    await input.click();
-    await input.pressSequentially(value, { delay: 25 });
-    await input.press('Tab');
+    await fillFlutterField(input, value);
   }
   await enter('Current password', 'personal-password-123');
   await enter('New password', 'personal-password-changed-123');
@@ -186,10 +185,15 @@ test('POS account settings update a personal PIN and password, and unpriced cart
   ).toBeVisible();
   await staff.getByRole('radio', { name: /PIN/ }).click();
   await enter('Current password', 'personal-password-changed-123');
-  await staff.getByRole('textbox').nth(1).click();
-  await staff.keyboard.type('483927', { delay: 100 });
-  await staff.keyboard.press('Tab');
+  for (const [index, digit] of [...'483927'].entries())
+    await fillFlutterField(staff.getByRole('textbox').nth(index + 1), digit, { blur: false });
+  const savedPin = staff.waitForResponse(
+    (response) => response.url().endsWith('/account/pin') && response.request().method() === 'PUT',
+  );
   await staff.getByRole('button', { name: 'Save changes', exact: true }).click();
+  const pinResponse = await savedPin;
+  expect(pinResponse.ok(), await pinResponse.text()).toBeTruthy();
+  expect(pinResponse.request().postDataJSON().pin).toBe('483927');
   await expect(staff.getByText('PIN updated.', { exact: true })).toBeVisible();
   await staff.getByRole('button', { name: 'Close', exact: true }).click();
   await staff

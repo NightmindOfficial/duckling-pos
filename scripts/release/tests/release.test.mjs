@@ -127,18 +127,29 @@ test('foreign drafts, corrupted uploads and an advancing release branch never pu
     );
   }
 });
-function imageFixture({ different = false, existing = false, wrongLabel = false } = {}) {
+function imageFixture({
+  different = false,
+  existing = false,
+  wrongLabel = false,
+  nativeArchitecture = 'amd64',
+} = {}) {
   const calls = [];
-  let arch;
   const command = (...args) => {
     calls.push(args);
-    if (args[0] === 'pull') arch = args[2].split('/')[1];
     if (args[0] === 'image') {
-      const target = args[2],
-        cpu = target.startsWith('duckling-ci:') ? target.split(':')[1] : arch;
+      const target = args.at(-1),
+        platformIndex = args.indexOf('--platform'),
+        requested = platformIndex >= 0 ? args[platformIndex + 1].split('/')[1] : undefined,
+        source = target.startsWith('duckling-ci:') || target.startsWith('index-'),
+        // Modern Docker retains both pulled variants and otherwise prefers the native platform.
+        cpu = target.startsWith('duckling-ci:')
+          ? target.split(':')[1]
+          : target.startsWith('index-')
+            ? target.slice('index-'.length)
+            : (requested ?? nativeArchitecture);
       return JSON.stringify([
         {
-          Id: `${different && !target.startsWith('duckling-ci:') ? 'other' : 'tested'}-${cpu}`,
+          Id: `${source && platformIndex < 0 ? 'index' : different && !source ? 'other' : 'tested'}-${cpu}`,
           Os: 'linux',
           Architecture: cpu,
           Config: {
@@ -168,12 +179,14 @@ function imageFixture({ different = false, existing = false, wrongLabel = false 
 }
 test('an identical tested version is reused and conflicting image content is never overwritten', async () => {
   const api = { current: async () => true };
-  const same = imageFixture({ existing: true });
-  await publishImages(api, manifest, same);
-  assert.equal(
-    same.calls.some(([command]) => ['tag', 'push', 'buildx'].includes(command)),
-    false,
-  );
+  for (const nativeArchitecture of ['amd64', 'arm64']) {
+    const same = imageFixture({ existing: true, nativeArchitecture });
+    await publishImages(api, manifest, same);
+    assert.equal(
+      same.calls.some(([command]) => ['tag', 'push', 'buildx'].includes(command)),
+      false,
+    );
+  }
   const conflicting = imageFixture({ existing: true, different: true });
   await assert.rejects(publishImages(api, manifest, conflicting), /Never overwrite/);
   assert.equal(

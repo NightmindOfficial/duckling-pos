@@ -243,6 +243,8 @@ test('physical PIN autosubmit, distinct audio, countdown urgency, tracking link,
   await ops
     .getByRole('radio', { name: 'PIN-Schnellanmeldung', exact: true })
     .click({ timeout: 45000 });
+  await expect(ops.getByRole('radio', { name: 'PIN-Schnellanmeldung', exact: true })).toBeChecked();
+  await expect(ops.getByRole('button', { name: '1', exact: true })).toBeVisible();
   await ops.keyboard.type('648392', { delay: 100 });
   await expect(ops.getByRole('button', { name: /^Konto owner/ })).toBeVisible();
   await expect(ops).toHaveTitle(/^Operations/);

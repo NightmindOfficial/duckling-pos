@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { useOwnerSession } from './helpers/owner';
+import { fillFlutterField } from './helpers/flutter';
 const headers = { 'x-duckling-request': '1' };
 test.use({ actionTimeout: 15000 });
 let original: any,
@@ -352,9 +353,7 @@ test('discounted POS orders, optional reasons, option properties and custom gues
   await page.getByRole('button', { name: 'Discounts', exact: true }).click();
   async function enter(label: string, value: string) {
     const input = page.getByRole('textbox', { name: label, exact: true });
-    await input.click();
-    await input.pressSequentially(value);
-    await input.press('Tab');
+    await fillFlutterField(input, value);
   }
   await enter('Discount value', '10');
   await enter('Description (optional)', 'Coffee friend');
