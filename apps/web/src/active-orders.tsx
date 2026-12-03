@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ShoppingBag, X, ArrowUpRight } from 'lucide-react';
 import { terminalStatuses } from '@duckling/contracts/status';
 import type { Order } from '@duckling/contracts';
@@ -79,12 +80,7 @@ export function ActiveOrders() {
             </button>
           </header>
           {orders.map((order) => (
-            <a
-              key={order.token}
-              href={`/track#${order.token}`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <Link key={order.token} to={`/track#${order.token}`}>
               <strong>{pickupLabel(order)}</strong>
               <span className={order.status === 'ready' ? 'ready-pulse' : ''}>
                 {t(
@@ -94,7 +90,7 @@ export function ActiveOrders() {
                 )}
               </span>
               <ArrowUpRight size={17} />
-            </a>
+            </Link>
           ))}
         </div>
       )}

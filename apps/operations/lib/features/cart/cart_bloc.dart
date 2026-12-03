@@ -90,6 +90,36 @@ int cartDiscountAmount(int base, Map<String, dynamic>? discount) =>
           .clamp(0, base)
           .toInt();
 
+class CartQuantityViolation {
+  final Product product;
+  final int limit, quantity;
+  const CartQuantityViolation(this.product, this.limit, this.quantity);
+}
+
+List<CartQuantityViolation> cartQuantityViolations(
+  Iterable<CartLine> lines, {
+  required bool methodsEnabled,
+  String? mode,
+  Iterable<Product>? products,
+}) {
+  final counts = <String, int>{};
+  final current = <String, Product>{};
+  for (final line in lines) {
+    counts[line.product.id] = (counts[line.product.id] ?? 0) + line.quantity;
+    current[line.product.id] = line.product;
+  }
+  for (final product in products ?? <Product>[]) {
+    if (current.containsKey(product.id)) current[product.id] = product;
+  }
+  return [
+    for (final product in current.values)
+      if (product.quantityLimit(methodsEnabled: methodsEnabled, mode: mode)
+          case final int limit)
+        if (counts[product.id]! > limit)
+          CartQuantityViolation(product, limit, counts[product.id]!),
+  ];
+}
+
 class CartState {
   final Map<String, dynamic>? discount;
   final String serviceMode;
@@ -175,13 +205,15 @@ sealed class CartEvent {}
 
 class AddLine extends CartEvent {
   final CartLine line;
-  AddLine(this.line);
+  final Catalog? catalog;
+  AddLine(this.line, {this.catalog});
 }
 
 class SetQuantity extends CartEvent {
   final String id;
   final int quantity;
-  SetQuantity(this.id, this.quantity);
+  final Catalog? catalog;
+  SetQuantity(this.id, this.quantity, {this.catalog});
 }
 
 class SetNote extends CartEvent {
@@ -277,6 +309,43 @@ class CartBloc extends Bloc<CartEvent, CartState> {
             )
             .toList();
       }
+      final changedProduct = event is AddLine
+          ? event.line.product.id
+          : event is SetQuantity
+          ? state.lines
+                .where((line) => line.id == event.id)
+                .firstOrNull
+                ?.product
+                .id
+          : null;
+      final catalog = event is AddLine
+          ? event.catalog
+          : event is SetQuantity
+          ? event.catalog
+          : null;
+      final increasesQuantity =
+          event is AddLine ||
+          (event is SetQuantity &&
+              event.quantity >
+                  (state.lines
+                          .where((line) => line.id == event.id)
+                          .firstOrNull
+                          ?.quantity ??
+                      0));
+      if (changedProduct != null && increasesQuantity) {
+        final violations = cartQuantityViolations(
+          lines,
+          methodsEnabled: catalog?.settings.orderMethodsEnabled ?? false,
+          mode: state.serviceMode,
+          products: catalog?.products,
+        ).where((v) => v.product.id == changedProduct);
+        if (violations.isNotEmpty) {
+          final v = violations.first;
+          lines = state.lines;
+          error =
+              '${v.product.name}: maximum ${v.limit} per order across all configurations.';
+        }
+      }
       if (event is SetNote) note = event.note;
       if (event is SetCartDiscount) {
         if (event.lineId == null) {
@@ -299,25 +368,36 @@ class CartBloc extends Bloc<CartEvent, CartState> {
         }
       }
       if (event is ReviewCatalog) {
-        lines = lines.map((line) {
-          final matches = event.catalog.products.where(
-            (p) => p.id == line.product.id,
-          );
-          if (matches.isEmpty) return line;
-          final product = matches.first;
-          final ids = product.groups
-              .expand((g) => g.options)
-              .map((o) => o.id)
-              .toSet();
-          return CartLine(
-            id: line.id,
-            discount: line.discount,
-            product: product,
-            quantity: line.quantity,
-            optionIds: line.optionIds.where(ids.contains).toList(),
-            note: line.note,
-          );
-        }).toList();
+        lines = lines
+            .where(
+              (line) => event.catalog.products.any(
+                (product) =>
+                    product.id == line.product.id &&
+                    product.available &&
+                    !product.archived,
+              ),
+            )
+            .map((line) {
+              final matches = event.catalog.products.where(
+                (p) => p.id == line.product.id,
+              );
+              if (matches.isEmpty) return line;
+              final product = matches.first;
+              final ids = product.groups
+                  .expand((g) => g.options)
+                  .where((o) => o.available != false)
+                  .map((o) => o.id)
+                  .toSet();
+              return CartLine(
+                id: line.id,
+                discount: line.discount,
+                product: product,
+                quantity: line.quantity,
+                optionIds: line.optionIds.where(ids.contains).toList(),
+                note: line.note,
+              );
+            })
+            .toList();
         lines = mergeCartLines(lines);
       }
       final next = CartState(
@@ -380,6 +460,27 @@ class CartBloc extends Bloc<CartEvent, CartState> {
   ) async {
     if (state.busy || state.lines.isEmpty) return;
     final before = state;
+    final violations = cartQuantityViolations(
+      before.lines,
+      methodsEnabled: includeServiceMode,
+      mode: before.serviceMode,
+    );
+    if (before.pending == null && violations.isNotEmpty) {
+      final v = violations.first;
+      emit(
+        CartState(
+          lines: before.lines,
+          note: before.note,
+          key: before.key,
+          serviceMode: before.serviceMode,
+          discount: before.discount,
+          error:
+              '${v.product.name}: maximum ${v.limit} per order across all configurations.',
+          errorCode: 'PRODUCT_QUANTITY_LIMIT',
+        ),
+      );
+      return;
+    }
     if (before.pending == null &&
         before.lines.any((line) => line.quantity > 20)) {
       emit(

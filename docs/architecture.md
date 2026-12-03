@@ -56,7 +56,7 @@ Both clients use API responses as their primary connectivity signal and probe he
 
 One role-scoped bootstrap response initializes the guest shop or operations application. Concurrent identical reads share only the in-flight request and mutations invalidate that sharing scope. Bootstrap/socket revisions avoid a redundant first refresh while detecting changes across subscription startup. The POS selects primitive appearance values and preserves its theme until the accent changes. See [performance measurements](performance.md) for the Firefox/Vite comparison and reproduction commands.
 
-Preparation duration is optional product metadata, snapshotted per order item and summed with quantity. The server records the actual preparation start; both clients derive countdowns from that absolute timestamp. No state transition is triggered by timer expiry. The administration archive uses an indexed order-number cursor, with a maximum page size of 100. Product grid reordering checks the complete product ID/version set before an atomic sort update.
+Preparation estimates are snapshotted per order. The server records the actual preparation start; both clients derive countdowns from that absolute timestamp. No preparation status transition is triggered by timer expiry. The archive supports both the legacy indexed order-number cursor and numbered pages with a maximum page size of 100. Numbered pages pin the newest visible order number until filters change or the user refreshes; counts and rows share a transaction. Text search normalizes Unicode, and date filters use venue-local day boundaries. Product grid reordering checks the complete product ID/version set before an atomic sort update.
 
 ## Deployment and maintenance
 

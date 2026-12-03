@@ -30,14 +30,19 @@ export const ProductTagsSchema = Type.Array(
   Type.Union([
     Type.Literal('gluten-free'),
     Type.Literal('lactose-free'),
-    Type.Literal('alcohol-free'),
+    Type.Literal('contains-alcohol'),
     Type.Literal('quinine'),
     Type.Literal('vegetarian'),
     Type.Literal('vegan'),
     Type.Literal('spicy'),
     Type.Literal('organic'),
+    Type.Literal('caffeine-free'),
   ]),
-  { maxItems: 8, uniqueItems: true },
+  { maxItems: 9, uniqueItems: true },
+);
+const OrderTagsSchema = Type.Array(
+  Type.Union([...ProductTagsSchema.items.anyOf, Type.Literal('alcohol-free')]),
+  { maxItems: 10, uniqueItems: true },
 );
 export const ServiceModesSchema = Type.Array(
   Type.Union([Type.Literal('dine-in'), Type.Literal('takeaway')]),
@@ -80,7 +85,18 @@ export const CategorySchema = object({
   color: Type.String({ pattern: '^#[0-9a-fA-F]{6}$' }),
   availability: Type.Optional(AvailabilitySchema),
 });
+// A nullable scalar keeps AJV from coercing an invalid zero into the null branch of anyOf.
+const quantityLimit = () =>
+  Type.Unsafe<number | null>({ type: 'integer', nullable: true, minimum: 1, maximum: 1000 });
 export const ProductInputSchema = object({
+  quantityLimits: Type.Optional(
+    object({
+      maximum: quantityLimit(),
+      perServiceMode: Type.Boolean(),
+      dineIn: quantityLimit(),
+      takeaway: quantityLimit(),
+    }),
+  ),
   serviceModes: Type.Optional(ServiceModesSchema),
   name: Type.String({ minLength: 1, maxLength: 120 }),
   description: Type.String({ maxLength: 1000 }),
@@ -228,6 +244,24 @@ export const AppearanceSettingsSchema = object({
     }),
   }),
   tracker: object({
+    success: object({
+      enabled: Type.Boolean(),
+      variant: Type.Union([
+        Type.Literal('coffee'),
+        Type.Literal('ticket'),
+        Type.Literal('celebration'),
+      ]),
+      durationSeconds: Type.Integer({ minimum: 2, maximum: 8 }),
+      background: Type.Union([Type.Literal('dark'), Type.Literal('light'), Type.Literal('theme')]),
+      showLogo: Type.Boolean(),
+      showPickupCode: Type.Boolean(),
+      title: Type.String({ maxLength: 160 }),
+      titleEn: Type.String({ maxLength: 160 }),
+      text: Type.String({ maxLength: 400 }),
+      textEn: Type.String({ maxLength: 400 }),
+      continueLabel: Type.String({ maxLength: 100 }),
+      continueLabelEn: Type.String({ maxLength: 100 }),
+    }),
     keepPageText: Type.String({ maxLength: 300 }),
     keepPageTextEn: Type.String({ maxLength: 300 }),
     detailsTitle: Type.String({ maxLength: 300 }),
@@ -374,6 +408,8 @@ export const SettingsSchema = object({
   contact: Type.String({ maxLength: 300 }),
   accentColor: Type.String({ pattern: '^#[0-9a-fA-F]{6}$' }),
   appearance: AppearanceSettingsSchema,
+  pickupDisplayEnabled: Type.Boolean(),
+  autoRejectAfterMinutes: Type.Integer({ minimum: 0, maximum: 1440 }),
   pricesEnabled: Type.Boolean(),
   orderMethodsEnabled: Type.Boolean(),
   discountsEnabled: Type.Boolean(),
@@ -503,7 +539,7 @@ export interface OrderItem {
   preparationSeconds?: number;
   allergens?: string[];
   additives?: string[];
-  tags?: Static<typeof ProductTagsSchema>;
+  tags?: Static<typeof OrderTagsSchema>;
 }
 export interface Order {
   discount?: DiscountInput;
@@ -590,7 +626,7 @@ export const OrderItemSchema = object({
   preparationSeconds: Type.Optional(Type.Integer({ minimum: 0 })),
   allergens: foodDeclarations(),
   additives: foodDeclarations(),
-  tags: Type.Optional(ProductTagsSchema),
+  tags: Type.Optional(OrderTagsSchema),
 });
 export const HistorySchema = object({
   reason: Type.Optional(Type.String()),
@@ -728,6 +764,8 @@ export * from './schedule.js';
 export * from './food.js';
 export * from './features.js';
 export * from './product-tags.js';
+export * from './updates.js';
+export * from './quantity-limits.js';
 
 export {
   permitsServiceMode,
@@ -738,3 +776,4 @@ export {
   orderReasonDefinitions,
 } from './commerce.js';
 export type { ServiceMode } from './commerce.js';
+export type { HistoryQuery, HistoryPage } from './history.js';

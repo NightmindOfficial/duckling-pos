@@ -3,6 +3,32 @@ import 'package:intl/intl.dart';
 import 'dart:math' as math;
 
 const translations = <String, String>{
+  'Save changes': 'Änderungen speichern',
+  'Saving…': 'Wird gespeichert…',
+  'Remove PIN': 'PIN entfernen',
+  'Set PIN': 'PIN festlegen',
+  'Change PIN': 'PIN ändern',
+  'License': 'Lizenz',
+  'Project license': 'Projektlizenz',
+  'Third-party notices': 'Drittanbieter-Hinweise',
+  'The license could not be loaded.': 'Die Lizenz konnte nicht geladen werden.',
+  'Maximum per order': 'Maximal pro Bestellung',
+  'All configurations combined': 'Alle Varianten zusammen',
+  'Already ordered': 'Bereits bestellt',
+  'Quantity limit exceeded': 'Mengenlimit überschritten',
+  'Reduce quantities or change the order method to continue.':
+      'Reduziere die Anzahl oder ändere die Bestellmethode, um fortzufahren.',
+  'free': 'gratis',
+  'Time to accept': 'Zeit zur Annahme',
+  'Auto-decline in': 'Automatische Ablehnung nach Ablauf',
+  'Acceptance due soon': 'Annahmefrist läuft bald ab',
+  'Acceptance deadline imminent': 'Annahmefrist endet gleich',
+  'Acceptance deadline reached': 'Annahmefrist abgelaufen',
+  'Auto-decline waits for the guest edit.':
+      'Automatische Ablehnung wartet auf die Gastbearbeitung.',
+
+  'The menu changed. Update and review your cart before ordering.':
+      'Die Karte wurde aktualisiert. Aktualisiere und prüfe deinen Warenkorb vor dem Bestellen.',
   'Incompatible options in this product will be deselected.':
       'Nicht passende Optionen dieses Produkts werden abgewählt.',
   'Operations controls': 'Betrieb',
@@ -250,6 +276,9 @@ String formatMoney(BuildContext context, int minor, String currency) {
   );
   return formatter.format(minor / math.pow(10, formatter.decimalDigits ?? 2));
 }
+
+String formatProductPrice(BuildContext context, int minor, String currency) =>
+    minor == 0 ? tr(context, 'free') : formatMoney(context, minor, currency);
 
 String statusLabel(String status) =>
     {

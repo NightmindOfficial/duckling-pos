@@ -1,3 +1,6 @@
+import { useAdminUpdates, UpdateNotice } from './updates';
+import { HistoryOrders } from './order-history';
+import type { CSSProperties } from 'react';
 import { HoverAccount } from './hover-account';
 import { ProductContextMenu } from './product-context-menu';
 import { DashboardOverview } from './dashboard';
@@ -28,6 +31,7 @@ import { VERSION } from '@duckling/contracts/version';
 import { SettingsPanel } from './settings';
 import { ProductEditor } from './product-editor';
 import { CategoryEditor } from './category-editor';
+import { SortableStack, SortableItem, SortHandle } from './sortable-stack';
 import { applyBranding } from './branding';
 import type {
   Catalog,
@@ -39,7 +43,15 @@ import type {
   Session,
   Role,
 } from '@duckling/contracts';
-import { api, currencyScale, errorMessage, money, pickupLabel, useLive, useResource } from './lib';
+import {
+  api,
+  currencyScale,
+  errorMessage,
+  productPrice,
+  pickupLabel,
+  useLive,
+  useResource,
+} from './lib';
 import {
   Brand,
   Connection,
@@ -51,6 +63,7 @@ import {
   Status,
   Switch,
   Copyright,
+  LicenseButton,
 } from './components';
 import { useLocale } from './i18n';
 
@@ -188,6 +201,7 @@ export function Admin() {
     ['History', History],
   ] as const;
   const value = data.data;
+  const updates = useAdminUpdates(!!value);
   const menuProducts = (value?.catalog.products ?? []).filter(
     (product) =>
       (menuCategory === 'all' || product.categoryId === menuCategory) &&
@@ -214,6 +228,11 @@ export function Admin() {
     const from = ids.indexOf(id),
       to = ids.indexOf(target);
     if (from < 0 || to < 0 || from === to) return;
+    if (
+      value?.catalog.products.find((p) => p.id === id)?.categoryId !==
+      value?.catalog.products.find((p) => p.id === target)?.categoryId
+    )
+      return;
     ids.splice(from, 1);
     ids.splice(to, 0, id);
     dragOrder.current = ids;
@@ -235,7 +254,7 @@ export function Admin() {
     setOrderedIds([]);
   }
   return (
-    <div className="admin-layout">
+    <div className={`admin-layout ${tab === 'Settings' ? 'admin-settings' : ''}`}>
       <aside className="admin-sidebar">
         <Brand />
         <div className="workspace-label">{t('Administration')}</div>
@@ -243,6 +262,8 @@ export function Admin() {
           {nav.map(([name, Icon]) => (
             <button
               key={name}
+              aria-label={t(name)}
+              title={t(name)}
               className={tab === name ? 'active' : ''}
               onClick={() => {
                 setTab(name);
@@ -258,6 +279,8 @@ export function Admin() {
         <div className="sidebar-bottom">
           <a
             className="operations-link"
+            aria-label={t('Open POS')}
+            title={t('Open POS')}
             href="/operations/"
             target="_blank"
             rel="noopener noreferrer"
@@ -266,8 +289,10 @@ export function Admin() {
             {t('Open POS')}
             <ArrowUpRight size={16} />
           </a>
-          <a href="/source.zip">{t('Source code')} · AGPL-3.0</a>
-          <span className="app-version">v{VERSION}</span>
+          <div className="sidebar-meta">
+            <LicenseButton />
+            <span className="app-version">v{VERSION}</span>
+          </div>
           <Copyright />
         </div>
       </aside>
@@ -297,6 +322,7 @@ export function Admin() {
           </div>
         </header>
         <div className="admin-content">
+          <UpdateNotice updates={updates} />
           <ErrorBox message={error || data.error}>
             {data.error && <Link to="/login">{t('Sign in')}</Link>}
           </ErrorBox>
@@ -352,24 +378,63 @@ export function Admin() {
                       {t('New product')}
                     </button>
                   </div>
-                  <div className="category-editor">
-                    <strong>{t('Categories')}</strong>
-                    {value.catalog.categories.map((c) => (
-                      <button
-                        key={c.id}
-                        style={{ background: c.color }}
-                        className="category-chip"
-                        onClick={() => setCategory(c)}
+                  <section className="category-management">
+                    <details open={!value.catalog.categories.length}>
+                      <summary>
+                        {t('Categories')} <span>{value.catalog.categories.length}</span>
+                      </summary>
+                      <p className="hint">
+                        {t(
+                          'Drag categories into menu order. With a keyboard, press Space, use the arrow keys, then Space again.',
+                        )}
+                      </p>
+                      <SortableStack
+                        ids={value.catalog.categories.map((c) => c.id)}
+                        change={(ids) => {
+                          if (!busy)
+                            void action(() =>
+                              api.request('/admin/categories/reorder', {
+                                method: 'POST',
+                                body: JSON.stringify({
+                                  categories: ids.map((id) =>
+                                    value.catalog.categories.find((c) => c.id === id)!,
+                                  ),
+                                }),
+                              }),
+                            );
+                        }}
                       >
-                        {c.name}
-                        <Pencil size={12} />
-                      </button>
-                    ))}
-                    <button className="text-button" onClick={() => setCategory('new')}>
+                        <div className="category-order-list" aria-busy={busy}>
+                          {value.catalog.categories.map((c, index) => (
+                            <SortableItem key={c.id} id={c.id}>
+                              <div
+                                className="category-order-row"
+                                style={{ '--category-color': c.color } as CSSProperties}
+                              >
+                                <SortHandle
+                                  label={`${t('Move category')} ${c.name}`}
+                                  disabled={busy}
+                                />
+                                <span className="category-position">{index + 1}</span>
+                                <button
+                                  style={{ background: c.color }}
+                                  className="category-chip"
+                                  onClick={() => setCategory(c)}
+                                >
+                                  {c.name}
+                                  <Pencil size={15} />
+                                </button>
+                              </div>
+                            </SortableItem>
+                          ))}
+                        </div>
+                      </SortableStack>
+                    </details>
+                    <button className="secondary" onClick={() => setCategory('new')}>
                       <Plus size={16} />
                       {t('New category')}
                     </button>
-                  </div>
+                  </section>
                   <div className="catalog-toolbar">
                     <label>
                       {t('Search products')}
@@ -431,141 +496,184 @@ export function Admin() {
                       </button>
                     </div>
                   )}
-                  <div className="admin-products">
-                    {[...menuProducts]
-                      .sort((a, b) =>
-                        orderedIds.length
-                          ? orderedIds.indexOf(a.id) - orderedIds.indexOf(b.id)
-                          : a.sort - b.sort,
-                      )
-                      .map((product) => (
-                        <article
-                          data-product-id={product.id}
-                          className={`admin-product ${dragged === product.id ? 'dragging' : ''} ${product.archived ? 'archived' : ''} ${!product.available ? 'sold-out' : ''}`}
-                          style={{
-                            borderTopColor: value.catalog.categories.find(
-                              (c) => c.id === product.categoryId,
-                            )?.color,
-                          }}
-                          key={product.id}
-                          tabIndex={0}
-                          onContextMenu={(event) => {
-                            event.preventDefault();
-                            if (!busy)
-                              setContextMenu({ product, x: event.clientX, y: event.clientY });
-                          }}
-                          onKeyDown={(event) => {
-                            if (
-                              event.key === 'ContextMenu' ||
-                              (event.shiftKey && event.key === 'F10')
-                            ) {
-                              event.preventDefault();
-                              const box = event.currentTarget.getBoundingClientRect();
-                              setContextMenu({ product, x: box.left + 20, y: box.top + 30 });
-                            }
-                          }}
+                  {value.catalog.categories
+                    .filter((category) =>
+                      menuProducts.some((product) => product.categoryId === category.id),
+                    )
+                    .map((category) => (
+                      <section
+                        className="admin-category-section"
+                        key={category.id}
+                        aria-label={category.name}
+                      >
+                        <h2
+                          className="admin-category-heading"
+                          style={{ '--category-color': category.color } as CSSProperties}
                         >
-                          <button
-                            className="product-drag-handle"
-                            disabled={busy}
-                            aria-label={`${t('Move product')}: ${product.name}`}
-                            onPointerDown={(event) => {
-                              event.preventDefault();
-                              event.currentTarget.setPointerCapture(event.pointerId);
-                              dragOrder.current = [...productIds];
-                              setDragged(product.id);
-                            }}
-                            onPointerMove={(event) => {
-                              if (dragged !== product.id) return;
-                              const target = document
-                                .elementFromPoint(event.clientX, event.clientY)
-                                ?.closest<HTMLElement>('[data-product-id]')?.dataset.productId;
-                              if (target) moveProduct(product.id, target);
-                              if (event.clientY > innerHeight - 70) window.scrollBy(0, 18);
-                              if (event.clientY < 90) window.scrollBy(0, -18);
-                            }}
-                            onPointerUp={() => {
-                              if (dragged !== product.id) return;
-                              const ids = [...dragOrder.current];
-                              setDragged('');
-                              void persistOrder(ids);
-                            }}
-                            onPointerCancel={() => {
-                              setDragged('');
-                              setOrderedIds([]);
-                            }}
-                            onKeyDown={(event) => {
-                              if (
-                                !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(
-                                  event.key,
-                                )
-                              )
-                                return;
-                              event.preventDefault();
-                              dragOrder.current = [...productIds];
-                              const i = productIds.indexOf(product.id),
-                                delta = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
-                              const target = productIds[i + delta];
-                              if (target) {
-                                moveProduct(product.id, target);
-                                void persistOrder(dragOrder.current);
-                              }
-                            }}
-                          >
-                            <GripVertical size={21} />
-                          </button>
-                          <DrinkArt
-                            name={product.name}
-                            color={product.color}
-                            categoryColor={
-                              value.catalog.categories.find(
-                                (category) => category.id === product.categoryId,
-                              )?.color
-                            }
-                            image={product.image}
-                          />
-                          <div>
-                            <span className="eyebrow">
-                              {
-                                value.catalog.categories.find((c) => c.id === product.categoryId)
-                                  ?.name
-                              }
-                            </span>
-                            <h3>{product.name}</h3>
-                            <small className="muted">
-                              {product.groups.length} {t('Option groups')}
-                            </small>
-                            <p>{money(product.price, value.catalog.settings.currency, locale)}</p>
-                            {product.archived && <span className="status">{t('Archived')}</span>}
-                          </div>
-                          <div className="product-row-actions">
-                            <ProductToggle
-                              product={product}
-                              busy={busy}
-                              save={(available) =>
-                                action(() =>
-                                  api.saveProduct({ ...inputOf(product), available }, product.id),
-                                )
-                              }
-                            />
-                            <ProductToggle
-                              product={product}
-                              busy={busy}
-                              field="signature"
-                              save={(signature) =>
-                                action(() =>
-                                  api.saveProduct({ ...inputOf(product), signature }, product.id),
-                                )
-                              }
-                            />
-                            <button className="secondary" onClick={() => setEditing(product)}>
-                              <Pencil size={15} />
-                              {t('Edit product')}
-                            </button>
-                          </div>
-                        </article>
-                      ))}
-                  </div>
+                          {category.name}
+                        </h2>
+                        <div className="admin-products">
+                          {menuProducts
+                            .filter((product) => product.categoryId === category.id)
+                            .sort((a, b) =>
+                              orderedIds.length
+                                ? orderedIds.indexOf(a.id) - orderedIds.indexOf(b.id)
+                                : a.sort - b.sort,
+                            )
+                            .map((product) => (
+                              <article
+                                data-product-id={product.id}
+                                className={`admin-product ${dragged === product.id ? 'dragging' : ''} ${product.archived ? 'archived' : ''} ${!product.available ? 'sold-out' : ''}`}
+                                style={{
+                                  borderTopColor: value.catalog.categories.find(
+                                    (c) => c.id === product.categoryId,
+                                  )?.color,
+                                }}
+                                key={product.id}
+                                tabIndex={0}
+                                onContextMenu={(event) => {
+                                  event.preventDefault();
+                                  if (!busy)
+                                    setContextMenu({
+                                      product,
+                                      x: event.clientX,
+                                      y: event.clientY,
+                                    });
+                                }}
+                                onKeyDown={(event) => {
+                                  if (
+                                    event.key === 'ContextMenu' ||
+                                    (event.shiftKey && event.key === 'F10')
+                                  ) {
+                                    event.preventDefault();
+                                    const box = event.currentTarget.getBoundingClientRect();
+                                    setContextMenu({
+                                      product,
+                                      x: box.left + 20,
+                                      y: box.top + 30,
+                                    });
+                                  }
+                                }}
+                              >
+                                <button
+                                  className="product-drag-handle"
+                                  disabled={busy}
+                                  aria-label={`${t('Move product')}: ${product.name}`}
+                                  onPointerDown={(event) => {
+                                    event.preventDefault();
+                                    event.currentTarget.setPointerCapture(event.pointerId);
+                                    dragOrder.current = [...productIds];
+                                    setDragged(product.id);
+                                  }}
+                                  onPointerMove={(event) => {
+                                    if (dragged !== product.id) return;
+                                    const target = document
+                                      .elementFromPoint(event.clientX, event.clientY)
+                                      ?.closest<HTMLElement>('[data-product-id]')
+                                      ?.dataset.productId;
+                                    if (target) moveProduct(product.id, target);
+                                    if (event.clientY > innerHeight - 70) window.scrollBy(0, 18);
+                                    if (event.clientY < 90) window.scrollBy(0, -18);
+                                  }}
+                                  onPointerUp={() => {
+                                    if (dragged !== product.id) return;
+                                    const ids = [...dragOrder.current];
+                                    setDragged('');
+                                    void persistOrder(ids);
+                                  }}
+                                  onPointerCancel={() => {
+                                    setDragged('');
+                                    setOrderedIds([]);
+                                  }}
+                                  onKeyDown={(event) => {
+                                    if (
+                                      !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(
+                                        event.key,
+                                      )
+                                    )
+                                      return;
+                                    event.preventDefault();
+                                    dragOrder.current = [...productIds];
+                                    const i = productIds.indexOf(product.id),
+                                      delta = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
+                                    const target = productIds[i + delta];
+                                    if (target) {
+                                      moveProduct(product.id, target);
+                                      void persistOrder(dragOrder.current);
+                                    }
+                                  }}
+                                >
+                                  <GripVertical size={21} />
+                                </button>
+                                <DrinkArt
+                                  name={product.name}
+                                  color={product.color}
+                                  categoryColor={
+                                    value.catalog.categories.find(
+                                      (category) => category.id === product.categoryId,
+                                    )?.color
+                                  }
+                                  image={product.image}
+                                />
+                                <div>
+                                  <span className="admin-category-label">
+                                    {
+                                      value.catalog.categories.find(
+                                        (c) => c.id === product.categoryId,
+                                      )?.name
+                                    }
+                                  </span>
+                                  <h3>{product.name}</h3>
+                                  <small className="muted">
+                                    {product.groups.length} {t('Option groups')}
+                                  </small>
+                                  <p>
+                                    {productPrice(
+                                      product.price,
+                                      value.catalog.settings.currency,
+                                      locale,
+                                    )}
+                                  </p>
+                                  {product.archived && (
+                                    <span className="status">{t('Archived')}</span>
+                                  )}
+                                </div>
+                                <div className="product-row-actions">
+                                  <ProductToggle
+                                    product={product}
+                                    busy={busy}
+                                    save={(available) =>
+                                      action(() =>
+                                        api.saveProduct(
+                                          { ...inputOf(product), available },
+                                          product.id,
+                                        ),
+                                      )
+                                    }
+                                  />
+                                  <ProductToggle
+                                    product={product}
+                                    busy={busy}
+                                    field="signature"
+                                    save={(signature) =>
+                                      action(() =>
+                                        api.saveProduct(
+                                          { ...inputOf(product), signature },
+                                          product.id,
+                                        ),
+                                      )
+                                    }
+                                  />
+                                  <button className="secondary" onClick={() => setEditing(product)}>
+                                    <Pencil size={15} />
+                                    {t('Edit product')}
+                                  </button>
+                                </div>
+                              </article>
+                            ))}
+                        </div>
+                      </section>
+                    ))}
                 </>
               )}
               {tab === 'Invitations' && (
@@ -707,7 +815,10 @@ export function Admin() {
                     busy={busy}
                     create={(body) =>
                       action(() =>
-                        api.request('/admin/users', { method: 'POST', body: JSON.stringify(body) }),
+                        api.request('/admin/users', {
+                          method: 'POST',
+                          body: JSON.stringify(body),
+                        }),
                       )
                     }
                   />
@@ -737,6 +848,7 @@ export function Admin() {
               )}
               {tab === 'Settings' && (
                 <SettingsPanel
+                  updates={updates}
                   saveError={error}
                   settings={value.catalog.settings}
                   busy={busy}
@@ -765,7 +877,12 @@ export function Admin() {
                       <h1>{t('History')}</h1>
                     </div>
                   </div>
-                  <HistoryOrders settings={value.catalog.settings} />
+                  <HistoryOrders
+                    settings={value.catalog.settings}
+                    table={(orders) => (
+                      <OrderTable orders={orders} settings={value.catalog.settings} />
+                    )}
+                  />
                 </>
               )}
             </>
@@ -820,6 +937,7 @@ export function Admin() {
       )}
       {category && (
         <CategoryEditor
+          initialSort={Math.max(-1, ...(value?.catalog.categories ?? []).map((c) => c.sort)) + 1}
           category={category}
           remove={
             category === 'new' || !value
@@ -1147,78 +1265,6 @@ function TeamRow({
     </>
   );
 }
-function HistoryOrders({ settings }: { settings: Settings }) {
-  const { t } = useLocale();
-  const first = useResource(() => api.history());
-  const [extra, setExtra] = useState<Order[]>([]),
-    [cursor, setCursor] = useState<number | null>(null),
-    [loading, setLoading] = useState(false),
-    [error, setError] = useState('');
-  const lock = useRef(false),
-    sentinel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (first.data) {
-      setExtra([]);
-      setCursor(first.data.nextCursor);
-    }
-  }, [first.data]);
-  async function more() {
-    if (lock.current || cursor === null) return;
-    lock.current = true;
-    setLoading(true);
-    setError('');
-    try {
-      const page = await api.history(cursor);
-      setExtra((rows) => [...new Map([...rows, ...page.items].map((o) => [o.id, o])).values()]);
-      setCursor(page.nextCursor);
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      lock.current = false;
-      setLoading(false);
-    }
-  }
-  useEffect(() => {
-    if (!sentinel.current || cursor === null || loading || error) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) void more();
-      },
-      { rootMargin: '250px' },
-    );
-    observer.observe(sentinel.current);
-    return () => observer.disconnect();
-  }, [cursor, loading, error]);
-  const rows = [
-    ...new Map([...(first.data?.items ?? []), ...extra].map((o) => [o.id, o])).values(),
-  ];
-  return (
-    <div className="panel history-panel">
-      <div className="panel-heading">
-        <span>
-          {rows.length} {t('Orders')}
-        </span>
-        <button className="secondary" onClick={() => void first.reload()}>
-          {t('Refresh')}
-        </button>
-      </div>
-      <ErrorBox message={first.error || error} />
-      <OrderTable orders={rows} settings={settings} />
-      <div ref={sentinel} className="history-loader">
-        {loading || !first.data ? (
-          <span role="status">{t('Loading…')}</span>
-        ) : cursor !== null ? (
-          <button className="secondary" onClick={() => void more()}>
-            {t('Load more orders')}
-          </button>
-        ) : (
-          <span className="hint">{t('All orders loaded.')}</span>
-        )}
-      </div>
-    </div>
-  );
-}
-
 function OrderTable({ orders, settings }: { orders: Order[]; settings: Settings }) {
   const { t, locale } = useLocale();
   const showMethods = settings.orderMethodsEnabled || orders.some((order) => order.serviceMode);

@@ -82,7 +82,7 @@ test('tracking-only editing, queue locks, preparation ring and semantic colours'
   const guestContext = await browser.newContext();
   const guest = await guestContext.newPage();
   await guest.goto(invitation.url);
-  await expect(guest.getByRole('button', { name: /^Espresso/ })).toBeVisible();
+  await expect(guest.getByRole('button', { name: 'Espresso', exact: true }).first()).toBeVisible();
   const created = await create(guest, p);
   const context = await browser.newContext();
   await context.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
@@ -133,7 +133,7 @@ test('tracking-only editing, queue locks, preparation ring and semantic colours'
   await guestContext.close();
 });
 
-test('grid drag ordering, optional defaults and lazy archive pages', async ({ page }) => {
+test('grid drag ordering, optional defaults and numbered archive pages', async ({ page }) => {
   test.setTimeout(120000);
   await owner(page);
   await clear(page);
@@ -207,9 +207,13 @@ test('grid drag ordering, optional defaults and lazy archive pages', async ({ pa
   const archive = await context.newPage();
   await archive.goto('/admin');
   await archive.getByRole('button', { name: 'History', exact: true }).click();
-  await expect(archive.locator('tbody tr')).toHaveCount(30);
-  await archive.locator('.history-loader').scrollIntoViewIfNeeded();
-  await expect.poll(() => archive.locator('tbody tr').count()).toBeGreaterThan(30);
+  await expect(archive.locator('tbody tr')).toHaveCount(25);
+  await archive.getByRole('combobox', { name: 'Entries per page', exact: true }).selectOption('10');
+  await expect(archive.locator('tbody tr')).toHaveCount(10);
+  const firstRow = await archive.locator('tbody tr').first().textContent();
+  await archive.getByRole('button', { name: 'Next page', exact: true }).click();
+  await expect(archive.locator('tbody tr')).toHaveCount(10);
+  await expect(archive.locator('tbody tr').first()).not.toHaveText(firstRow!);
   expect(p.groups[0].options.every((o: any) => o.defaultActive)).toBe(true);
 });
 
@@ -327,7 +331,7 @@ test('connection dialogs recover across admin, guest, tracking and Flutter witho
   await expect(tracker.getByRole('dialog', { name: 'Connection interrupted' })).toBeVisible({
     timeout: 15000,
   });
-  await expect(ops.getByText('Verbindung unterbrochen', { exact: true })).toBeVisible({
+  await expect(ops.getByText(/^(Verbindung unterbrochen|Connection interrupted)/)).toBeVisible({
     timeout: 15000,
   });
   await page.screenshot({ path: 'test-results/connection-dialog.png', fullPage: true });
@@ -335,7 +339,7 @@ test('connection dialogs recover across admin, guest, tracking and Flutter witho
   await expect(page.getByRole('dialog', { name: 'Connection interrupted' })).not.toBeVisible({
     timeout: 20000,
   });
-  await expect(ops.getByText('Verbindung unterbrochen', { exact: true })).not.toBeVisible({
+  await expect(ops.getByText(/^(Verbindung unterbrochen|Connection interrupted)/)).not.toBeVisible({
     timeout: 20000,
   });
   await expect(page.getByLabel('Subtitle', { exact: true })).toHaveValue('Noch nicht gespeichert');
@@ -349,7 +353,7 @@ test('connection dialogs recover across admin, guest, tracking and Flutter witho
   await guestContext.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
   const guest = await guestContext.newPage();
   await guest.goto(invitation.url);
-  await guest.getByRole('button', { name: /^Espresso/ }).click();
+  await guest.getByRole('button', { name: 'Espresso', exact: true }).first().click();
   await guest.getByRole('dialog').getByRole('button', { name: 'Add to order' }).click();
   await guestContext.setOffline(true);
   await expect(guest.getByRole('dialog', { name: 'Connection interrupted' })).toBeVisible({

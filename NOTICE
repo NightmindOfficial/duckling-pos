@@ -1,9 +1,16 @@
 Duckling POS
-Copyright (c) 2026 Duckling POS contributors
-Licensed under AGPL-3.0-only; see LICENSE.
+Copyright (c) 2026 nightmind.dev
+Duckling POS Source-Available License 1.0; see LICENSE.
+Unmodified self-hosting is permitted. Code modifications, redistribution and
+reuse in other projects require prior written permission, except where an
+independent license, GitHub's applicable terms or mandatory law permits them.
+Earlier grants, including AGPL-3.0-only for earlier copies, remain unaffected.
 
 This application uses open-source dependencies including Flutter, Dart, bloc,
 Fastify, React, SQLite, Drizzle and TypeBox, and their dependencies.
+These components retain their own licenses; the project license does not replace
+or restrict those grants. This includes LGPL-licensed native components bundled
+with sharp/libvips and their applicable modification/replacement rights.
 Their notices remain with the distributed packages. Flutter-generated NOTICES
 are included in the operations web build. The bundled source archive includes
 dependency manifests and lockfiles.

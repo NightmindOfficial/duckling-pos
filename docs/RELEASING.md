@@ -4,6 +4,10 @@ Duckling ships its server and web clients together under one `MAJOR.MINOR.PATCH`
 
 This adapts the tested-artifact and draft-release approach of [ASN Labeler](https://github.com/NightmindOfficial/asn-labeler/blob/main/docs/RELEASING.md) to a single web product. Server and browser clients are updated as one installation.
 
+Before publishing, review `LICENSE` and `NOTICE`. The current source-available terms permit unmodified self-hosting and require written permission for code changes, redistribution and reuse. Keep third-party licenses and earlier grants intact. The image includes those terms at `/license.txt` and credits at `/notice.txt`; this change does not revoke earlier AGPL grants or relicense third-party components.
+
+Released images include their publishing repository for automatic admin update notices. Checks run after startup and hourly, confirm that the published release's image digest matches the promoted GHCR channel, and can be requested manually under **Settings → System**. The repository and package must be public. Installation remains a separate Docker pull/redeploy or guarded host update; no Docker socket is exposed to the application. See [operations](operations.md#updates) for optional controls and pinned-version deployments.
+
 ## Normal release
 
 1. Start a fresh feature branch from current `main`, or work on `dev`/`development`. Pull before starting the next release.

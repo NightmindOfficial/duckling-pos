@@ -1,5 +1,6 @@
 import 'features/controls/controls_screen.dart';
 import 'core/hover_account_menu.dart';
+import 'core/license_dialog.dart';
 import 'core/connection_overlay.dart';
 import 'features/pos/account_dialog.dart';
 import 'dart:async';
@@ -250,16 +251,26 @@ class _OperationsShellState extends State<OperationsShell> {
         return LoginScreen(pairingCode: mode.substring(5));
       }
       final chef = snapshot.session!.role == 'kitchen';
+      final displayEnabled = snapshot.settings?.pickupDisplayEnabled ?? true;
+      final requested = mode == 'display' && !displayEnabled
+          ? (chef ? 'kitchen' : 'pos')
+          : mode;
       final selected = chef
-          ? (mode == 'display' ? 'display' : 'kitchen')
-          : ['pos', 'orders', 'kitchen', 'display', 'controls'].contains(mode)
-          ? mode
+          ? (requested == 'display' ? 'display' : 'kitchen')
+          : [
+              'pos',
+              'orders',
+              'kitchen',
+              'display',
+              'controls',
+            ].contains(requested)
+          ? requested
           : 'pos';
       final modes = [
         if (!chef) ('pos', Icons.point_of_sale_outlined, 'New order'),
         if (!chef) ('orders', Icons.receipt_long_outlined, 'Orders'),
         ('kitchen', Icons.coffee_outlined, 'Kitchen'),
-        ('display', Icons.tv_outlined, 'Pickup display'),
+        if (displayEnabled) ('display', Icons.tv_outlined, 'Pickup display'),
         if (!chef) ('controls', Icons.tune, 'Operations controls'),
       ];
       final size = MediaQuery.sizeOf(context),
@@ -449,6 +460,12 @@ class _OperationsShellState extends State<OperationsShell> {
                       onPressed: savingTheme ? null : toggleTheme,
                     ),
                   HoverAccountMenu(
+                    license: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => AppLicenseDialog(
+                        api: context.read<OperationsRepository>().api,
+                      ),
+                    ),
                     username: snapshot.session!.username ?? '',
                     compact: mobile,
                     account: () => showDialog<void>(
@@ -481,17 +498,34 @@ class _OperationsShellState extends State<OperationsShell> {
               .where((alert) => !chef || alert.order.status != 'pending')
               .toList();
           if (incoming.isEmpty) return;
-          final priority = incoming.where(
-            (a) => ['cancelled', 'rejected'].contains(a.action),
-          );
-          final alert = priority.isNotEmpty ? priority.first : incoming.first;
+          var alert = incoming.first;
+          for (final action in [
+            'rejected',
+            'cancelled',
+            'acceptance-urgent',
+            'overdue',
+            'acceptance-expiring',
+            'expiring',
+          ]) {
+            final matching = incoming.where((event) => event.action == action);
+            if (matching.isNotEmpty) {
+              alert = matching.first;
+              break;
+            }
+          }
           final audible = incoming
               .where((event) => !['ready', 'completed'].contains(event.action))
               .toList();
           if (sound && audible.isNotEmpty) {
             playChime(
-              audible.any((event) => event.action == 'overdue')
+              audible.any((event) => event.action == 'acceptance-urgent')
+                  ? 'acceptance-urgent'
+                  : audible.any((event) => event.action == 'overdue')
                   ? 'overdue'
+                  : audible.any(
+                      (event) => event.action == 'acceptance-expiring',
+                    )
+                  ? 'acceptance-expiring'
                   : audible.any((event) => event.action == 'expiring')
                   ? 'expiring'
                   : audible.first.action,
@@ -504,12 +538,15 @@ class _OperationsShellState extends State<OperationsShell> {
             SnackBar(
               behavior: SnackBarBehavior.floating,
               duration: const Duration(seconds: 4),
-              backgroundColor: ink,
               content: Text(
                 '${tr(context, alert.action == 'created'
                     ? 'New order received'
                     : alert.action == 'edited'
                     ? 'Order updated'
+                    : alert.action == 'acceptance-expiring'
+                    ? 'Acceptance due soon'
+                    : alert.action == 'acceptance-urgent'
+                    ? 'Acceptance deadline imminent'
                     : alert.action == 'expiring'
                     ? tr(context, 'Order due soon')
                     : alert.action == 'overdue'
@@ -518,7 +555,6 @@ class _OperationsShellState extends State<OperationsShell> {
               ),
               action: SnackBarAction(
                 label: tr(context, 'View'),
-                textColor: const Color(0xfff6d997),
                 onPressed: () => select(chef ? 'kitchen' : 'orders'),
               ),
             ),
@@ -653,7 +689,7 @@ class _StaffClockState extends State<StaffClock> {
   Widget build(BuildContext context) {
     final now = DateTime.now();
     return Text(
-      '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}',
+      '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}',
       style: TextStyle(fontSize: 16, color: mutedOf(context)),
     );
   }

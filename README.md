@@ -4,11 +4,11 @@
 
 **Take the order. Make the coffee. Call the number.**
 
-An open-source ordering system for cafes and home coffee bars.
+A source-available ordering system for cafes and home coffee bars.
 Self-hosted, touch-friendly and ready for your own branding.
 
-[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-176b53)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0--rc.17-176b53)](CHANGELOG.md)
+[![License: Source-available](https://img.shields.io/badge/license-Source--available-176b53)](LICENSE)
+[![Version](https://img.shields.io/badge/version-1.0.0-176b53)](CHANGELOG.md)
 [![Docker](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white)](docs/operations.md)
 [![Flutter](https://img.shields.io/badge/Operations-Flutter%20%2F%20BLoC-02569B?logo=flutter)](apps/operations)
 
@@ -58,7 +58,7 @@ Keep your project name, data volume and `.env`. An optional [guarded host update
 
 - Docker Engine/Desktop with Compose v2; published Linux images for **amd64 and arm64**.
 - A current browser. Local HTTP evaluation binds only to `127.0.0.1`; shared cafe devices use HTTPS with a trusted certificate.
-- **1.0.0-rc.17** is a release candidate. Until the first stable release, deployment downloads follow the `preview` image channel. Stable releases use `stable`; exact version tags are also available.
+- **1.0.0** is the first stable release. Its deployment downloads follow the `stable` image channel; prereleases use `preview`. Exact version tags are also available. Existing preview installations must deliberately switch their Compose image to `stable` to follow stable updates.
 - German and English interfaces. Free ordering and manual guest acceptance are the defaults.
 - This release runs in the browser. Native Android/iOS, payment processing, fiscal cash-register functions and thermal printers are future work. Printed documents are order confirmations.
 
@@ -112,4 +112,6 @@ For a single Node process, build Flutter as above, run `npm run build && npm run
 
 ## License
 
-[AGPL-3.0-only](LICENSE). Copyright Duckling POS contributors. Corresponding source is bundled at `/source.zip` and attached to every release. Preserve dependency notices and the source of the exact running version when redistributing modified images. See [NOTICE](NOTICE) for credits and bundled font licenses.
+[Duckling POS Source-Available License 1.0](LICENSE). Unmodified self-hosting for your own personal or business operations is permitted, including normal configuration and branding. Code changes, reuse in other projects, redistribution and hosting for other organizations require prior written permission. This is not an open-source license. Source is available on GitHub and bundled at `/source.zip`; the running installation serves its terms at `/license.txt` and credits at `/notice.txt`.
+
+GitHub's applicable public viewing/forking rights, non-waivable statutory rights, earlier license grants (including AGPL for earlier copies) and third-party licenses remain unaffected. See [NOTICE](NOTICE). Contact the maintainer through [nightmind.dev](https://nightmind.dev) for additional permissions.

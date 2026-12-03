@@ -1,10 +1,12 @@
 import { ProductFilters, matchesProduct } from './product-filters';
+import { CategoryNavigation } from './category-navigation';
 import type { ProductTag } from '@duckling/contracts';
 import { customCopy } from './custom-copy';
-import { OrderSuccess } from './order-success';
+import { useCheckoutCelebration } from './checkout-celebration';
 import { DiscountLines } from './discount-lines';
 import {
   configurationServiceModes,
+  productQuantityLimit,
   permitsOptionServiceMode,
   type ServiceMode,
   availableAt,
@@ -56,6 +58,7 @@ import {
   ErrorBox,
   Footer,
   Language,
+  OpeningHoursButton,
   Modal,
   Status,
 } from './components';
@@ -64,7 +67,10 @@ import {
   checkoutInput,
   errorMessage,
   lineTotal,
+  cartQuantityViolations,
+  quantityLimitMessage,
   money,
+  productPrice,
   mergeCartLines,
   newDraft,
   readDraft,
@@ -256,7 +262,7 @@ export function Access({ setup = false }: { setup?: boolean }) {
           ← {t('Menu')}
         </Link>
       </div>
-      <Footer sourceUrl={info.data?.sourceUrl} />
+      <Footer />
     </main>
   );
 }
@@ -267,7 +273,9 @@ export function ProductPicker({
   onClose,
   serviceMode,
   initialLine,
+  alreadyOrdered = 0,
 }: {
+  alreadyOrdered?: number;
   initialLine?: CartLine;
   serviceMode?: ServiceMode;
   product: Product;
@@ -276,6 +284,8 @@ export function ProductPicker({
   onClose: () => void;
 }) {
   const { t, locale } = useLocale();
+  const limit = productQuantityLimit(product, catalog.settings.orderMethodsEnabled, serviceMode);
+  const remaining = limit === null ? 20 : Math.max(0, Math.min(20, limit - alreadyOrdered));
   const [optionIds, setOptions] = useState<string[]>(
       () =>
         initialLine?.optionIds ??
@@ -390,6 +400,19 @@ export function ProductPicker({
           placeholder={t('Anything we should know?')}
         />
       </label>
+      {limit !== null && (
+        <p className="quantity-limit-hint" role="status">
+          {t('Maximum per order')}: {limit} · {t('All configurations combined')}
+          {alreadyOrdered > 0 && ` · ${t('Already ordered')}: ${alreadyOrdered}`}
+          {remaining === 0 && (
+            <strong>
+              {t(
+                'The quantity limit has been reached. Reduce the quantity in your basket to add another configuration.',
+              )}
+            </strong>
+          )}
+        </p>
+      )}
       <div className="picker-actions">
         <div className="quantity">
           <button onClick={() => setQuantity((n) => Math.max(1, n - 1))} aria-label={t('Remove')}>
@@ -397,7 +420,8 @@ export function ProductPicker({
           </button>
           <strong>{quantity}</strong>
           <button
-            onClick={() => setQuantity((n) => Math.min(20, n + 1))}
+            onClick={() => setQuantity((n) => Math.min(remaining, n + 1))}
+            disabled={quantity >= remaining}
             aria-label={t('Quantity')}
           >
             <Plus size={16} />
@@ -406,13 +430,15 @@ export function ProductPicker({
         <button
           className="primary"
           disabled={
-            !valid || !productOrderable(product, catalog.categories, catalog.settings.timezone)
+            !valid ||
+            quantity > remaining ||
+            !productOrderable(product, catalog.categories, catalog.settings.timezone)
           }
           onClick={() => onAdd({ id: crypto.randomUUID(), product, quantity, optionIds, note })}
         >
           {t('Add to order')}
           {catalog.settings.pricesEnabled && (
-            <span>{money(price * quantity, catalog.settings.currency, locale)}</span>
+            <span>{productPrice(price * quantity, catalog.settings.currency, locale)}</span>
           )}
         </button>
       </div>
@@ -437,12 +463,12 @@ export function Shop() {
     [editingLine, setEditingLine] = useState<CartLine>(),
     [returnToReview, setReturnToReview] = useState(false),
     [availabilityProduct, setAvailabilityProduct] = useState<Product>(),
-    [success, setSuccess] = useState<{ order: Order; trackingToken: string }>(),
     [review, setReview] = useState(false),
     [mobileCart, setMobileCart] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [menuChanged, setMenuChanged] = useState(false);
+  const celebrate = useCheckoutCelebration();
   const clearCart = useCallback(() => {
     localStorage.removeItem('duckling.cart');
     setDraft(newDraft());
@@ -523,8 +549,10 @@ export function Shop() {
       catalog?.products.find((p) => p.id === line.product.id) ?? line.product,
       line.optionIds,
     );
-  const allowedMethods: ServiceMode[] = (['dine-in', 'takeaway'] as ServiceMode[]).filter((mode) =>
-    draft.lines.every((line) => modesForLine(line).includes(mode)),
+  const allowedMethods: ServiceMode[] = (['dine-in', 'takeaway'] as ServiceMode[]).filter(
+    (mode) =>
+      draft.lines.every((line) => modesForLine(line).includes(mode)) &&
+      (!catalog || !cartQuantityViolations(draft.lines, catalog, mode).length),
   );
   const effectiveMode =
     draft.serviceMode && allowedMethods.includes(draft.serviceMode)
@@ -533,6 +561,30 @@ export function Shop() {
         ? allowedMethods[0]
         : undefined;
   const methodConflict = !!catalog?.settings.orderMethodsEnabled && !allowedMethods.length;
+  const limitViolations = catalog ? cartQuantityViolations(draft.lines, catalog) : [];
+  const methodLimitMessages =
+    catalog && catalog.settings.orderMethodsEnabled && methodConflict
+      ? (['dine-in', 'takeaway'] as ServiceMode[])
+          .map((mode) => ({ mode, violations: cartQuantityViolations(draft.lines, catalog, mode) }))
+          .filter((item) => item.violations.length)
+      : [];
+  const limitNotice =
+    limitViolations.length || methodLimitMessages.length ? (
+      <div className="quantity-limit-notice note-callout" role="alert">
+        <strong>{t('Quantity limit exceeded')}</strong>
+        {limitViolations.length > 0 ? (
+          <p>{quantityLimitMessage(limitViolations, locale)}</p>
+        ) : (
+          methodLimitMessages.map(({ mode, violations }) => (
+            <p key={mode}>
+              {t(mode === 'takeaway' ? 'To take away' : 'For here')}:{' '}
+              {quantityLimitMessage(violations, locale)}
+            </p>
+          ))
+        )}
+        <p>{t('Reduce the marked product quantities to continue.')}</p>
+      </div>
+    ) : null;
   function editLine(line: CartLine, fromReview = false) {
     setReview(false);
     setMobileCart(false);
@@ -595,7 +647,7 @@ export function Shop() {
       rememberOrder(result.trackingToken, result.order);
       setReview(false);
       setMobileCart(false);
-      setSuccess(result);
+      celebrate(result.order, result.trackingToken, catalog.settings.appearance.tracker.success);
     } catch (e) {
       if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
         setDraft((current) => ({ ...current, submission: undefined }));
@@ -604,6 +656,7 @@ export function Shop() {
             'CATALOG_CHANGED',
             'PRODUCT_UNAVAILABLE',
             'OPTION_UNAVAILABLE',
+            'PRODUCT_QUANTITY_LIMIT',
             'ORDER_METHOD_REQUIRED',
           ].includes(e.code)
         ) {
@@ -621,20 +674,24 @@ export function Shop() {
       const current = await api.catalog();
       setCatalog(current);
       edit({
-        lines: draft.lines.map((line) => {
-          const product = current.products.find((p) => p.id === line.product.id);
-          return product
-            ? {
-                ...line,
-                product,
-                optionIds: line.optionIds.filter((id) =>
-                  product.groups.some((g) =>
-                    g.options.some((o) => o.id === id && o.available !== false),
+        lines: draft.lines
+          .filter((line) =>
+            current.products.some((p) => p.id === line.product.id && p.available && !p.archived),
+          )
+          .map((line) => {
+            const product = current.products.find((p) => p.id === line.product.id);
+            return product
+              ? {
+                  ...line,
+                  product,
+                  optionIds: line.optionIds.filter((id) =>
+                    product.groups.some((g) =>
+                      g.options.some((o) => o.id === id && o.available !== false),
+                    ),
                   ),
-                ),
-              }
-            : line;
-        }),
+                }
+              : line;
+          }),
       });
       setMenuChanged(false);
       setError(t('Review your choices after updating.'));
@@ -642,16 +699,38 @@ export function Shop() {
       setError(errorMessage(e));
     }
   }
-  const invalid = draft.lines.some((line) => {
-    const p = catalog?.products.find((p) => p.id === line.product.id);
-    return (
-      !p ||
-      line.quantity > 20 ||
-      !catalog ||
-      !productOrderable(p, catalog.categories, catalog.settings.timezone) ||
-      !validOptions(p, line.optionIds, undefined)
-    );
-  });
+  const invalid =
+    limitViolations.length > 0 ||
+    draft.lines.some((line) => {
+      const p = catalog?.products.find((p) => p.id === line.product.id);
+      return (
+        !p ||
+        line.quantity > 20 ||
+        !catalog ||
+        !productOrderable(p, catalog.categories, catalog.settings.timezone) ||
+        !validOptions(p, line.optionIds, undefined)
+      );
+    });
+  const catalogChanged =
+    !locked &&
+    !!catalog &&
+    draft.lines.some((line) => {
+      const product = catalog.products.find((p) => p.id === line.product.id);
+      return (
+        !product ||
+        product.version !== line.product.version ||
+        !product.available ||
+        product.archived
+      );
+    });
+  const catalogNotice = catalogChanged ? (
+    <div className="catalog-change-notice note-callout" role="alert">
+      <p>{t('The menu changed. Update and review your cart before ordering.')}</p>
+      <button type="button" className="secondary" onClick={() => void updateCart()}>
+        {t('Update cart')}
+      </button>
+    </div>
+  ) : null;
   const basket = (
     <>
       <div className="basket-heading">
@@ -668,6 +747,8 @@ export function Shop() {
         <>
           <div className="basket-lines">
             {methodNotice}
+            {limitNotice}
+            {catalogNotice}
             {invalid && (
               <p className="note-callout">
                 {t('Review product availability and options for your selected order method.')}
@@ -675,7 +756,7 @@ export function Shop() {
             )}
             {draft.lines.map((line) => (
               <article
-                className={`basket-line ${methodConflict && modesForLine(line).length !== 2 ? 'method-line-conflict' : ''}`}
+                className={`basket-line ${limitViolations.some((v) => v.productId === line.product.id) || (methodConflict && modesForLine(line).length !== 2) ? 'method-line-conflict' : ''}`}
                 key={line.id}
               >
                 <div className="mini-cup">
@@ -723,7 +804,17 @@ export function Shop() {
                     </button>
                     <span>{line.quantity}</span>
                     <button
-                      disabled={locked || line.quantity >= 20}
+                      disabled={
+                        locked ||
+                        line.quantity >= 20 ||
+                        (catalog &&
+                          cartQuantityViolations(
+                            draft.lines.map((l) =>
+                              l.id === line.id ? { ...l, quantity: l.quantity + 1 } : l,
+                            ),
+                            catalog,
+                          ).some((v) => v.productId === line.product.id))
+                      }
                       onClick={() =>
                         edit({
                           lines: draft.lines.map((l) =>
@@ -739,7 +830,9 @@ export function Shop() {
                 </div>
                 <div className="line-price">
                   {catalog?.settings.pricesEnabled && (
-                    <strong>{money(lineTotal(line), catalog.settings.currency, locale)}</strong>
+                    <strong>
+                      {productPrice(lineTotal(line), catalog.settings.currency, locale)}
+                    </strong>
                   )}
                   <div className="line-actions">
                     <button
@@ -807,13 +900,6 @@ export function Shop() {
       </p>
     </>
   );
-  if (success)
-    return (
-      <OrderSuccess
-        order={success.order}
-        continueToTracking={() => navigate(`/track#${success.trackingToken}`)}
-      />
-    );
   return (
     <div
       className={`shop-page guest-layout-${appearance.layout} guest-density-${appearance.density} guest-cards-${appearance.cardStyle} guest-background-${appearance.background} guest-images-${appearance.imageShape} ${appearance.showImages ? '' : 'guest-no-images'}`}
@@ -827,12 +913,9 @@ export function Shop() {
       <header className="shop-header">
         <Brand />
         <nav>
+          <OpeningHoursButton />
           <Language />
           {session && <Connection live={live} />}
-          <Link className="staff-link" to="/login">
-            {t('Staff sign in')}
-            <ArrowRight size={15} />
-          </Link>
         </nav>
       </header>
       <div className="shop-layout">
@@ -883,24 +966,11 @@ export function Shop() {
               )}
               <div className="menu-toolbar">
                 {appearance.showCategoryFilter && (
-                  <div className="category-tabs">
-                    <button
-                      className={visibleCategory === 'all' ? 'active' : ''}
-                      onClick={() => setCategory('all')}
-                    >
-                      {t('All')}
-                    </button>
-                    {catalog.categories.map((c) => (
-                      <button
-                        key={c.id}
-                        style={{ background: c.color, color: '#213c33' }}
-                        className={visibleCategory === c.id ? 'active' : ''}
-                        onClick={() => setCategory(c.id)}
-                      >
-                        {c.name}
-                      </button>
-                    ))}
-                  </div>
+                  <CategoryNavigation
+                    categories={catalog.categories}
+                    selected={visibleCategory}
+                    change={setCategory}
+                  />
                 )}
                 {appearance.showSearch && (
                   <label className="search">
@@ -995,7 +1065,7 @@ export function Shop() {
               <FoodLegend products={filteredProducts} />
             </>
           )}
-          <Footer sourceUrl={info.data?.sourceUrl} />
+          <Footer />
         </main>
         <aside className="basket desktop-basket">{basket}</aside>
       </div>
@@ -1015,6 +1085,9 @@ export function Shop() {
       {picker && catalog && (
         <ProductPicker
           product={picker}
+          alreadyOrdered={draft.lines
+            .filter((l) => l.product.id === picker.id && l.id !== editingLine?.id)
+            .reduce((sum, l) => sum + l.quantity, 0)}
           initialLine={editingLine}
           catalog={catalog}
           onClose={closePicker}
@@ -1025,13 +1098,15 @@ export function Shop() {
             ]);
             if (lines.some((item) => item.quantity > 20)) {
               setError(t('You can order up to 20 of each product configuration.'));
+            } else if (cartQuantityViolations(lines, catalog).length) {
+              setError(quantityLimitMessage(cartQuantityViolations(lines, catalog), locale));
             } else edit({ lines });
             closePicker();
           }}
         />
       )}
       {mobileCart && (
-        <Modal title={t('Your order')} onClose={() => setMobileCart(false)}>
+        <Modal className="guest-cart" title={t('Your order')} onClose={() => setMobileCart(false)}>
           {basket}
         </Modal>
       )}
@@ -1062,12 +1137,30 @@ export function Shop() {
                   : 'Takeaway is unavailable for these items:',
               )}{' '}
               {draft.lines
-                .filter((line) => modesForLine(line).length === 1)
+                .filter(
+                  (line) =>
+                    modesForLine(line).length === 1 ||
+                    cartQuantityViolations(
+                      draft.lines,
+                      catalog,
+                      allowedMethods[0] === 'takeaway' ? 'dine-in' : 'takeaway',
+                    ).some((v) => v.productId === line.product.id),
+                )
                 .map((line) => line.product.name)
-                .join(', ')}
+                .join(', ')}{' '}
+              {quantityLimitMessage(
+                cartQuantityViolations(
+                  draft.lines,
+                  catalog,
+                  allowedMethods[0] === 'takeaway' ? 'dine-in' : 'takeaway',
+                ),
+                locale,
+              )}
             </p>
           )}
           {methodNotice}
+          {limitNotice}
+          {catalogNotice}
           {draft.lines.map((line) => (
             <div
               className={`review-line ${methodConflict && modesForLine(line).length !== 2 ? 'method-line-conflict' : ''}`}
@@ -1110,7 +1203,7 @@ export function Shop() {
                 </span>
               </span>
               {catalog.settings.pricesEnabled && (
-                <strong>{money(lineTotal(line), catalog.settings.currency, locale)}</strong>
+                <strong>{productPrice(lineTotal(line), catalog.settings.currency, locale)}</strong>
               )}
             </div>
           ))}
@@ -1144,6 +1237,7 @@ export function Shop() {
               (catalog.settings.orderMethodsEnabled && !effectiveMode) ||
               !draft.lines.length ||
               menuChanged ||
+              catalogChanged ||
               invalid ||
               (!locked && !(catalog.ordering?.isOpen ?? catalog.settings.isOpen))
             }
@@ -1199,7 +1293,10 @@ export function Tracking() {
     setError('');
   }, [token]);
   useEffect(() => {
-    if (order) rememberOrder(token, order);
+    if (order) {
+      rememberOrder(token, order);
+      window.dispatchEvent(new CustomEvent('duckling-tracking-ready', { detail: token }));
+    }
   }, [token, order?.version, order?.status]);
   const appearance = settings.appearance.tracker;
   const effectiveStatus =
@@ -1293,7 +1390,7 @@ export function Tracking() {
                     </span>
                     {order.pricesEnabled && (
                       <strong>
-                        {money(item.quantity * item.unitPrice, order.currency, locale)}
+                        {productPrice(item.quantity * item.unitPrice, order.currency, locale)}
                       </strong>
                     )}
                   </div>
@@ -1339,7 +1436,7 @@ export function Tracking() {
                 </Link>
               )}
               {appearance.showNewOrder && (
-                <Link className="primary" to="/" target="_blank" rel="noopener noreferrer">
+                <Link className="primary" to="/">
                   {customCopy(appearance, 'newOrderLabel', locale)}
                   <ArrowRight size={17} />
                 </Link>

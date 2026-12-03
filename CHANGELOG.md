@@ -2,6 +2,59 @@
 
 All components share one semantic product version.
 
+## [1.0.0] - 2026-12-02
+
+### Changed
+
+- POS notifications use the configured business accent with contrasting message/action text in both light and dark themes.
+- Overlapping dialogs and checkout success share a scroll lock, preventing a frozen tracker after navigation. Pending guest orders can change methods with server-validated restrictions, limits and recalculated takeaway discounts.
+- Administration history adds search, source/status/method/date filters, selectable page size and stable numbered pages. Connection indicators rotate continuously; reduced-motion preferences remain respected.
+- POS uses neutral dark surfaces with theme accents, aligned search/availability controls, seconds in its existing clock, matched avatar hover shapes and translated account actions. License controls are quieter; guest Login moves exclusively to the footer.
+- License dialogs replace text-file navigation and source links in public/staff interfaces. Guest opening hours move beside language selection and sort by weekday/time.
+- Categories offer 24 pastel colours, guarded drag-and-drop ordering in administration, wrapping desktop filters and a mobile category chooser. Price inputs support natural decimal/negative entry; active-order navigation stays in the same tab.
+- Product editing groups methods, quantity limits and periods under Order restrictions. Single-method products use one visible limit while retaining the selected method's active allowance.
+- Duckling POS uses source-available terms permitting unmodified self-hosting, normal configuration and branding. Code changes, redistribution and reuse require written permission; earlier grants and third-party rights remain unaffected. Runtime license/notice endpoints, repository metadata and Docker labels match those terms.
+- First stable release: self-hosted guest ordering and tracking, touch POS, kitchen, optional pickup displays, administration, branding and backups. No payment processing or fiscal cash-register integration is included.
+- Products support optional per-order quantity limits across all configurations and later additions. The order-methods package enables independent dine-in/takeaway limits; its absence restores the general limit. Menu, cart and POS explain limits, while the server enforces them for checkout and edits.
+- Administration uses larger, more readable product category chips.
+- Release images follow the stable GHCR channel. Administration checks published releases/images in the background and offers update notices with host-side installation instructions. Finish active orders and back up before updating; installations following preview must deliberately switch their Compose image to stable.
+
+## [1.0.0-rc.21] - 2026-12-02
+
+### Changed
+
+- Zero-priced product positions read “gratis” in German and “free” in English across the menu, cart, POS and receipts; monetary totals retain their currency format.
+- Administration announces available Docker updates and offers a manual check under Settings → System. Release images configure their own repository and channel; hourly background checks verify published releases against the promoted GHCR manifest, share a one-minute throttle and retain verified results during outages.
+- Update checks never block startup or install containers. Deployment templates expose optional controls; the existing main-merge release pipeline and guarded host updater remain the publication and installation paths.
+
+## [1.0.0-rc.20] - 2026-12-02
+
+### Changed
+
+- Administration keeps its header visible. Settings use an independent content scroller with persistent navigation and save controls, including horizontally scrollable tabs on smaller screens.
+- Acceptance switches use consistent readable titles. Feature packages have structured icon headers, status labels, spaced dependency controls and distinct coming-soon sections.
+- Pending POS tickets count down the configured acceptance deadline. They pulse amber in the warning window and red during the final five seconds, with distinct one-shot audio warnings. Shared deadline rules preserve preparation alerts; active guest edits defer pending sounds and the server remains the rejection authority.
+
+## [1.0.0-rc.19] - 2026-12-01
+
+### Changed
+
+- Guest product images use a subtle dark lower gradient beneath their highlight/status overlays. Unavailable and time-closed products share a grey image/property layer and keep property icons collapsed.
+- Guest category filters have a selected outline, richer hover/active shades, contrast-aware labels and a neutral All category with a layers icon.
+- Contains alcohol replaces the selectable Alcohol-free declaration with a wine-glass icon and a distinct identifier. A migration removes retired declarations from live products/options and bumps versions; historical order snapshots retain their original meaning.
+
+## [1.0.0-rc.18] - 2026-12-01
+
+### Changed
+
+- Guest mobile cards keep reliable badge spacing, use readable availability pills and show highlights at the bottom of product images. Method restrictions appear in details and baskets; property chips expand only over the image or with keyboard focus.
+- Mobile baskets show one heading. Option restriction chips sit beneath names with consistent spacing. Closed signature products leave the spotlight while remaining visible in their category.
+- Tracking appearance includes an optional checkout confirmation with coffee, stamped-ticket and celebration variants, localized copy, duration, background, branding and pickup-code controls. The overlay fades out over live tracking once it has loaded.
+- Pickup display is a feature package, enabled for existing installations. Disabling it removes POS/settings access and invalidates paired sessions and unused links. Settings navigation separates core functions from package settings.
+- Unanswered guest requests can expire after a configured number of minutes. The server checks every five seconds, respects active editing leases and records the automatic rejection reason.
+- Kitchen/order action buttons have larger touch targets and an outlined decline action. Caffeine-free is available as a product/option property.
+- Administration groups products under category headings in menu order. Live catalog changes explain blocked guest/POS baskets and offer an explicit review action which removes unavailable products and options.
+
 ## [1.0.0-rc.17] - 2026-12-01
 
 ### Changed

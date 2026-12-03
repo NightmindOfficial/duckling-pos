@@ -5,13 +5,14 @@ import 'l10n.dart';
 class HoverAccountMenu extends StatefulWidget {
   final String username;
   final bool compact;
-  final VoidCallback account, logout;
+  final VoidCallback account, logout, license;
   const HoverAccountMenu({
     super.key,
     required this.username,
     required this.compact,
     required this.account,
     required this.logout,
+    required this.license,
   });
   @override
   State<HoverAccountMenu> createState() => _HoverAccountMenuState();
@@ -62,6 +63,16 @@ class _HoverAccountMenuState extends State<HoverAccountMenu> {
               onPressed: widget.logout,
               child: Text(tr(context, 'Sign out')),
             ),
+            MenuItemButton(
+              onPressed: widget.license,
+              child: Text(
+                tr(context, 'License'),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -73,6 +84,16 @@ class _HoverAccountMenuState extends State<HoverAccountMenu> {
         message: tr(context, 'Account'),
         excludeFromSemantics: true,
         child: TextButton(
+          style: TextButton.styleFrom(
+            shape: widget.compact
+                ? const CircleBorder()
+                : const StadiumBorder(),
+            padding: EdgeInsets.symmetric(
+              horizontal: widget.compact ? 6 : 8,
+              vertical: 6,
+            ),
+            minimumSize: const Size(48, 48),
+          ),
           onPressed: () {
             if (control.isOpen && !fromHover) {
               control.close();
@@ -87,7 +108,7 @@ class _HoverAccountMenuState extends State<HoverAccountMenu> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (!widget.compact)
+                if (!widget.compact) ...[
                   Text(
                     widget.username,
                     style: TextStyle(
@@ -95,7 +116,8 @@ class _HoverAccountMenuState extends State<HoverAccountMenu> {
                       fontSize: 14,
                     ),
                   ),
-                const SizedBox(width: 10),
+                  const SizedBox(width: 10),
+                ],
                 CircleAvatar(
                   radius: 18,
                   child: Text(

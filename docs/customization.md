@@ -1,5 +1,15 @@
 # Customize and operate your café
 
+## Product quantity limits
+
+In **Products → Edit product → Order restrictions**, configure the permitted order methods, quantity limits and ordering periods together. Optionally set a maximum per product and order. The count combines every configuration, note and basket position, including accepted additions to a running order. Declined additions do not consume the allowance. Existing products remain unlimited unless configured.
+
+With **Order methods** enabled, turn on **Separate limits by order method** for independent For here and Takeaway limits. A disabled method limit means unlimited for that method; it does not inherit the general cap. Disabling the package restores the general limit and preserves the method settings for later use. Product method restrictions still apply.
+
+A product with only one permitted order method uses one visible quantity limit. Switching from two methods to one preserves the selected method's active allowance as that general limit; separate method controls disappear. Re-enabling both methods leaves the simplified limit active until separate limits are explicitly enabled again.
+
+Guest checkout explains unavailable methods or excessive quantities and keeps the basket editable. POS checks the selected method and shows a notice when a method change makes the basket exceed its allowance. The server independently validates checkout, replacement edits and additions. Existing confirmed orders and idempotent retries are preserved; changing limits does not rewrite a confirmed order.
+
 ## Business identity and presentation
 
 Use **Settings → Business details** for the name, subtitle, address, contact information and two independent logo uploads. SVGs are parsed and reduced to static SVG elements; scripts, embedded HTML, external resources and entities are removed or rejected. PNG, JPEG and WebP are also accepted, up to 2 MiB. Product photography remains raster-only.
@@ -60,9 +70,21 @@ The dashboard shows today's orders and collections, current workload and overdue
 
 Choose the schedule mode in **Settings → Order acceptance**. Each rule has one weekday or a day group, a start/end time and its own automatic/manual/closed mode. Add adjacent rules for different modes during the same day, for example Monday–Friday 09:00–12:00 automatic and 12:00–18:00 manual. The fallback outside all rules can be manual, automatic or closed.
 
-Times use the configured business timezone. A period ending before it starts continues into the following day. Overlapping rules, including collisions after midnight and across Sunday/Monday, are rejected. Turning guest ordering off overrides all rules. The guest footer opens the public opening-hours overview.
+Times use the configured business timezone. A period ending before it starts continues into the following day. Overlapping rules, including collisions after midnight and across Sunday/Monday, are rejected. Turning guest ordering off overrides all rules. The opening-hours chip beside the guest language selector opens periods sorted Monday to Sunday and then by start time.
+
+## Menu organization and prices
+
+Expand **Products → Categories** to drag categories into menu order. Handles also support Space, arrow keys and Space to confirm. Changes are saved atomically; refresh a stale catalog before retrying. New categories append to the current order. Category editing offers 24 pastel colours.
+
+Guest category buttons wrap on desktop. Small screens use a button showing the current category and open a touch-friendly category chooser.
+
+Product and option prices accept either a comma or a dot as decimal separator. Focusing a price selects its current value for replacement; formatting happens when leaving the field. Option adjustments also accept a leading minus sign or the ± button. Prices remain stored in currency minor units.
+
+License buttons open the full project terms and third-party notices inside the app. In POS, use the account menu. Public interfaces do not link to the source archive. Returning from tracking or selecting a saved active order uses the current tab.
 
 ## Staff and order handling
+
+**History** supports pickup-code/order-number/product search, status, source, order-method and date filters. Apply filters explicitly, choose 10/25/50/100 entries per page and navigate by page number. Date boundaries use the business timezone. A page sequence keeps its newest-order boundary until filters change or Refresh is used, so incoming orders do not shift existing pages.
 
 Set an optional unique six-digit PIN per account under **Team**. PINs are stored as Argon2id hashes; login attempts are limited by address, with a persistent lock after repeated failures. Password login remains available. Usernames accept Unicode letters and are normalized for case-insensitive login, including umlauts.
 
@@ -114,7 +136,7 @@ Under **Feature packages → Prices**, enable **POS discounts** to reveal the pe
 
 Under **Order methods**, optionally enable an automatic takeaway percentage. This requires both Order methods and Prices; manual POS discounts are independent. The server applies position deductions first, then the takeaway percentage, then the manual order deduction, rounding each percentage in currency minor units and capping deductions at the remaining amount. Receipts and tracking itemize deductions. Stored orders retain the original takeaway policy when settings change; accepted additions are repriced with that saved policy. Guests cannot grant manual discounts. Internally percentages use integer hundredths of a percent (1000 = 10%).
 
-Product details and individual options offer **Available for → Both order methods / For here only / Takeaway only** while the methods package is enabled. Guests choose their method at review; incompatible choices must be corrected before submission. Staff see restriction hints in the product popup. Restrictions are checked by the server, including guest edits and additions, and cannot be bypassed by confirming a time-window exception. Edits and additions retain the original order’s method. Disabling the package suspends restrictions without deleting them.
+Product details and individual options offer **Available for → Both order methods / For here only / Takeaway only** while the methods package is enabled. Guests choose their method at review; incompatible choices must be corrected before submission. Staff see restriction hints in the product popup. Restrictions are checked by the server, including guest edits and additions, and cannot be bypassed by confirming a time-window exception. Pending guest orders may change their method while editing; conflicting items must be removed or the method changed back. Quantities are revalidated and takeaway discounts recalculated. Once accepted, edits and additions retain the original method. Disabling the package suspends restrictions without deleting them.
 
 Options accept signed price adjustments, including a deduction for a reusable cup. A product’s configured price plus its selected adjustments has a minimum of zero.
 
@@ -138,7 +160,7 @@ POS menu and basket positions use violet for method conflicts, separately from r
 
 A product with one allowed method passes it to every option, so option method dropdowns are hidden. Saving such a product removes redundant option restrictions. Legacy contradictory option metadata is ignored in favour of the product restriction. Returning a product to both methods makes option method controls available again.
 
-Image property chips show circular icons until pointer hover or keyboard focus. Touch devices retain the icons and display a legend beneath the product list. Dashed borders still indicate optional properties; product details and option/editor previews show full labels. Image rows keep a visible gap.
+Image property chips show circular icons until image hover or keyboard focus. Touch devices retain the icons and display a legend beneath the product list. Dashed borders still indicate optional properties; product details and option/editor previews show full labels. Image rows keep a visible gap.
 
 **Operations → Controls** (German: **Betrieb**) sits below Pickup display for administrators/baristas. Its **Accept new guest orders** switch controls the same manual pause as administration, without changing opening hours or automatic acceptance. Enabling the switch does not open a scheduled closed period. Existing orders continue; paused POS submissions retain their separate confirmation. Kitchen and paired-display accounts cannot change this setting.
 
@@ -150,6 +172,34 @@ Guest basket positions and review rows use edit/trash icons with accessible name
 
 Image property labels are measured before expansion, keep a fixed height and reveal through clipping rather than rewrapping while growing. Position changes precede label expansion; reduced-motion preferences remove transitions. Highlight rows retain a visible gap. On touch devices, the property legend sits below the product list.
 
-After a confirmed guest submission, a short full-screen coffee/check sequence shows the pickup code, then opens live tracking after 2.5 seconds. Continue to live status or Escape skips it. Reduced motion uses a static confirmation and a shorter delay. The order and private tracking link are stored before the sequence, and refreshing cannot resubmit that order. No extra audio is played.
+After a confirmed guest submission, a short full-screen coffee/check sequence shows the pickup code, then opens live tracking after the configured duration (three seconds by default). Continue to live status or Escape skips it. Reduced motion uses a static confirmation and a shorter delay. The order and private tracking link are stored before the sequence, and refreshing cannot resubmit that order. No extra audio is played.
 
 Both private-link and staff receipt pages refresh on order events, reconnect and fallback polling. Current receipt settings also refresh live. Print status rules still apply: only configured collected/cancelled/declined status labels appear on paper.
+
+## Display package and acceptance deadline
+
+**Settings → Feature packages → Pickup display** controls the shared pickup screen. It is enabled by default to preserve existing installations. Its Configure button opens the display settings, grouped under Feature packages in the settings navigation. Disabling it hides the POS destination and settings tab, closes display sockets, and deletes paired sessions and pending pairing links. Enabling it again requires fresh pairing. Staff cannot bypass this through a direct display URL.
+
+**Order acceptance → Automatically decline unanswered orders** sets a deadline from 1 to 1440 minutes after submission; disabled means no deadline. Only pending requests qualify. The server checks every five seconds and at startup, records a localized reason and broadcasts the rejection. Accepted/preparing/ready orders continue normally. An active guest edit is allowed to finish or its existing lease to expire before automatic rejection.
+
+## Checkout confirmation
+
+**Appearance → Order tracker → Order confirmation** offers Coffee ritual, Stamped ticket and Little celebration. The sequence can be disabled or configured with a two-to-eight-second duration, dark/warm-white/theme background, optional branding and pickup code, and separate German/English heading, text and continue-button labels. Preview runs the selected variant. Continue or Escape skips the sequence. Reduced motion uses a short static confirmation. The overlay stays mounted across navigation and fades out over the loaded tracker; a bounded fallback still reveals tracking errors when loading fails.
+
+Product highlights sit bottom-left in the image (or above the title when images are disabled). Method chips remain in product details and the basket. Signature Picks exclude products outside their ordering periods and unavailable products. Caffeine-free is a first-class property for products, options and guest filters.
+
+Live catalog changes show a review prompt in guest and POS baskets. Updating is explicit: unavailable/deleted/archived products and unavailable options are removed, retained positions keep their notes and quantities, and remaining required choices can be corrected before submission. Ambiguous submissions retain the original retry body.
+
+## Guest category and image overlays
+
+The All category uses a neutral blue-grey tone and a layers icon. Category buttons retain their category colour, show an outline when selected and intensify on hover/selection. Text contrast follows each shade; the selection is also exposed to assistive technology.
+
+Image overlays are ordered explicitly: photo/gradient and property icons, the grey availability veil, a subtle dark lower gradient, then readable highlight/status badges. Both manually unavailable and time-closed products keep their property icons compact, including during hover and keyboard focus.
+
+Contains alcohol is an opt-in product/option property with its own identifier and wine-glass icon. Existing Alcohol-free declarations are removed from the live menu during migration, with a product-version update so open baskets require review. They are never inverted into an alcohol claim. Historical receipts/tracking keep the original declaration.
+
+## Persistent administration workspace
+
+The administration header stays visible while browsing. In Settings, the form content scrolls independently; section navigation and save controls stay in view. Narrow screens use a horizontal section strip. Switching sections resets the form scroll position without discarding unsaved values. Feature-package cards group status, primary switches, dependencies and coming-soon settings.
+
+When automatic rejection is enabled, pending POS tickets show the acceptance countdown instead of elapsed age. The warning window is the final 20% of the deadline, capped at 60 seconds; the final five seconds are critical. Amber/red ticket pulses and separate one-shot warning/critical sounds draw attention. Muting and reduced-motion preferences still apply. Guest editing defers the sounds until staff can act; after the deadline the server rejects the request when its editing lease permits it. Disabling the policy restores elapsed age. Preparation timing and recurring preparation-overdue sounds remain independent.

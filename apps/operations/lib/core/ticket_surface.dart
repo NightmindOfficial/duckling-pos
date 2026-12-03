@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'theme.dart';
 
-/// Slow amber pulse near the estimate, faster red pulse when overdue.
+/// Slow amber pulse near a deadline, faster red pulse for critical/overdue tickets.
 /// Reduced-motion users receive the same information through a static border.
 class TicketSurface extends StatefulWidget {
   final int urgency;

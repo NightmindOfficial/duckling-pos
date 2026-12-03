@@ -1,6 +1,8 @@
 # Contributing
 
-Keep changes focused and describe user-visible behavior and validation in pull requests. Read the README and architecture guide first.
+Bug reports and feature requests are welcome. Read the README and architecture guide first. The source-available license permits unmodified self-hosting; obtain prior written permission before modifying the code or preparing a patch. Code contributions are accepted only under a separately agreed written arrangement covering integration, modification and publication by the project maintainer.
+
+For authorized changes, keep the scope focused and describe user-visible behavior and validation in pull requests.
 
 - Use strict TypeScript, schema validation and parameterized queries at server boundaries.
 - Keep network/persistence logic outside widgets. Flutter blocs coordinate through repositories, never direct dependencies on one another.
@@ -31,4 +33,4 @@ All components share one semantic product version. Run `npm run version:set -- V
 
 After merging to `main`, green checks publish pending versions automatically with tested images and verified downloads. Do not create tags manually or overwrite released artifacts. See [release guide](docs/RELEASING.md) and [hosting](docs/operations.md).
 
-Contributions are under AGPL-3.0-only. Preserve third-party notices and avoid incompatible copied code. No contributor agreement is required. Follow the [community conduct](CODE_OF_CONDUCT.md).
+Preserve third-party notices and avoid incompatible copied code. The repository license does not transfer contributors' copyrights or authorize relicensing their earlier work. Earlier license grants remain unaffected. Follow the [community conduct](CODE_OF_CONDUCT.md).

@@ -1,3 +1,4 @@
+import { CheckoutCelebration } from './checkout-celebration';
 import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
@@ -16,24 +17,26 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <BrandingProvider>
           <ConnectionDialog />
           <BrowserRouter>
-            <Suspense
-              fallback={
-                <main className="access-page" role="status">
-                  Laden …
-                </main>
-              }
-            >
-              <Routes>
-                <Route path="/" element={<Shop />} />
-                <Route path="/invite" element={<Invitation />} />
-                <Route path="/track" element={<Tracking />} />
-                <Route path="/receipt" element={<Receipt />} />
-                <Route path="/login" element={<Access />} />
-                <Route path="/setup" element={<Access setup />} />
-                <Route path="/admin/*" element={<Admin />} />
-                <Route path="*" element={<Shop />} />
-              </Routes>
-            </Suspense>
+            <CheckoutCelebration>
+              <Suspense
+                fallback={
+                  <main className="access-page" role="status">
+                    Laden …
+                  </main>
+                }
+              >
+                <Routes>
+                  <Route path="/" element={<Shop />} />
+                  <Route path="/invite" element={<Invitation />} />
+                  <Route path="/track" element={<Tracking />} />
+                  <Route path="/receipt" element={<Receipt />} />
+                  <Route path="/login" element={<Access />} />
+                  <Route path="/setup" element={<Access setup />} />
+                  <Route path="/admin/*" element={<Admin />} />
+                  <Route path="*" element={<Shop />} />
+                </Routes>
+              </Suspense>
+            </CheckoutCelebration>
           </BrowserRouter>
         </BrandingProvider>
       </LocaleProvider>

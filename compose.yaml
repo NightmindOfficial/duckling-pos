@@ -8,6 +8,9 @@ services:
       COOKIE_SECURE: 'true'
       TRUST_PROXY: '1'
       SOURCE_URL: /source.zip
+      UPDATE_CHECKS_ENABLED: ${UPDATE_CHECKS_ENABLED:-true}
+      UPDATE_CHANNEL: ${UPDATE_CHANNEL:-}
+      UPDATE_REPOSITORY: ${UPDATE_REPOSITORY:-}
     volumes:
       - duckling-data:/data
     read_only: true

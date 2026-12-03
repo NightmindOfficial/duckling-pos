@@ -9,6 +9,8 @@ const { app } = await createApp({
   origin: process.env.DUCKLING_E2E_ORIGIN ?? 'http://127.0.0.1:4173',
   setupCode: 'e2e-setup-code-not-for-production',
   scheduledBackups: false,
+  // The suite creates many sessions on one loopback IP; production retains its normal budget.
+  rateLimitMax: 10000,
   sourceUrl: '/source.zip',
 });
 let closing = false;

@@ -114,11 +114,18 @@ class _PosScreenState extends State<PosScreen> {
             children: [
               Expanded(
                 child: appearance.showSearch
-                    ? TextField(
-                        onChanged: (value) => setState(() => search = value),
-                        decoration: InputDecoration(
-                          prefixIcon: const Icon(Icons.search),
-                          hintText: tr(context, 'Search menu'),
+                    ? SizedBox(
+                        height: 52,
+                        child: TextField(
+                          onChanged: (value) => setState(() => search = value),
+                          decoration: InputDecoration(
+                            prefixIcon: const Icon(Icons.search),
+                            prefixIconConstraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 52,
+                            ),
+                            hintText: tr(context, 'Search menu'),
+                          ),
                         ),
                       )
                     : Text(
@@ -127,11 +134,22 @@ class _PosScreenState extends State<PosScreen> {
                       ),
               ),
               const SizedBox(width: 12),
-              FilterChip(
-                selected: availabilityMode,
-                label: Text(tr(context, 'Availability')),
-                avatar: const Icon(Icons.inventory_2_outlined, size: 18),
-                onSelected: (value) => setState(() => availabilityMode = value),
+              SizedBox(
+                height: 52,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: availabilityMode
+                        ? Theme.of(context).colorScheme.primaryContainer
+                        : null,
+                    foregroundColor: availabilityMode
+                        ? Theme.of(context).colorScheme.onPrimaryContainer
+                        : null,
+                  ),
+                  label: Text(tr(context, 'Availability')),
+                  icon: const Icon(Icons.inventory_2_outlined, size: 18),
+                  onPressed: () =>
+                      setState(() => availabilityMode = !availabilityMode),
+                ),
               ),
             ],
           ),
@@ -374,7 +392,7 @@ class _PosScreenState extends State<PosScreen> {
                                       product.isOrderable
                                           ? (catalog.settings.pricesEnabled &&
                                                     appearance.showPrices
-                                                ? formatMoney(
+                                                ? formatProductPrice(
                                                     context,
                                                     product.price,
                                                     catalog.settings.currency,
@@ -575,6 +593,17 @@ class _ProductDialogState extends State<ProductDialog> {
   @override
   Widget build(BuildContext context) {
     final product = widget.product, settings = widget.catalog.settings;
+    final cart = context.watch<CartBloc>().state;
+    final alreadyOrdered = cart.lines
+        .where((line) => line.product.id == product.id)
+        .fold<int>(0, (n, line) => n + line.quantity);
+    final limit = product.quantityLimit(
+      methodsEnabled: settings.orderMethodsEnabled,
+      mode: serviceMode,
+    );
+    final remaining = limit == null
+        ? 20
+        : (limit - alreadyOrdered).clamp(0, 20);
     final valid =
         selected.every(
           (id) => product.groups.any(
@@ -952,6 +981,19 @@ class _ProductDialogState extends State<ProductDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (limit != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        '${tr(context, 'Maximum per order')}: $limit · ${tr(context, 'All configurations combined')}\n${tr(context, 'Already ordered')}: $alreadyOrdered',
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: quantity > remaining
+                              ? Colors.red.shade700
+                              : mutedOf(context),
+                        ),
+                      ),
+                    ),
                   if (settings.pricesEnabled)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
@@ -960,7 +1002,11 @@ class _ProductDialogState extends State<ProductDialog> {
                         children: [
                           Text(tr(context, 'Total')),
                           Text(
-                            formatMoney(context, price, settings.currency),
+                            formatProductPrice(
+                              context,
+                              price,
+                              settings.currency,
+                            ),
                             style: const TextStyle(
                               fontSize: 22,
                               fontWeight: FontWeight.w600,
@@ -987,7 +1033,7 @@ class _ProductDialogState extends State<ProductDialog> {
                         ),
                       ),
                       IconButton(
-                        onPressed: quantity < 20
+                        onPressed: quantity < remaining
                             ? () => setState(() => quantity++)
                             : null,
                         tooltip: tr(context, 'Increase quantity'),
@@ -996,7 +1042,7 @@ class _ProductDialogState extends State<ProductDialog> {
                       const SizedBox(width: 16),
                       Expanded(
                         child: FilledButton(
-                          onPressed: !valid
+                          onPressed: !valid || quantity > remaining
                               ? null
                               : () async {
                                   if (!await ensureMethod(
@@ -1004,6 +1050,32 @@ class _ProductDialogState extends State<ProductDialog> {
                                         product.name,
                                       ) ||
                                       !context.mounted) {
+                                    return;
+                                  }
+                                  final currentLines = context
+                                      .read<CartBloc>()
+                                      .state
+                                      .lines;
+                                  final nextLimit = product.quantityLimit(
+                                    methodsEnabled:
+                                        settings.orderMethodsEnabled,
+                                    mode: serviceMode,
+                                  );
+                                  final totalQuantity = currentLines
+                                      .where((l) => l.product.id == product.id)
+                                      .fold<int>(
+                                        quantity,
+                                        (n, l) => n + l.quantity,
+                                      );
+                                  if (nextLimit != null &&
+                                      totalQuantity > nextLimit) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          '${tr(context, 'Maximum per order')}: $nextLimit × ${product.name}',
+                                        ),
+                                      ),
+                                    );
                                     return;
                                   }
                                   context.read<CartBloc>().add(
@@ -1015,6 +1087,7 @@ class _ProductDialogState extends State<ProductDialog> {
                                         optionIds: List.unmodifiable(selected),
                                         note: note.text,
                                       ),
+                                      catalog: widget.catalog,
                                     ),
                                   );
                                   Navigator.pop(context);
@@ -1110,36 +1183,59 @@ class CartSummary extends StatelessWidget {
                 .where((line) => !lineMethods(line).contains(state.serviceMode))
                 .toList()
           : <CartLine>[];
-      final invalid = state.lines.any((l) {
-        final products = catalog.products.where((p) => p.id == l.product.id);
-        if (products.isEmpty ||
-            !products.first.available ||
-            products.first.archived ||
-            (catalog.settings.orderMethodsEnabled &&
-                !methodAllowed(
-                  products.first.serviceModes,
-                  state.serviceMode,
-                ))) {
-          return true;
-        }
-        return products.first.groups.any((g) {
-          if (g.options.any(
-            (o) =>
-                l.optionIds.contains(o.id) &&
-                (o.available == false ||
-                    (catalog.settings.orderMethodsEnabled &&
-                        !optionMethodAllowed(
-                          products.first,
-                          o,
-                          state.serviceMode,
-                        ))),
-          )) {
-            return true;
-          }
-          final n = g.options.where((o) => l.optionIds.contains(o.id)).length;
-          return n < g.min || n > g.max;
-        });
-      });
+      final quantityViolations = cartQuantityViolations(
+        state.lines,
+        methodsEnabled: catalog.settings.orderMethodsEnabled,
+        mode: state.serviceMode,
+        products: catalog.products,
+      );
+      final catalogChanged =
+          state.pending == null &&
+          state.lines.any((line) {
+            final product = catalog.products
+                .where((p) => p.id == line.product.id)
+                .firstOrNull;
+            return product == null ||
+                product.version != line.product.version ||
+                !product.available ||
+                product.archived;
+          });
+      final invalid =
+          quantityViolations.isNotEmpty ||
+          state.lines.any((l) {
+            final products = catalog.products.where(
+              (p) => p.id == l.product.id,
+            );
+            if (products.isEmpty ||
+                !products.first.available ||
+                products.first.archived ||
+                (catalog.settings.orderMethodsEnabled &&
+                    !methodAllowed(
+                      products.first.serviceModes,
+                      state.serviceMode,
+                    ))) {
+              return true;
+            }
+            return products.first.groups.any((g) {
+              if (g.options.any(
+                (o) =>
+                    l.optionIds.contains(o.id) &&
+                    (o.available == false ||
+                        (catalog.settings.orderMethodsEnabled &&
+                            !optionMethodAllowed(
+                              products.first,
+                              o,
+                              state.serviceMode,
+                            ))),
+              )) {
+                return true;
+              }
+              final n = g.options
+                  .where((o) => l.optionIds.contains(o.id))
+                  .length;
+              return n < g.min || n > g.max;
+            });
+          });
       return Container(
         decoration: BoxDecoration(
           color: surfaceOf(context),
@@ -1256,8 +1352,11 @@ class CartSummary extends StatelessWidget {
                             decoration: BoxDecoration(
                               color:
                                   methodConflicts.any(
-                                    (line) => line.id == item.id,
-                                  )
+                                        (line) => line.id == item.id,
+                                      ) ||
+                                      quantityViolations.any(
+                                        (v) => v.product.id == item.product.id,
+                                      )
                                   ? softTint(context, const Color(0xffeee6fb))
                                   : null,
                               border: Border(
@@ -1334,12 +1433,32 @@ class CartSummary extends StatelessWidget {
                                     Text('${item.quantity}'),
                                     IconButton(
                                       onPressed:
-                                          state.locked || item.quantity >= 20
+                                          state.locked ||
+                                              item.quantity >= 20 ||
+                                              cartQuantityViolations(
+                                                state.lines.map(
+                                                  (l) => l.id == item.id
+                                                      ? l.withQuantity(
+                                                          l.quantity + 1,
+                                                        )
+                                                      : l,
+                                                ),
+                                                methodsEnabled: catalog
+                                                    .settings
+                                                    .orderMethodsEnabled,
+                                                mode: state.serviceMode,
+                                                products: catalog.products,
+                                              ).any(
+                                                (v) =>
+                                                    v.product.id ==
+                                                    item.product.id,
+                                              )
                                           ? null
                                           : () => bloc.add(
                                               SetQuantity(
                                                 item.id,
                                                 item.quantity + 1,
+                                                catalog: catalog,
                                               ),
                                             ),
                                       icon: const Icon(Icons.add, size: 17),
@@ -1347,7 +1466,7 @@ class CartSummary extends StatelessWidget {
                                     const Spacer(),
                                     if (catalog.settings.pricesEnabled)
                                       Text(
-                                        formatMoney(
+                                        formatProductPrice(
                                           context,
                                           manualDiscounts
                                               ? item.total
@@ -1464,7 +1583,7 @@ class CartSummary extends StatelessWidget {
                     ],
                   ),
                 ),
-              if (state.error != null)
+              if (state.error != null || catalogChanged)
                 Container(
                   padding: const EdgeInsets.all(12),
                   margin: const EdgeInsets.only(bottom: 12),
@@ -1477,6 +1596,11 @@ class CartSummary extends StatelessWidget {
                                 context,
                                 'Your order may have arrived. Retry to check it safely.',
                               )
+                            : catalogChanged
+                            ? tr(
+                                context,
+                                'The menu changed. Update and review your cart before ordering.',
+                              )
                             : state.error!,
                         style: TextStyle(
                           fontSize: 14,
@@ -1488,6 +1612,38 @@ class CartSummary extends StatelessWidget {
                           onPressed: () => bloc.add(ReviewCatalog(catalog)),
                           child: Text(tr(context, 'Update cart')),
                         ),
+                    ],
+                  ),
+                ),
+              if (quantityViolations.isNotEmpty)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(top: 14),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: softTint(context, const Color(0xfffff1cf)),
+                    border: Border.all(color: const Color(0xffc19b44)),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        tr(context, 'Quantity limit exceeded'),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 8),
+                      for (final v in quantityViolations)
+                        Text(
+                          '${v.product.name}: ${tr(context, 'Maximum per order')} ${v.limit} (${v.quantity})',
+                        ),
+                      const SizedBox(height: 8),
+                      Text(
+                        tr(
+                          context,
+                          'Reduce quantities or change the order method to continue.',
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -1540,7 +1696,9 @@ class CartSummary extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  onPressed: state.busy || (state.pending == null && invalid)
+                  onPressed:
+                      state.busy ||
+                          (state.pending == null && (invalid || catalogChanged))
                       ? null
                       : () async {
                           final current = context.read<SessionCubit>().state;

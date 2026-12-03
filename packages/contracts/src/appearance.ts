@@ -16,6 +16,20 @@ export const defaultGuestCopy: Settings['appearance']['guest']['copy'] = {
   reviewTextEn: 'We’ll take it from here.',
 };
 export const defaultTrackerAppearance: Settings['appearance']['tracker'] = {
+  success: {
+    enabled: true,
+    variant: 'coffee',
+    durationSeconds: 3,
+    background: 'dark',
+    showLogo: true,
+    showPickupCode: true,
+    title: 'Da braut sich etwas Gutes.',
+    titleEn: 'Good things are brewing.',
+    text: 'Deine Bestellung ist auf dem Weg zum Team.',
+    textEn: 'Your order is on its way to the team.',
+    continueLabel: 'Weiter zum Live-Status',
+    continueLabelEn: 'Continue to live status',
+  },
   keepPageText: 'Behalte diese Seite, um deine Bestellung zu verfolgen.',
   keepPageTextEn: 'Keep this page to follow your order.',
   detailsTitle: 'Bestelldetails',

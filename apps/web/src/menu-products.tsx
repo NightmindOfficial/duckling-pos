@@ -1,6 +1,6 @@
+import { productPrice } from './lib';
 import { useEffect, useId, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { ServiceModeBadge } from './order-method';
 import { ImageFoodTags } from './image-food-tags';
 import { ProductFoodTags } from './food-information';
 import { matchesProduct } from './product-filters';
@@ -12,9 +12,9 @@ import {
   type Catalog,
   type Availability,
 } from '@duckling/contracts';
+import { contrastText } from '@duckling/contracts/defaults';
 import { DrinkArt, Modal } from './components';
 import { daysLabel } from './schedule';
-import { money } from './lib';
 import { useLocale } from './i18n';
 
 export function ProductBadges({ product }: { product: Pick<Product, 'highlights'> }) {
@@ -65,41 +65,49 @@ export function GuestProductCard({
     >
       {showImages && (
         <div className="product-visual" id={`${cardId}-visual`}>
-          <DrinkArt
-            name={product.name}
-            color={product.color}
-            categoryColor={
-              catalog.categories.find((category) => category.id === product.categoryId)?.color
+          <div className="product-image-content">
+            <DrinkArt
+              name={product.name}
+              color={product.color}
+              categoryColor={
+                catalog.categories.find((category) => category.id === product.categoryId)?.color
+              }
+              image={product.image}
+            />
+            {
+              <div className="product-image-tags">
+                <ImageFoodTags product={product} />
+              </div>
             }
-            image={product.image}
-          />
-          {
-            <div className="product-image-tags">
-              <ImageFoodTags product={product} />
-            </div>
-          }
-          <span className="product-add">
-            {timed ? (
-              <>
-                <Clock size={16} />
-                {t('Ordering periods')}
-              </>
-            ) : product.available ? (
-              <Plus size={20} />
-            ) : (
-              t('Not available')
+          </div>
+          <div className="product-image-footer">
+            {(!featured || appearance.signature.showHighlights) && (
+              <ProductBadges product={product} />
             )}
-          </span>
+            <span className={`product-add ${!product.available || timed ? 'product-state' : ''}`}>
+              {timed ? (
+                <>
+                  <Clock size={16} />
+                  {t('Ordering periods')}
+                </>
+              ) : product.available ? (
+                <Plus size={20} />
+              ) : (
+                t('Not available')
+              )}
+            </span>
+          </div>
         </div>
       )}
       <div className="product-info" id={`${cardId}-info`}>
-        {(!featured || appearance.signature.showHighlights) && <ProductBadges product={product} />}
+        {!showImages && (!featured || appearance.signature.showHighlights) && (
+          <ProductBadges product={product} />
+        )}
         {!showImages && <ProductFoodTags product={product} />}
-        {catalog.settings.orderMethodsEnabled && <ServiceModeBadge modes={product.serviceModes} />}
         <div>
           <h3 id={`${cardId}-name`}>{product.name}</h3>
           {catalog.settings.pricesEnabled && (
-            <strong>{money(product.price, catalog.settings.currency, locale)}</strong>
+            <strong>{productPrice(product.price, catalog.settings.currency, locale)}</strong>
           )}
         </div>
         {showDescriptions && <p>{product.description}</p>}
@@ -130,7 +138,13 @@ export function SignaturePicks({
   const { locale } = useLocale();
   const value = catalog.settings.appearance.guest.signature;
   const products = catalog.products
-    .filter((p) => p.signature && matchesProduct(p, category, search, tags, locale))
+    .filter(
+      (p) =>
+        p.signature &&
+        p.available &&
+        p.orderable !== false &&
+        matchesProduct(p, category, search, tags, locale),
+    )
     .sort((a, b) => a.sort - b.sort)
     .slice(0, value.maxItems);
   if (!value.enabled || !products.length) return null;
@@ -276,4 +290,34 @@ export function ProductAvailabilityDialog({
       </button>
     </Modal>
   );
+}
+
+/** Category colours retain readable text as their hover/selected shades intensify. */
+export function categoryButtonStyle(color: string): CSSProperties {
+  const channels = color
+    .slice(1)
+    .match(/../g)!
+    .map((channel) => parseInt(channel, 16));
+  return Object.fromEntries(
+    [
+      ['', 1],
+      ['-hover', 0.92],
+      ['-active', 0.86],
+      ['-active-hover', 0.82],
+    ].flatMap(([state, factor]) => {
+      const shade =
+        '#' +
+        channels
+          .map((channel) =>
+            Math.round(channel * Number(factor))
+              .toString(16)
+              .padStart(2, '0'),
+          )
+          .join('');
+      return [
+        [`--category${state}-bg`, shade],
+        [`--category${state}-ink`, contrastText(shade)],
+      ];
+    }),
+  ) as CSSProperties;
 }

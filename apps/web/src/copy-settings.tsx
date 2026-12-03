@@ -1,3 +1,4 @@
+import { OrderSuccess } from './order-success';
 import type { OrderStatus, Settings } from '@duckling/contracts';
 import { defaultSettings } from '@duckling/contracts/defaults';
 import { Switch } from './components';
@@ -31,11 +32,13 @@ export function CopyFields({
                   <textarea
                     rows={2}
                     maxLength={
-                      key === 'title' || key.includes('Title') || key.startsWith('greeting')
-                        ? 160
-                        : key === 'text' || key === 'reviewText'
-                          ? 400
-                          : 300
+                      key === 'continueLabel'
+                        ? 100
+                        : key === 'title' || key.includes('Title') || key.startsWith('greeting')
+                          ? 160
+                          : key === 'text' || key === 'reviewText'
+                            ? 400
+                            : 300
                     }
                     value={(value as Record<string, string>)[field] ?? ''}
                     onChange={(event) => change(field, event.target.value)}
@@ -215,6 +218,11 @@ export function TrackerAppearance({
         <h3>{customCopy(value.copy[status], 'title', locale)}</h3>
         <p>{customCopy(value.copy[status], 'text', locale)}</p>
       </div>
+      <SuccessSettings
+        value={value.success}
+        change={(success) => field('success', success)}
+        settings={settings}
+      />
       <h3>{t('Status texts')}</h3>
       {states.map((s, i) => (
         <details className="tracker-copy-section" key={s}>
@@ -243,6 +251,110 @@ export function TrackerAppearance({
         ]}
         change={field}
       />
+    </section>
+  );
+}
+
+function SuccessSettings({
+  value,
+  change,
+  settings,
+}: {
+  value: Settings['appearance']['tracker']['success'];
+  change: (next: Settings['appearance']['tracker']['success']) => void;
+  settings: Settings;
+}) {
+  const { t } = useLocale();
+  const [preview, setPreview] = useState(false);
+  const field = (key: string, next: unknown) => change({ ...value, [key]: next });
+  return (
+    <section className="success-settings appearance-section">
+      <h3>{t('Order confirmation')}</h3>
+      <p className="hint">
+        {t(
+          'A full-screen moment after checkout, followed by a smooth transition to live tracking.',
+        )}
+      </p>
+      <label className="setting-toggle">
+        <span>{t('Show success animation')}</span>
+        <Switch
+          label={t('Show success animation')}
+          checked={value.enabled}
+          change={(next) => field('enabled', next)}
+        />
+      </label>
+      <div className="form-grid">
+        <label>
+          {t('Animation variant')}
+          <select
+            aria-label={t('Animation variant')}
+            value={value.variant}
+            onChange={(e) => field('variant', e.target.value)}
+          >
+            <option value="coffee">{t('Coffee ritual')}</option>
+            <option value="ticket">{t('Stamped ticket')}</option>
+            <option value="celebration">{t('Little celebration')}</option>
+          </select>
+        </label>
+        <label>
+          {t('Confirmation background')}
+          <select
+            aria-label={t('Confirmation background')}
+            value={value.background}
+            onChange={(e) => field('background', e.target.value)}
+          >
+            <option value="dark">{t('Dark')}</option>
+            <option value="light">{t('Warm white')}</option>
+            <option value="theme">{t('Theme colour')}</option>
+          </select>
+        </label>
+        <label>
+          {t('Duration (seconds)')}
+          <input
+            type="number"
+            min={2}
+            max={8}
+            required
+            value={value.durationSeconds}
+            onChange={(e) => field('durationSeconds', Number(e.target.value))}
+          />
+        </label>
+      </div>
+      <label className="setting-toggle">
+        <span>{t('Show branding')}</span>
+        <Switch
+          label={t('Show branding')}
+          checked={value.showLogo}
+          change={(next) => field('showLogo', next)}
+        />
+      </label>
+      <label className="setting-toggle">
+        <span>{t('Show pickup code')}</span>
+        <Switch
+          label={t('Show pickup code')}
+          checked={value.showPickupCode}
+          change={(next) => field('showPickupCode', next)}
+        />
+      </label>
+      <CopyFields
+        value={value}
+        fields={[
+          ['title', 'Confirmation heading'],
+          ['text', 'Confirmation text'],
+          ['continueLabel', 'Continue button'],
+        ]}
+        change={field}
+      />
+      <button type="button" className="secondary" onClick={() => setPreview(true)}>
+        {t('Preview confirmation')}
+      </button>
+      {preview && (
+        <OrderSuccess
+          order={sampleOrder(settings)}
+          appearance={value}
+          continueToTracking={() => setPreview(false)}
+        />
+      )}
     </section>
   );
 }

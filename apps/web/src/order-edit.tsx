@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import {
   permitsServiceMode,
+  configurationServiceModes,
   productOrderable,
+  type ServiceMode,
   type Catalog,
   type Order,
 } from '@duckling/contracts';
@@ -11,12 +13,15 @@ import {
   checkoutInput,
   errorMessage,
   mergeCartLines,
+  cartQuantityViolations,
+  quantityLimitMessage,
   validOptions,
   type CartLine,
 } from './lib';
 import { ErrorBox, Modal } from './components';
 import { useLocale } from './i18n';
 import { ProductPicker } from './shop';
+import { OrderMethod, ServiceModeBadge } from './order-method';
 
 /** A renewable server lease prevents staff transitions throughout editing, not only on save. */
 export function OrderEditor({
@@ -30,8 +35,9 @@ export function OrderEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [adding, setAdding] = useState(false);
+  const [serviceMode, setServiceMode] = useState<ServiceMode | undefined>(order.serviceMode);
   const [catalog, setCatalog] = useState<Catalog>(),
     [lines, setLines] = useState<CartLine[]>([]),
     [note, setNote] = useState(order.note),
@@ -58,6 +64,7 @@ export function OrderEditor({
         }
         setLease(lock);
         setCatalog(c);
+        setServiceMode(lock.order.serviceMode);
         const append = lock.mode === 'add';
         setAdding(append);
         if (append) setNote('');
@@ -114,7 +121,7 @@ export function OrderEditor({
         token,
         lease.order.version,
         lease.lease,
-        checkoutInput({ lines, note, key: '' }),
+        checkoutInput({ lines, note, key: '', serviceMode }),
       );
       setLease(undefined);
       onSaved();
@@ -125,7 +132,20 @@ export function OrderEditor({
     }
   }
   const product = catalog?.products.find((p) => p.id === picker);
+  const existing = adding ? (lease?.order.items ?? order.items) : [];
+  const violations = catalog ? cartQuantityViolations(lines, catalog, serviceMode, existing) : [];
+  const canChangeMethod =
+    !!catalog?.settings.orderMethodsEnabled && !adding && lease?.order.status === 'pending';
+  const conflicts =
+    catalog?.settings.orderMethodsEnabled && serviceMode
+      ? lines.filter(
+          (line) => !configurationServiceModes(line.product, line.optionIds).includes(serviceMode),
+        )
+      : [];
   const invalid =
+    (canChangeMethod && !serviceMode) ||
+    conflicts.length > 0 ||
+    violations.length > 0 ||
     !lines.length ||
     lines.some(
       (line) =>
@@ -137,7 +157,7 @@ export function OrderEditor({
         !validOptions(
           line.product,
           line.optionIds,
-          catalog?.settings.orderMethodsEnabled ? order.serviceMode : undefined,
+          catalog?.settings.orderMethodsEnabled ? serviceMode : undefined,
         ),
     );
   return (
@@ -160,8 +180,26 @@ export function OrderEditor({
           )}
         </p>
         <ErrorBox message={error} />
+        {violations.length > 0 && (
+          <p className="quantity-limit-notice note-callout" role="alert">
+            {quantityLimitMessage(violations, locale)}
+          </p>
+        )}
         {catalog && lease && (
           <>
+            {canChangeMethod && (
+              <OrderMethod value={serviceMode} change={setServiceMode} disabled={busy} />
+            )}
+            {conflicts.length > 0 && (
+              <div className="note-callout method-conflict-notice" role="alert">
+                <strong>{t('Some items are unavailable for this order method.')}</strong>
+                <p>
+                  {t(
+                    'Remove the marked items or choose another order method to save your changes.',
+                  )}
+                </p>
+              </div>
+            )}
             {adding && (
               <section className="original-order">
                 <h3>{t('Already ordered')}</h3>
@@ -176,9 +214,17 @@ export function OrderEditor({
               </section>
             )}
             {lines.map((line, i) => (
-              <div className="edit-order-line" key={line.id}>
+              <div
+                className={`edit-order-line ${conflicts.includes(line) ? 'method-line-conflict' : ''}`}
+                key={line.id}
+              >
                 <div>
                   <strong>{line.product.name}</strong>
+                  {catalog.settings.orderMethodsEnabled && (
+                    <ServiceModeBadge
+                      modes={configurationServiceModes(line.product, line.optionIds)}
+                    />
+                  )}
                   <small>
                     {line.product.groups
                       .flatMap((g) => g.options)
@@ -230,8 +276,7 @@ export function OrderEditor({
                   .filter(
                     (p) =>
                       productOrderable(p, catalog.categories, catalog.settings.timezone) &&
-                      (!catalog.settings.orderMethodsEnabled ||
-                        permitsServiceMode(p, order.serviceMode)),
+                      (!catalog.settings.orderMethodsEnabled || permitsServiceMode(p, serviceMode)),
                   )
                   .map((p) => (
                     <option key={p.id} value={p.id}>
@@ -252,7 +297,13 @@ export function OrderEditor({
       </Modal>
       {product && catalog && (
         <ProductPicker
-          serviceMode={catalog.settings.orderMethodsEnabled ? order.serviceMode : undefined}
+          alreadyOrdered={[
+            ...existing.map((item) => ({ productId: item.productId, quantity: item.quantity })),
+            ...lines.map((l) => ({ productId: l.product.id, quantity: l.quantity })),
+          ]
+            .filter((item) => item.productId === product.id)
+            .reduce((sum, item) => sum + item.quantity, 0)}
+          serviceMode={catalog.settings.orderMethodsEnabled ? serviceMode : undefined}
           product={product}
           catalog={catalog}
           onClose={() => setPicker('')}
@@ -260,6 +311,13 @@ export function OrderEditor({
             const next = mergeCartLines([...lines, line]);
             if (next.some((item) => item.quantity > 20))
               setError(t('You can order up to 20 of each product configuration.'));
+            else if (cartQuantityViolations(next, catalog, serviceMode, existing).length)
+              setError(
+                quantityLimitMessage(
+                  cartQuantityViolations(next, catalog, serviceMode, existing),
+                  locale,
+                ),
+              );
             else setLines(next);
             setPicker('');
           }}

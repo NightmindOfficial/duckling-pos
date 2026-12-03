@@ -1,3 +1,5 @@
+import { FeaturePackages } from './feature-packages';
+import { UpdateSettings, type AdminUpdates } from './updates';
 import { useState, type ReactNode } from 'react';
 import {
   Check,
@@ -13,7 +15,7 @@ import {
   Package,
 } from 'lucide-react';
 import { contrastText } from '@duckling/contracts/defaults';
-import { featurePackages, type Settings } from '@duckling/contracts';
+import { type Settings } from '@duckling/contracts';
 import { api, errorMessage } from './lib';
 import { ScheduleEditor } from './schedule';
 import { PickupSettings } from './pickup-settings';
@@ -27,6 +29,7 @@ import { InterfaceAppearance } from './appearance-settings';
 import { GuestPlaceholderEditor } from './guest-placeholders';
 
 export function SettingsPanel({
+  updates,
   settings,
   busy,
   saveError = '',
@@ -34,6 +37,7 @@ export function SettingsPanel({
   pairing,
   revoke,
 }: {
+  updates: AdminUpdates;
   settings: Settings;
   busy: boolean;
   saveError?: string;
@@ -86,7 +90,7 @@ export function SettingsPanel({
   const toggle = (label: string, checked: boolean, onChange: (value: boolean) => void) => (
     <label className="setting-toggle">
       <span>{t(label)}</span>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <Switch label={t(label)} checked={checked} change={onChange} />
     </label>
   );
   const select = (
@@ -159,7 +163,6 @@ export function SettingsPanel({
     ['Order acceptance', Clock],
     ['Preparation estimates', Clock],
     ['Pickup codes', Receipt],
-    ['Pickup display', Monitor],
     ['Receipts', Receipt],
     ['Feature packages', Package],
     ['System', SettingsIcon],
@@ -197,7 +200,7 @@ export function SettingsPanel({
           {[
             'Theme',
             'Guest ordering interface',
-            'Guest placeholders',
+            'Placeholders',
             'Order tracker',
             'POS interface',
           ].map((tab) => (
@@ -267,7 +270,7 @@ export function SettingsPanel({
             }
           />
         )}
-        {appearanceTab === 'Guest placeholders' && (
+        {appearanceTab === 'Placeholders' && (
           <GuestPlaceholderEditor
             countdown={value.appearance.guest.closedCategoryCountdown}
             changeCountdown={(next) =>
@@ -331,6 +334,32 @@ export function SettingsPanel({
             )}
           </>
         )}
+        <label className="setting-toggle">
+          <span>{t('Automatically decline unanswered orders')}</span>
+          <Switch
+            label={t('Automatically decline unanswered orders')}
+            checked={value.autoRejectAfterMinutes > 0}
+            change={(enabled) => field('autoRejectAfterMinutes', enabled ? 10 : 0)}
+          />
+        </label>
+        {value.autoRejectAfterMinutes > 0 && (
+          <label>
+            {t('Decline after (minutes)')}
+            <input
+              type="number"
+              min={1}
+              max={1440}
+              required
+              value={value.autoRejectAfterMinutes}
+              onChange={(e) => field('autoRejectAfterMinutes', Number(e.target.value))}
+            />
+          </label>
+        )}
+        <p className="hint">
+          {t(
+            'Only requests still awaiting acceptance expire. Accepted orders continue normally; active guest edits finish first.',
+          )}
+        </p>
         {toggle('Separate queue and preparation', value.detailedPreparation, (v) =>
           field('detailedPreparation', v),
         )}
@@ -684,89 +713,11 @@ export function SettingsPanel({
     );
   else if (section === 'Feature packages')
     content = (
-      <div className="feature-packages">
-        <p className="muted">
-          {t('Enable only the workflows your café needs. More packages can be added here later.')}
-        </p>
-        {featurePackages.map((pack) => (
-          <section className="feature-package" key={pack.id}>
-            <label className="setting-toggle">
-              <span>{t(pack.name)}</span>
-              <Switch
-                label={t(pack.name)}
-                checked={value[pack.setting]}
-                change={(enabled) => field(pack.setting, enabled)}
-              />
-            </label>
-            <p>{t(pack.description)}</p>
-            <span className="feature-state">{t(value[pack.setting] ? 'Enabled' : 'Disabled')}</span>
-            {pack.id === 'order-methods' && (
-              <>
-                <label className="setting-toggle">
-                  <span>{t('Automatic takeaway discount')}</span>
-                  <Switch
-                    label={t('Automatic takeaway discount')}
-                    checked={value.takeawayDiscountEnabled}
-                    disabled={!value.pricesEnabled || !value.orderMethodsEnabled}
-                    change={(enabled) => field('takeawayDiscountEnabled', enabled)}
-                  />
-                </label>
-                <label>
-                  {t('Takeaway discount')} (%)
-                  <input
-                    type="number"
-                    min={0.01}
-                    max={100}
-                    step={0.01}
-                    disabled={
-                      !value.pricesEnabled ||
-                      !value.orderMethodsEnabled ||
-                      !value.takeawayDiscountEnabled
-                    }
-                    value={value.takeawayDiscountPercent / 100}
-                    onChange={(e) =>
-                      field('takeawayDiscountPercent', Math.round(Number(e.target.value) * 100))
-                    }
-                  />
-                </label>
-                {!value.pricesEnabled && (
-                  <p className="hint">{t('Requires the Prices package.')}</p>
-                )}
-              </>
-            )}
-            {pack.id === 'prices' && (
-              <>
-                <div className="form-grid">{text('Currency', 'currency', 3)}</div>
-                <label className="setting-toggle">
-                  <span>{t('POS discounts')}</span>
-                  <Switch
-                    label={t('POS discounts')}
-                    checked={value.discountsEnabled}
-                    disabled={!value.pricesEnabled}
-                    change={(enabled) => field('discountsEnabled', enabled)}
-                  />
-                </label>
-                <p className="hint">
-                  {t(
-                    'Grant optional percentage or fixed discounts on orders or individual basket positions.',
-                  )}
-                </p>
-                <section className="coming-soon">
-                  <strong>{t('Taxes')}</strong>
-                  <span>{t('Coming soon')}</span>
-                  <p>{t('More tax settings within the Prices package.')}</p>
-                </section>
-              </>
-            )}
-          </section>
-        ))}
-        <section className="feature-package coming-soon">
-          <strong>{t('Receipt printing')}</strong>
-          <span>{t('Coming soon')}</span>
-          <p>{t('Connect physical receipt printers.')}</p>
-          <Switch label={t('Receipt printing')} checked={false} disabled change={() => {}} />
-        </section>
-      </div>
+      <FeaturePackages
+        value={value}
+        change={field}
+        configureDisplay={() => setSection('Pickup display')}
+      />
     );
   else
     content = (
@@ -783,6 +734,7 @@ export function SettingsPanel({
             (v) => field('locale', v as 'de' | 'en'),
           )}
         </div>
+        <UpdateSettings updates={updates} />
         <section className="backup-panel">
           <h3>
             <Download size={19} /> {t('Backup & recovery')}
@@ -821,6 +773,7 @@ export function SettingsPanel({
       </div>
       <div className="settings-layout">
         <nav className="settings-nav" aria-label={t('Settings')}>
+          <h3>{t('Core functions')}</h3>
           {tabs.map(([key, Icon]) => (
             <button
               type="button"
@@ -832,9 +785,23 @@ export function SettingsPanel({
               {t(key)}
             </button>
           ))}
+          {value.pickupDisplayEnabled && (
+            <>
+              <h3>{t('Feature packages')}</h3>
+              <button
+                type="button"
+                className={section === 'Pickup display' ? 'active' : ''}
+                onClick={() => setSection('Pickup display')}
+              >
+                <Monitor size={18} />
+                {t('Pickup display')}
+              </button>
+            </>
+          )}
         </nav>
         <form
-          className="panel settings-form"
+          key={section}
+          className={`panel settings-form ${section === 'Order acceptance' ? 'acceptance-settings' : ''}`}
           id="venue-settings"
           noValidate
           onSubmit={(e) => {

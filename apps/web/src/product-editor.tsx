@@ -1,14 +1,16 @@
 import { SortableStack, SortableItem, SortHandle } from './sortable-stack';
-import { useState, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import {
   validAvailability,
+  normalizeProductQuantityLimits,
   type Category,
   type Product,
   type ProductInput,
   type OptionGroup,
 } from '@duckling/contracts';
-import { currencyScale, errorMessage, money } from './lib';
+import { errorMessage, productPrice } from './lib';
+import { MoneyInput } from './money-input';
 import { DrinkArt, ErrorBox, Modal, Switch } from './components';
 import { useLocale } from './i18n';
 import { useBranding } from './branding';
@@ -17,6 +19,7 @@ import { FoodInformationEditor } from './food-information';
 import { ImageCropper } from './image-cropper';
 import { ProductBadges } from './menu-products';
 import { ServiceModeEditor } from './service-mode-editor';
+import { ProductQuantitySettings } from './product-quantity-settings';
 import type { Area } from 'react-easy-crop';
 
 export function ProductEditor({
@@ -41,7 +44,7 @@ export function ProductEditor({
   const [value, setValue] = useState<ProductInput>(() => {
     if (product) {
       const { id: _, version: __, orderable: ___, ...data } = product;
-      return data;
+      return normalizeProductQuantityLimits(data, orderMethodsEnabled);
     }
     return {
       name: '',
@@ -56,36 +59,69 @@ export function ProductEditor({
       groups: [],
     };
   });
-  const [tab, setTab] = useState<'details' | 'options' | 'availability' | 'food' | 'highlights'>(
+  const [tab, setTab] = useState<'details' | 'options' | 'restrictions' | 'food' | 'highlights'>(
       'details',
     ),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const [cropping, setCropping] = useState<{ file?: File; source?: string }>();
+  const tabsRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const nav = tabsRef.current;
+    if (!nav) return;
+    const revealActiveTab = () => {
+      const active = nav.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (!active) return;
+      const outer = nav.getBoundingClientRect();
+      const inner = active.getBoundingClientRect();
+      if (inner.left < outer.left) nav.scrollLeft += inner.left - outer.left;
+      else if (inner.right > outer.right) nav.scrollLeft += inner.right - outer.right;
+    };
+    revealActiveTab();
+    const observer = new ResizeObserver(revealActiveTab);
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, [tab]);
   const field = <K extends keyof ProductInput>(key: K, next: ProductInput[K]) =>
-    setValue((previous) => ({
-      ...previous,
-      [key]: next,
-      ...(key === 'serviceModes' && Array.isArray(next) && next.length === 1
-        ? {
-            groups: previous.groups.map((group) => ({
-              ...group,
-              options: group.options.map(({ serviceModes: _, ...option }) => option),
-            })),
-          }
-        : {}),
-    }));
+    setValue((previous) =>
+      normalizeProductQuantityLimits(
+        {
+          ...previous,
+          [key]: next,
+          ...(key === 'serviceModes' && Array.isArray(next) && next.length === 1
+            ? {
+                groups: previous.groups.map((group) => ({
+                  ...group,
+                  options: group.options.map(({ serviceModes: _, ...option }) => option),
+                })),
+              }
+            : {}),
+        },
+        orderMethodsEnabled,
+      ),
+    );
   const groupField = (index: number, patch: Partial<OptionGroup>) =>
     field(
       'groups',
       value.groups.map((group, i) => (i === index ? { ...group, ...patch } : group)),
     );
-  const scale = currencyScale(currency);
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
+    if (
+      value.quantityLimits &&
+      [
+        value.quantityLimits.maximum,
+        value.quantityLimits.dineIn,
+        value.quantityLimits.takeaway,
+      ].some((v) => v !== null && (!Number.isInteger(v) || v < 1 || v > 1000))
+    ) {
+      setTab('restrictions');
+      setError(t('Quantity limits must be whole numbers between 1 and 1000.'));
+      return;
+    }
     if (!validAvailability(value.availability)) {
-      setTab('availability');
+      setTab('restrictions');
       setError(t('Availability periods overlap or have identical start and end times.'));
       return;
     }
@@ -124,7 +160,10 @@ export function ProductEditor({
     }
     setBusy(true);
     try {
-      await save({ ...value, name: value.name.trim() }, product?.id);
+      await save(
+        normalizeProductQuantityLimits({ ...value, name: value.name.trim() }, orderMethodsEnabled),
+        product?.id,
+      );
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -185,7 +224,7 @@ export function ProductEditor({
         className="product-editor-modal"
       >
         <form noValidate onSubmit={submit}>
-          <nav className="editor-tabs" aria-label={t('Product editor')}>
+          <nav className="editor-tabs" ref={tabsRef} aria-label={t('Product editor')}>
             <button
               type="button"
               className={tab === 'details' ? 'active' : ''}
@@ -212,11 +251,11 @@ export function ProductEditor({
             </button>
             <button
               type="button"
-              className={tab === 'availability' ? 'active' : ''}
-              aria-pressed={tab === 'availability'}
-              onClick={() => setTab('availability')}
+              className={tab === 'restrictions' ? 'active' : ''}
+              aria-pressed={tab === 'restrictions'}
+              onClick={() => setTab('restrictions')}
             >
-              {t('Ordering periods')}
+              {t('Order restrictions')}
             </button>
             <button
               type="button"
@@ -269,13 +308,11 @@ export function ProductEditor({
                 <div className="form-grid">
                   <label>
                     {t('Price')} ({currency})
-                    <input
-                      type="number"
-                      min={0}
-                      max={100000 / scale}
-                      step={1 / scale}
-                      value={value.price / scale}
-                      onChange={(e) => field('price', Math.round(Number(e.target.value) * scale))}
+                    <MoneyInput
+                      label={`${t('Price')} (${currency})`}
+                      currency={currency}
+                      value={value.price}
+                      change={(next) => field('price', next)}
                     />
                   </label>
                   <label>
@@ -345,12 +382,6 @@ export function ProductEditor({
                     )}
                   </div>
                 </section>
-                {orderMethodsEnabled && (
-                  <ServiceModeEditor
-                    value={value.serviceModes}
-                    change={(next) => field('serviceModes', next)}
-                  />
-                )}
                 <div className="product-state-editor">
                   <label className="setting-toggle">
                     <span>{t('Available')}</span>
@@ -405,12 +436,27 @@ export function ProductEditor({
                   </label>
                 ))}
               </fieldset>
-            ) : tab === 'availability' ? (
-              <AvailabilityEditor
-                timezone={timezone}
-                value={value.availability}
-                onChange={(next) => field('availability', next)}
-              />
+            ) : tab === 'restrictions' ? (
+              <>
+                {orderMethodsEnabled && (
+                  <ServiceModeEditor
+                    value={value.serviceModes}
+                    change={(next) => field('serviceModes', next)}
+                  />
+                )}
+                <ProductQuantitySettings
+                  value={value.quantityLimits}
+                  methodsEnabled={orderMethodsEnabled}
+                  serviceModes={value.serviceModes}
+                  change={(next) => field('quantityLimits', next)}
+                />
+                <h3>{t('Ordering periods')}</h3>
+                <AvailabilityEditor
+                  timezone={timezone}
+                  value={value.availability}
+                  onChange={(next) => field('availability', next)}
+                />
+              </>
             ) : tab === 'food' ? (
               <>
                 <FoodInformationEditor
@@ -553,17 +599,12 @@ export function ProductEditor({
                                     </label>
                                     <label>
                                       {t('Extra price')} ({currency})
-                                      <input
-                                        type="number"
-                                        min={-100000 / scale}
-                                        max={100000 / scale}
-                                        step={1 / scale}
-                                        value={option.price / scale}
-                                        onChange={(e) =>
-                                          change({
-                                            price: Math.round(Number(e.target.value) * scale),
-                                          })
-                                        }
+                                      <MoneyInput
+                                        label={`${t('Extra price')} (${currency})`}
+                                        currency={currency}
+                                        value={option.price}
+                                        allowNegative
+                                        change={(price) => change({ price })}
                                       />
                                     </label>
                                     <label className="option-check">
@@ -653,7 +694,7 @@ export function ProductEditor({
             <div>
               <strong>{value.name || t('New product')}</strong>
               <small>
-                {money(value.price, currency, locale)} ·{' '}
+                {productPrice(value.price, currency, locale)} ·{' '}
                 {t(value.archived ? 'Archived' : value.available ? 'Available' : 'Not available')}
               </small>
             </div>

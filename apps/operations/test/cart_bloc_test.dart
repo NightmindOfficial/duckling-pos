@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bloc_test/bloc_test.dart';
@@ -55,6 +56,181 @@ CartLine line({
   note: note,
 );
 void main() {
+  test(
+    'counts every configuration, enforces method limits and permits reducing an invalid basket',
+    () async {
+      var requests = 0;
+      final api = DucklingApi(
+        base: Uri.parse('http://localhost/api/v1/'),
+        client: MockClient((_) async {
+          requests++;
+          return http.Response(
+            '{"order":{"id":"limited-order","number":3},"trackingToken":"token"}',
+            201,
+          );
+        }),
+      );
+      final limited = Product.fromJson({
+        ...product.toJson(),
+        'quantityLimits': {
+          'maximum': 3,
+          'perServiceMode': true,
+          'dineIn': 2,
+          'takeaway': 4,
+        },
+      });
+      final settings =
+          jsonDecode(File('test/fixtures/settings.json').readAsStringSync())
+              as Map<String, dynamic>;
+      final catalog = Catalog.fromJson({
+        'categories': [],
+        'products': [limited.toJson()],
+        'settings': {...settings, 'orderMethodsEnabled': true},
+      });
+      final bloc = CartBloc(RemoteOrderRepository(api), MemoryDraft());
+      Future<CartState> dispatch(CartEvent event) {
+        final next = bloc.stream.first;
+        bloc.add(event);
+        return next;
+      }
+
+      CartLine variant(String id, int quantity) => CartLine(
+        id: id,
+        product: limited,
+        quantity: quantity,
+        optionIds: const ['oat'],
+        note: id,
+      );
+      await dispatch(AddLine(variant('first', 2), catalog: catalog));
+      await dispatch(AddLine(variant('second', 1), catalog: catalog));
+      expect(bloc.state.count, 2);
+      expect(bloc.state.error, contains('maximum 2'));
+      await dispatch(SetServiceMode('takeaway'));
+      await dispatch(AddLine(variant('second', 2), catalog: catalog));
+      expect(bloc.state.count, 4);
+      expect(bloc.state.lines, hasLength(2));
+      await dispatch(SetServiceMode('dine-in'));
+      await dispatch(SubmitCart(includeServiceMode: true));
+      expect(requests, 0);
+      expect(bloc.state.errorCode, 'PRODUCT_QUANTITY_LIMIT');
+      await dispatch(SetQuantity('first', 1, catalog: catalog));
+      expect(bloc.state.count, 3);
+      await dispatch(SetQuantity('second', 1, catalog: catalog));
+      expect(
+        cartQuantityViolations(
+          bloc.state.lines,
+          methodsEnabled: true,
+          mode: 'dine-in',
+        ),
+        isEmpty,
+      );
+      final completed = bloc.stream.firstWhere((s) => s.receiptId != null);
+      bloc.add(SubmitCart(includeServiceMode: true));
+      await completed;
+      expect(requests, 1);
+      await bloc.close();
+      api.close();
+    },
+  );
+  test(
+    'keeps unconfigured and disabled method limits unlimited and restores the general limit without the package',
+    () {
+      final limited = Product.fromJson({
+        ...product.toJson(),
+        'quantityLimits': {
+          'maximum': 3,
+          'perServiceMode': true,
+          'dineIn': 2,
+          'takeaway': null,
+        },
+      });
+      expect(limited.quantityLimit(methodsEnabled: false, mode: 'takeaway'), 3);
+      expect(limited.quantityLimit(methodsEnabled: true, mode: 'dine-in'), 2);
+      expect(
+        limited.quantityLimit(methodsEnabled: true, mode: 'takeaway'),
+        isNull,
+      );
+      expect(limited.quantityLimit(methodsEnabled: true), isNull);
+      expect(product.quantityLimit(methodsEnabled: true), isNull);
+    },
+  );
+  test(
+    'explicit catalog review removes unavailable items/options and preserves retained notes, quantities and discounts',
+    () async {
+      final api = DucklingApi(
+        base: Uri.parse('http://localhost/api/v1/'),
+        client: MockClient((_) async => http.Response('{}', 200)),
+      );
+      final storage = MemoryDraft();
+      final bloc = CartBloc(RemoteOrderRepository(api), storage);
+      bloc.add(AddLine(line()));
+      await bloc.stream.firstWhere((s) => s.lines.isNotEmpty);
+      final removed = Product.fromJson({
+        ...product.toJson(),
+        'id': 'unavailable',
+      });
+      bloc.add(
+        AddLine(
+          CartLine(
+            id: 'removed',
+            product: removed,
+            quantity: 1,
+            optionIds: const [],
+            note: '',
+          ),
+        ),
+      );
+      await bloc.stream.firstWhere((s) => s.lines.length == 2);
+      bloc.add(SetNote('Keep this note'));
+      await bloc.stream.firstWhere((s) => s.note.isNotEmpty);
+      bloc.add(
+        SetCartDiscount({
+          'type': 'percent',
+          'value': 500,
+          'description': 'Regular guest',
+        }),
+      );
+      await bloc.stream.firstWhere((s) => s.discount != null);
+      final key = bloc.state.key;
+      final catalog = Catalog.fromJson({
+        'products': [
+          {
+            ...product.toJson(),
+            'version': 2,
+            'groups': [
+              {
+                'id': 'milk',
+                'name': 'Milk',
+                'min': 1,
+                'max': 1,
+                'options': [
+                  {'id': 'oat', 'name': 'Oat', 'price': 50, 'available': false},
+                ],
+              },
+            ],
+          },
+          {...removed.toJson(), 'available': false},
+        ],
+        'categories': [],
+        'settings': jsonDecode(
+          File('test/fixtures/settings.json').readAsStringSync(),
+        ),
+      });
+      bloc.add(ReviewCatalog(catalog));
+      await bloc.stream.firstWhere((s) => s.key != key);
+      expect(bloc.state.lines, hasLength(1));
+      expect(bloc.state.lines.single.product.version, 2);
+      expect(bloc.state.lines.single.optionIds, isEmpty);
+      expect(bloc.state.lines.single.quantity, 2);
+      expect(bloc.state.lines.single.note, 'Warm');
+      expect(bloc.state.note, 'Keep this note');
+      expect(bloc.state.discount?['description'], 'Regular guest');
+      expect(storage.value?['key'], bloc.state.key);
+      await bloc.close();
+      api.close();
+    },
+  );
+
   test(
     'persists position and order discounts and keeps an ambiguous discounted submission unchanged',
     () async {

@@ -10,6 +10,7 @@ import {
   permitsServiceMode,
   permitsOptionServiceMode,
   orderReasonDefinitions,
+  quantityLimitViolations,
 } from '@duckling/contracts';
 import { digest, secret, type Principal } from './auth.js';
 import type { Store } from './db.js';
@@ -34,13 +35,13 @@ export function orderItems(
   store: Store,
   input: Checkout,
   pricesEnabled = store.settings.pricesEnabled,
-  hours: { pos?: boolean; confirmed?: boolean } = {},
+  hours: { pos?: boolean; confirmed?: boolean; existingItems?: readonly OrderItem[] } = {},
 ): OrderItem[] {
   const settings = store.settings;
   const products = store.products();
   const categories = store.categories();
   const now = new Date();
-  return input.items.map((line) => {
+  const items = input.items.map((line) => {
     const product = products.find((p) => p.id === line.productId);
     requireThat(
       product && product.available && !product.archived,
@@ -118,6 +119,21 @@ export function orderItems(
       item.discount = appliedDiscount(item.unitPrice * item.quantity, line.discount);
     return item;
   });
+  const violation = quantityLimitViolations(
+    products.filter((p) => input.items.some((line) => line.productId === p.id)),
+    [...(hours.existingItems ?? []), ...input.items],
+    settings.orderMethodsEnabled,
+    input.serviceMode,
+  )[0];
+  requireThat(
+    !violation,
+    409,
+    'PRODUCT_QUANTITY_LIMIT',
+    violation
+      ? `Maximum ${violation.limit} × ${violation.name} per order, including all configurations and additions.`
+      : 'Product quantity limit exceeded.',
+  );
+  return items;
 }
 
 export function createOrder(store: Store, input: Checkout, key: string, principal: Principal) {

@@ -96,7 +96,18 @@ export function finishEdit(
         'FORBIDDEN',
         'Guests cannot grant discounts.',
       );
-      input = { ...input, serviceMode: order.serviceMode };
+      const mayChangeMethod = order.status === 'pending' && store.settings.orderMethodsEnabled;
+      const serviceMode = mayChangeMethod
+        ? (input.serviceMode ?? order.serviceMode)
+        : order.serviceMode;
+      requireThat(
+        !mayChangeMethod || serviceMode,
+        400,
+        'ORDER_METHOD_REQUIRED',
+        'Choose an order method.',
+      );
+      const methodChanged = mayChangeMethod && serviceMode !== order.serviceMode;
+      input = { ...input, serviceMode };
       requireThat(
         lock.mode === (canAddToOrder(store, order) ? 'add' : 'edit'),
         409,
@@ -116,7 +127,7 @@ export function finishEdit(
           'ORDER_TOO_LARGE',
           'This order is full. Please place a separate order.',
         );
-        const items = orderItems(store, input, order.pricesEnabled);
+        const items = orderItems(store, input, order.pricesEnabled, { existingItems: order.items });
         order.additions = [
           ...(order.additions ?? []),
           {
@@ -161,6 +172,16 @@ export function finishEdit(
         order.total = order.items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
         order.pricesEnabled = store.settings.pricesEnabled;
         order.currency = store.settings.currency;
+        if (methodChanged) {
+          order.serviceMode = serviceMode;
+          if (
+            order.pricesEnabled &&
+            serviceMode === 'takeaway' &&
+            store.settings.takeawayDiscountEnabled
+          )
+            order.takeawayDiscountPercent = store.settings.takeawayDiscountPercent;
+          else delete order.takeawayDiscountPercent;
+        }
         repriceOrder(order);
         order.updatedAt = new Date().toISOString();
         store.audit('guest', 'order.edited', id);

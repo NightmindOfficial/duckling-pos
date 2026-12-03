@@ -3,6 +3,133 @@ import { api } from './api';
 
 export type Locale = 'de' | 'en';
 const de: Record<string, string> = {
+  Login: 'Login',
+  Accepted: 'Angenommen',
+  'No matching orders': 'Keine passenden Bestellungen',
+  'Try adjusting or clearing the filters.': 'Passe die Filter an oder setze sie zurück.',
+  'Some items are unavailable for this order method.':
+    'Einige Positionen sind für diese Bestellmethode nicht verfügbar.',
+  'Remove the marked items or choose another order method to save your changes.':
+    'Entferne die markierten Positionen oder wähle eine andere Bestellmethode, um die Änderungen zu speichern.',
+  'Search orders': 'Bestellungen suchen',
+  'Pickup code, order number or product': 'Abholcode, Bestellnummer oder Produkt',
+  'All sources': 'Alle Bestellwege',
+  'All order methods': 'Alle Bestellmethoden',
+  'From date': 'Von Datum',
+  'Until date': 'Bis Datum',
+  'Dates use the business timezone.': 'Die Datumsfilter verwenden die Zeitzone des Geschäfts.',
+  'Apply filters': 'Filter anwenden',
+  'Showing {from}–{to} of {total} orders': '{from}–{to} von {total} Bestellungen',
+  'Entries per page': 'Einträge pro Seite',
+  'History pages': 'Seiten des Bestellverlaufs',
+  'Previous page': 'Vorherige Seite',
+  'Next page': 'Nächste Seite',
+  Page: 'Seite',
+  'Page {page} of {pages}': 'Seite {page} von {pages}',
+  'The end date must not be before the start date.':
+    'Das Enddatum darf nicht vor dem Startdatum liegen.',
+  'The categories changed. Reload the page and try again.':
+    'Die Kategorien wurden inzwischen geändert. Lade die Seite neu und versuche es erneut.',
+  'Project license': 'Projektlizenz',
+  'Third-party notices': 'Drittanbieter-Hinweise',
+  'The license could not be loaded.': 'Die Lizenz konnte nicht geladen werden.',
+  'Change price sign': 'Preisvorzeichen ändern',
+  'Move category': 'Kategorie verschieben',
+  'Drag categories into menu order. With a keyboard, press Space, use the arrow keys, then Space again.':
+    'Ziehe Kategorien in die gewünschte Menüreihenfolge. Mit der Tastatur: Leertaste drücken, mit den Pfeiltasten verschieben und erneut die Leertaste drücken.',
+  'Reorder categories using the drag handles on the Products page.':
+    'Die Reihenfolge kannst du auf der Produkte-Seite über die Ziehgriffe ändern.',
+  License: 'Lizenz',
+  'Order restrictions': 'Bestellbeschränkungen',
+  'Quantity limits': 'Mengenlimits',
+  'Count all configurations and later additions together, per product and order.':
+    'Zählt alle Varianten und spätere Ergänzungen eines Produkts pro Bestellung zusammen.',
+  'Maximum quantity': 'Maximale Anzahl',
+  'No quantity limit': 'Keine Mengenbegrenzung',
+  'General limit': 'Allgemeines Limit',
+  'Separate limits by order method': 'Eigene Limits je Bestellmethode',
+  'Method limits replace the general limit. A disabled method limit means unlimited. The general limit applies when the order methods package is off.':
+    'Methodenbezogene Limits ersetzen das allgemeine Limit. Ein ausgeschaltetes Limit bedeutet unbegrenzt. Ohne das Funktionspaket Bestellmethoden gilt das allgemeine Limit.',
+  'Quantity limits must be whole numbers between 1 and 1000.':
+    'Mengenlimits müssen ganze Zahlen zwischen 1 und 1000 sein.',
+  'Maximum per order': 'Maximal pro Bestellung',
+  'All configurations combined': 'Alle Varianten zusammen',
+  'The quantity limit has been reached. Reduce the quantity in your basket to add another configuration.':
+    'Das Mengenlimit ist erreicht. Reduziere die Anzahl im Warenkorb, um eine andere Variante hinzuzufügen.',
+  'Quantity limit exceeded': 'Mengenlimit überschritten',
+  'Reduce the marked product quantities to continue.':
+    'Reduziere die Anzahl der markierten Produkte, um fortzufahren.',
+  'Software update': 'Software-Update',
+  'Update available': 'Update verfügbar',
+  'Your installed version': 'Installierte Version',
+  'View update': 'Update ansehen',
+  'Release notes': 'Versionshinweise',
+  'Read the release notes, finish active orders and download a backup before updating.':
+    'Lies die Versionshinweise, schließe aktive Bestellungen ab und lade vor dem Update ein Backup herunter.',
+  'Pull and recreate the app in your existing Docker project. Keep its configuration and data volume.':
+    'Lade das neue Image und erstelle den App-Container in deinem bestehenden Docker-Projekt neu. Behalte dessen Konfiguration und Datenvolume.',
+  'For local mode, add -f compose.local.yaml to both commands. The downloaded update.sh also supports a guarded update with --apply.':
+    'Ergänze im lokalen Modus bei beiden Befehlen -f compose.local.yaml. Die mitgelieferte update.sh bietet außerdem ein abgesichertes Update mit --apply.',
+  'Update your source installation using the release notes.':
+    'Aktualisiere deine Quellcode-Installation anhand der Versionshinweise.',
+  'The last check failed. Showing the most recent verified result.':
+    'Die letzte Prüfung ist fehlgeschlagen. Angezeigt wird das zuletzt bestätigte Ergebnis.',
+  'Update status could not be loaded.': 'Der Update-Status konnte nicht geladen werden.',
+  'Checking GitHub and GHCR…': 'GitHub und GHCR werden geprüft…',
+  'Update checks are disabled on this server.':
+    'Update-Prüfungen sind auf diesem Server deaktiviert.',
+  'Source installation: no update repository is configured. Official Docker releases configure this automatically.':
+    'Quellcode-Installation: Es ist kein Update-Repository konfiguriert. Offizielle Docker-Releases richten dies automatisch ein.',
+  'The first background check will start shortly.':
+    'Die erste Hintergrundprüfung startet in Kürze.',
+  'No newer version is available in this channel.':
+    'In diesem Kanal ist keine neuere Version verfügbar.',
+  'A new version is ready to install.': 'Eine neue Version steht zur Installation bereit.',
+  'A release is being published. Its channel image is not ready yet.':
+    'Eine Version wird gerade veröffentlicht. Das Image ihres Update-Kanals ist noch nicht bereit.',
+  'There is no published release in this channel yet.':
+    'In diesem Kanal wurde noch keine Version veröffentlicht.',
+  'The update source is temporarily unavailable. The server will try again later.':
+    'Die Update-Quelle ist vorübergehend nicht erreichbar. Der Server versucht es später erneut.',
+  'Update notices run in the background. Installation is started on your Docker host.':
+    'Update-Hinweise werden im Hintergrund geprüft. Die Installation startest du auf deinem Docker-Host.',
+  Installed: 'Installiert',
+  'Update channel': 'Update-Kanal',
+  'Latest verified version': 'Neueste bestätigte Version',
+  'Last successful check': 'Letzte erfolgreiche Prüfung',
+  'Check for updates': 'Nach Updates suchen',
+  'Checking…': 'Wird geprüft…',
+  'Checked hourly; manual checks are limited to once a minute. Only public release and image metadata are requested.':
+    'Automatische Prüfung stündlich, manuell höchstens einmal pro Minute. Abgerufen werden nur öffentliche Release- und Image-Metadaten.',
+  'How to install an update': 'So installierst du ein Update',
+  'Enable this package to configure the pickup display.':
+    'Aktiviere das Paket, um die Gastraumanzeige zu konfigurieren.',
+  Placeholders: 'Platzhalter',
+  'Core functions': 'Kernfunktionen',
+  'Show live pickup codes on a shared screen. Pair screens from the display settings or POS.':
+    'Zeige Abholcodes live auf einem gemeinsamen Bildschirm. Kopple Anzeigen über die Einstellungen oder das POS.',
+  'Configure pickup display': 'Gastraumanzeige konfigurieren',
+  'Automatically decline unanswered orders': 'Unbeantwortete Bestellungen automatisch ablehnen',
+  'Decline after (minutes)': 'Ablehnen nach (Minuten)',
+  'Only requests still awaiting acceptance expire. Accepted orders continue normally; active guest edits finish first.':
+    'Die Frist gilt nur für Bestellungen, die auf Annahme warten. Angenommene Bestellungen laufen weiter; eine laufende Gastbearbeitung wird zunächst abgewartet.',
+  'Order confirmation': 'Bestellbestätigung',
+  'A full-screen moment after checkout, followed by a smooth transition to live tracking.':
+    'Eine Vollbildbestätigung nach dem Abschicken mit fließendem Übergang zum Live-Tracking.',
+  'Show success animation': 'Bestätigungsanimation anzeigen',
+  'Animation variant': 'Animationsvariante',
+  'Coffee ritual': 'Kaffeeritual',
+  'Stamped ticket': 'Abgestempelter Bon',
+  'Little celebration': 'Kleine Feier',
+  'Confirmation background': 'Hintergrund der Bestätigung',
+  'Duration (seconds)': 'Dauer (Sekunden)',
+  'Show branding': 'Geschäftslogo anzeigen',
+  'Show pickup code': 'Abholcode anzeigen',
+  'Confirmation heading': 'Überschrift der Bestätigung',
+  'Confirmation text': 'Text der Bestätigung',
+  'Continue button': 'Weiter-Button',
+  'Preview confirmation': 'Bestätigung ansehen',
+
   'For here is unavailable for these items:':
     '„Für hier“ ist für folgende Produkte nicht verfügbar:',
   'Takeaway is unavailable for these items:':
@@ -324,7 +451,6 @@ const de: Record<string, string> = {
   'Pickup codes': 'Abholcodes',
   'Pickup code': 'Abholcode',
   'Order number': 'Bestellnummer',
-  'Show pickup code': 'Abholcode anzeigen',
   'Show order number': 'Bestellnummer anzeigen',
   'Pickup code mode': 'Abholcode-Modus',
   Numbers: 'Nummern',
@@ -452,7 +578,7 @@ const de: Record<string, string> = {
   'Open your invitation': 'Öffne deine Einladung',
   'This little café is by invitation. Open the link your host shared to see the menu.':
     'Diese Kaffeebar ist für eingeladene Gäste. Öffne den Link deiner Gastgeber, um die Karte zu sehen.',
-  'Staff sign in': 'Team-Anmeldung',
+  'Staff sign in': 'Login',
   'Sign in': 'Anmelden',
   'Sign out': 'Abmelden',
   Username: 'Benutzername',
@@ -499,7 +625,6 @@ const de: Record<string, string> = {
   'Keep this page to follow your order.': 'Behalte diese Seite, um deine Bestellung zu verfolgen.',
   'Cancel order': 'Bestellung stornieren',
   'Order again': 'Noch etwas bestellen',
-  'Order confirmation': 'Bestellbestätigung',
   Overview: 'Übersicht',
   Invitations: 'Einladungen',
   Team: 'Team',

@@ -18,6 +18,9 @@ export class Store {
     this.sqlite.pragma('journal_mode = WAL');
     this.sqlite.pragma('foreign_keys = ON');
     this.sqlite.pragma('busy_timeout = 5000');
+    this.sqlite.function('unicode_fold', { deterministic: true }, (value) =>
+      typeof value === 'string' ? value.normalize('NFKC').toLocaleLowerCase('und') : '',
+    );
     this.orm = drizzle(this.sqlite, { schema });
   }
   async migrate() {
@@ -93,6 +96,10 @@ export class Store {
         tracker: {
           ...defaultSettings.appearance.tracker,
           ...saved.appearance?.tracker,
+          success: {
+            ...defaultSettings.appearance.tracker.success,
+            ...saved.appearance?.tracker?.success,
+          },
           copy: Object.fromEntries(
             Object.entries(defaultSettings.appearance.tracker.copy).map(([key, fallback]) => [
               key,

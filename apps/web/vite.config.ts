@@ -37,6 +37,8 @@ export default defineConfig({
   server: {
     warmup: { clientFiles: ['./src/main.tsx', './src/shop.tsx'] },
     proxy: {
+      '/license.txt': 'http://127.0.0.1:3000',
+      '/notice.txt': 'http://127.0.0.1:3000',
       '/health': 'http://127.0.0.1:3000',
       '/api': { target: 'http://127.0.0.1:3000', ws: true },
       '/media': 'http://127.0.0.1:3000',

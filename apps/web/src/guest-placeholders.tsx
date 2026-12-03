@@ -72,7 +72,7 @@ export function GuestPlaceholderEditor({
     change({ ...value, [selected]: { ...current, [key]: next } });
   return (
     <section className="appearance-section">
-      <h3>{t('Guest placeholders')}</h3>
+      <h3>{t('Placeholders')}</h3>
       <label>
         {t('Placeholder')}
         <select

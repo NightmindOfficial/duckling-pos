@@ -35,6 +35,8 @@
       "contact",
       "accentColor",
       "appearance",
+      "pickupDisplayEnabled",
+      "autoRejectAfterMinutes",
       "pricesEnabled",
       "orderMethodsEnabled",
       "discountsEnabled",
@@ -943,6 +945,7 @@
             "additionalProperties": false,
             "type": "object",
             "required": [
+              "success",
               "keepPageText",
               "keepPageTextEn",
               "detailsTitle",
@@ -971,6 +974,96 @@
               "copy"
             ],
             "properties": {
+              "success": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "enabled",
+                  "variant",
+                  "durationSeconds",
+                  "background",
+                  "showLogo",
+                  "showPickupCode",
+                  "title",
+                  "titleEn",
+                  "text",
+                  "textEn",
+                  "continueLabel",
+                  "continueLabelEn"
+                ],
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "variant": {
+                    "anyOf": [
+                      {
+                        "const": "coffee",
+                        "type": "string"
+                      },
+                      {
+                        "const": "ticket",
+                        "type": "string"
+                      },
+                      {
+                        "const": "celebration",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "durationSeconds": {
+                    "minimum": 2,
+                    "maximum": 8,
+                    "type": "integer"
+                  },
+                  "background": {
+                    "anyOf": [
+                      {
+                        "const": "dark",
+                        "type": "string"
+                      },
+                      {
+                        "const": "light",
+                        "type": "string"
+                      },
+                      {
+                        "const": "theme",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "showLogo": {
+                    "type": "boolean"
+                  },
+                  "showPickupCode": {
+                    "type": "boolean"
+                  },
+                  "title": {
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "titleEn": {
+                    "maxLength": 160,
+                    "type": "string"
+                  },
+                  "text": {
+                    "maxLength": 400,
+                    "type": "string"
+                  },
+                  "textEn": {
+                    "maxLength": 400,
+                    "type": "string"
+                  },
+                  "continueLabel": {
+                    "maxLength": 100,
+                    "type": "string"
+                  },
+                  "continueLabelEn": {
+                    "maxLength": 100,
+                    "type": "string"
+                  }
+                }
+              },
               "keepPageText": {
                 "maxLength": 300,
                 "type": "string"
@@ -1372,6 +1465,14 @@
             }
           }
         }
+      },
+      "pickupDisplayEnabled": {
+        "type": "boolean"
+      },
+      "autoRejectAfterMinutes": {
+        "minimum": 0,
+        "maximum": 1440,
+        "type": "integer"
       },
       "pricesEnabled": {
         "type": "boolean"
@@ -1993,6 +2094,39 @@
       "version"
     ],
     "properties": {
+      "quantityLimits": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "maximum",
+          "perServiceMode",
+          "dineIn",
+          "takeaway"
+        ],
+        "properties": {
+          "maximum": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "perServiceMode": {
+            "type": "boolean"
+          },
+          "dineIn": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "takeaway": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 1000
+          }
+        }
+      },
       "serviceModes": {
         "minItems": 1,
         "maxItems": 2,
@@ -2151,7 +2285,7 @@
                     }
                   },
                   "tags": {
-                    "maxItems": 8,
+                    "maxItems": 9,
                     "uniqueItems": true,
                     "type": "array",
                     "items": {
@@ -2165,7 +2299,7 @@
                           "type": "string"
                         },
                         {
-                          "const": "alcohol-free",
+                          "const": "contains-alcohol",
                           "type": "string"
                         },
                         {
@@ -2186,6 +2320,10 @@
                         },
                         {
                           "const": "organic",
+                          "type": "string"
+                        },
+                        {
+                          "const": "caffeine-free",
                           "type": "string"
                         }
                       ]
@@ -2222,7 +2360,7 @@
         }
       },
       "tags": {
-        "maxItems": 8,
+        "maxItems": 9,
         "uniqueItems": true,
         "type": "array",
         "items": {
@@ -2236,7 +2374,7 @@
               "type": "string"
             },
             {
-              "const": "alcohol-free",
+              "const": "contains-alcohol",
               "type": "string"
             },
             {
@@ -2257,6 +2395,10 @@
             },
             {
               "const": "organic",
+              "type": "string"
+            },
+            {
+              "const": "caffeine-free",
               "type": "string"
             }
           ]
@@ -2394,7 +2536,7 @@
         }
       },
       "tags": {
-        "maxItems": 8,
+        "maxItems": 9,
         "uniqueItems": true,
         "type": "array",
         "items": {
@@ -2408,7 +2550,7 @@
               "type": "string"
             },
             {
-              "const": "alcohol-free",
+              "const": "contains-alcohol",
               "type": "string"
             },
             {
@@ -2429,6 +2571,10 @@
             },
             {
               "const": "organic",
+              "type": "string"
+            },
+            {
+              "const": "caffeine-free",
               "type": "string"
             }
           ]
@@ -2535,7 +2681,7 @@
               }
             },
             "tags": {
-              "maxItems": 8,
+              "maxItems": 9,
               "uniqueItems": true,
               "type": "array",
               "items": {
@@ -2549,7 +2695,7 @@
                     "type": "string"
                   },
                   {
-                    "const": "alcohol-free",
+                    "const": "contains-alcohol",
                     "type": "string"
                   },
                   {
@@ -2570,6 +2716,10 @@
                   },
                   {
                     "const": "organic",
+                    "type": "string"
+                  },
+                  {
+                    "const": "caffeine-free",
                     "type": "string"
                   }
                 ]
@@ -3130,7 +3280,7 @@
               }
             },
             "tags": {
-              "maxItems": 8,
+              "maxItems": 10,
               "uniqueItems": true,
               "type": "array",
               "items": {
@@ -3144,7 +3294,7 @@
                     "type": "string"
                   },
                   {
-                    "const": "alcohol-free",
+                    "const": "contains-alcohol",
                     "type": "string"
                   },
                   {
@@ -3165,6 +3315,14 @@
                   },
                   {
                     "const": "organic",
+                    "type": "string"
+                  },
+                  {
+                    "const": "caffeine-free",
+                    "type": "string"
+                  },
+                  {
+                    "const": "alcohol-free",
                     "type": "string"
                   }
                 ]
@@ -3416,7 +3574,7 @@
                     }
                   },
                   "tags": {
-                    "maxItems": 8,
+                    "maxItems": 10,
                     "uniqueItems": true,
                     "type": "array",
                     "items": {
@@ -3430,7 +3588,7 @@
                           "type": "string"
                         },
                         {
-                          "const": "alcohol-free",
+                          "const": "contains-alcohol",
                           "type": "string"
                         },
                         {
@@ -3451,6 +3609,14 @@
                         },
                         {
                           "const": "organic",
+                          "type": "string"
+                        },
+                        {
+                          "const": "caffeine-free",
+                          "type": "string"
+                        },
+                        {
+                          "const": "alcohol-free",
                           "type": "string"
                         }
                       ]
@@ -3504,6 +3670,39 @@
             "version"
           ],
           "properties": {
+            "quantityLimits": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "maximum",
+                "perServiceMode",
+                "dineIn",
+                "takeaway"
+              ],
+              "properties": {
+                "maximum": {
+                  "type": "integer",
+                  "nullable": true,
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "perServiceMode": {
+                  "type": "boolean"
+                },
+                "dineIn": {
+                  "type": "integer",
+                  "nullable": true,
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "takeaway": {
+                  "type": "integer",
+                  "nullable": true,
+                  "minimum": 1,
+                  "maximum": 1000
+                }
+              }
+            },
             "serviceModes": {
               "minItems": 1,
               "maxItems": 2,
@@ -3662,7 +3861,7 @@
                           }
                         },
                         "tags": {
-                          "maxItems": 8,
+                          "maxItems": 9,
                           "uniqueItems": true,
                           "type": "array",
                           "items": {
@@ -3676,7 +3875,7 @@
                                 "type": "string"
                               },
                               {
-                                "const": "alcohol-free",
+                                "const": "contains-alcohol",
                                 "type": "string"
                               },
                               {
@@ -3697,6 +3896,10 @@
                               },
                               {
                                 "const": "organic",
+                                "type": "string"
+                              },
+                              {
+                                "const": "caffeine-free",
                                 "type": "string"
                               }
                             ]
@@ -3733,7 +3936,7 @@
               }
             },
             "tags": {
-              "maxItems": 8,
+              "maxItems": 9,
               "uniqueItems": true,
               "type": "array",
               "items": {
@@ -3747,7 +3950,7 @@
                     "type": "string"
                   },
                   {
-                    "const": "alcohol-free",
+                    "const": "contains-alcohol",
                     "type": "string"
                   },
                   {
@@ -3768,6 +3971,10 @@
                   },
                   {
                     "const": "organic",
+                    "type": "string"
+                  },
+                  {
+                    "const": "caffeine-free",
                     "type": "string"
                   }
                 ]
@@ -3915,6 +4122,8 @@
           "contact",
           "accentColor",
           "appearance",
+          "pickupDisplayEnabled",
+          "autoRejectAfterMinutes",
           "pricesEnabled",
           "orderMethodsEnabled",
           "discountsEnabled",
@@ -4823,6 +5032,7 @@
                 "additionalProperties": false,
                 "type": "object",
                 "required": [
+                  "success",
                   "keepPageText",
                   "keepPageTextEn",
                   "detailsTitle",
@@ -4851,6 +5061,96 @@
                   "copy"
                 ],
                 "properties": {
+                  "success": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "enabled",
+                      "variant",
+                      "durationSeconds",
+                      "background",
+                      "showLogo",
+                      "showPickupCode",
+                      "title",
+                      "titleEn",
+                      "text",
+                      "textEn",
+                      "continueLabel",
+                      "continueLabelEn"
+                    ],
+                    "properties": {
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "variant": {
+                        "anyOf": [
+                          {
+                            "const": "coffee",
+                            "type": "string"
+                          },
+                          {
+                            "const": "ticket",
+                            "type": "string"
+                          },
+                          {
+                            "const": "celebration",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "durationSeconds": {
+                        "minimum": 2,
+                        "maximum": 8,
+                        "type": "integer"
+                      },
+                      "background": {
+                        "anyOf": [
+                          {
+                            "const": "dark",
+                            "type": "string"
+                          },
+                          {
+                            "const": "light",
+                            "type": "string"
+                          },
+                          {
+                            "const": "theme",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "showLogo": {
+                        "type": "boolean"
+                      },
+                      "showPickupCode": {
+                        "type": "boolean"
+                      },
+                      "title": {
+                        "maxLength": 160,
+                        "type": "string"
+                      },
+                      "titleEn": {
+                        "maxLength": 160,
+                        "type": "string"
+                      },
+                      "text": {
+                        "maxLength": 400,
+                        "type": "string"
+                      },
+                      "textEn": {
+                        "maxLength": 400,
+                        "type": "string"
+                      },
+                      "continueLabel": {
+                        "maxLength": 100,
+                        "type": "string"
+                      },
+                      "continueLabelEn": {
+                        "maxLength": 100,
+                        "type": "string"
+                      }
+                    }
+                  },
                   "keepPageText": {
                     "maxLength": 300,
                     "type": "string"
@@ -5252,6 +5552,14 @@
                 }
               }
             }
+          },
+          "pickupDisplayEnabled": {
+            "type": "boolean"
+          },
+          "autoRejectAfterMinutes": {
+            "minimum": 0,
+            "maximum": 1440,
+            "type": "integer"
           },
           "pricesEnabled": {
             "type": "boolean"

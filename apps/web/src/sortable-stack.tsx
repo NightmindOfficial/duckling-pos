@@ -67,7 +67,7 @@ export function SortableItem({ id, children }: { id: string; children: ReactNode
     </HandleContext.Provider>
   );
 }
-export function SortHandle({ label }: { label: string }) {
+export function SortHandle({ label, disabled = false }: { label: string; disabled?: boolean }) {
   const value = useContext(HandleContext)!;
   return (
     <button
@@ -77,6 +77,8 @@ export function SortHandle({ label }: { label: string }) {
       {...value.attributes}
       {...value.listeners}
       aria-label={label}
+      title={label}
+      disabled={disabled}
     >
       <GripVertical size={18} />
     </button>

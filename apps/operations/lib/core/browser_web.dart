@@ -42,7 +42,6 @@ void openTracking(String id) => web.window.open(
   'noopener',
 );
 void openAdmin() => web.window.open('/admin', '_blank', 'noopener');
-void openSource() => web.window.open('/source.zip', '_blank', 'noopener');
 void setRoute(String route) =>
     web.window.history.replaceState(null, '', '#/$route');
 void fullscreen() {
@@ -108,6 +107,8 @@ void playChime([String action = 'created']) {
     'edited' => [783.99, 659.25, 783.99],
     'accepted' => [523.25, 659.25],
     'preparing' => [440.0, 587.33],
+    'acceptance-expiring' => [659.25, 880.0, 659.25],
+    'acceptance-urgent' => [987.77, 987.77, 1318.51],
     'expiring' => [587.33, 783.99],
     'overdue' => [880.0, 440.0, 880.0, 440.0],
     _ => [659.25, 830.61, 987.77],

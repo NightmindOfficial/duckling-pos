@@ -62,7 +62,13 @@ export function sessionFor(store: Store, token?: string): Principal | null {
       `SELECT s.*, u.username, u.role, u.dark_mode, i.revoked, i.display_name FROM sessions s LEFT JOIN users u ON u.id=s.user_id LEFT JOIN invitations i ON i.id=s.invitation_id WHERE s.token_hash=? AND s.expires_at>?`,
     )
     .get(digest(token), new Date().toISOString()) as any;
-  if (!row || row.revoked || (row.kind === 'staff' && !row.user_id)) return null;
+  if (
+    !row ||
+    row.revoked ||
+    (row.kind === 'staff' && !row.user_id) ||
+    (row.kind === 'display' && !store.settings.pickupDisplayEnabled)
+  )
+    return null;
   if (
     row.kind === 'guest' &&
     (!row.last_active_at || Date.parse(row.last_active_at) <= Date.now() - 10 * 60000)

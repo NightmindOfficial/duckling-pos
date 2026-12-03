@@ -113,7 +113,7 @@ test('guest appearance customizes compact signature picks, category notices and 
   await signature.getByLabel('Spotlight style', { exact: true }).selectOption('outlined');
   await signature.getByLabel('Show highlight badges', { exact: true }).uncheck();
   await save(page);
-  await page.getByRole('button', { name: 'Guest placeholders', exact: true }).click();
+  await page.getByRole('button', { name: 'Placeholders', exact: true }).click();
   await page.getByLabel('Placeholder', { exact: true }).selectOption('closedCategory');
   await page.getByLabel('Heading (English)', { exact: true }).fill('Cocktails after dark');
   await page.getByLabel('Text (English)', { exact: true }).fill('Our evening menu returns soon.');

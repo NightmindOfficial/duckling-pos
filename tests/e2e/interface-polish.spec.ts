@@ -663,7 +663,7 @@ test('image tags collapse to icons on desktop/touch, inherit product methods and
     tags: [
       'gluten-free',
       'lactose-free',
-      'alcohol-free',
+      'contains-alcohol',
       'vegan',
       'vegetarian',
       'spicy',
@@ -692,7 +692,7 @@ test('image tags collapse to icons on desktop/touch, inherit product methods and
   const chip = card.locator('.food-tag').first();
   await expect(chip).toBeVisible();
   expect((await chip.boundingBox())!.width).toBeLessThanOrEqual(31);
-  await card.hover();
+  await card.locator('.product-visual').hover();
   await expect(card.locator('.food-tag-copy').first()).toHaveCSS('opacity', '1');
   await guest.screenshot({ path: 'test-results/tags-hover.png' });
   await ctx.close();
@@ -714,6 +714,7 @@ test('image tags collapse to icons on desktop/touch, inherit product methods and
     .filter({ has: page.getByRole('heading', { name: item.name, exact: true }) });
   await adminCard.getByRole('button', { name: 'Edit product', exact: true }).click();
   const editor = page.getByRole('dialog');
+  await editor.getByRole('button', { name: 'Order restrictions', exact: true }).click();
   await editor
     .getByRole('combobox', { name: 'Available for', exact: true })
     .selectOption('takeaway');
@@ -866,8 +867,21 @@ test('guest review has readable icon controls, success celebrates before trackin
     );
     await guest.screenshot({ path: `test-results/order-success-${name}.png` });
   }
-  await guest.clock.runFor(2600);
+  await guest.clock.runFor(3100);
   await expect(guest).toHaveURL(/\/track#/);
+  await expect(success).toHaveClass(/success-leaving/);
+  await success.evaluate((node) => {
+    for (const animation of node.getAnimations())
+      if (animation instanceof CSSTransition && animation.transitionProperty === 'opacity') {
+        animation.pause();
+        animation.currentTime = 225;
+      }
+  });
+  const opacity = await success.evaluate((node) => Number(getComputedStyle(node).opacity));
+  expect(opacity).toBeGreaterThan(0.05);
+  expect(opacity).toBeLessThan(0.95);
+  await expect(guest.locator('.tracking-page')).toHaveCount(1);
+  await guest.screenshot({ path: 'test-results/success-tracker-fade.png' });
   await guest.clock.resume();
   await guest.getByRole('link', { name: 'Open receipt', exact: true }).click();
   await expect(guest.locator('.receipt .status')).toHaveText('Waiting for acceptance');
@@ -922,7 +936,7 @@ test('property expansion keeps every animation frame single-line and fixed-heigh
   await expect(card.locator('.image-food-tags')).toHaveAttribute('data-measured', 'true');
   const images: { time: number; direction: string; png: string }[] = [];
   for (const direction of ['open', 'close']) {
-    if (direction === 'open') await card.hover();
+    if (direction === 'open') await card.locator('.product-visual').hover();
     else await guest.locator('.shop-header').hover();
     await card.evaluate((node) => {
       const panel = node.querySelector('.image-food-tags')!;
@@ -985,5 +999,527 @@ test('property expansion keeps every animation frame single-line and fixed-heigh
     );
     await gallery.screenshot({ path: `test-results/tag-${direction}-frames.png`, fullPage: true });
   }
+  await ctx.close();
+});
+
+test('mobile cards keep overlay gaps, omit method chips, use one basket heading and explain live menu changes', async ({
+  page,
+  browser,
+}) => {
+  await owner(page);
+  const cat = await menu(page, 'Mobile spacing');
+  const item = await product(page, cat.id, 'Mobile latte', {
+    serviceModes: ['dine-in', 'takeaway'],
+    signature: true,
+    highlights: ['limited', 'new', 'bestseller'],
+    tags: ['caffeine-free'],
+    groups: [
+      {
+        id: 'extras',
+        name: 'Extras',
+        min: 0,
+        max: 1,
+        options: [
+          {
+            id: 'extra',
+            name: 'A special extra with a longer name',
+            serviceModes: ['takeaway'],
+            defaultActive: true,
+            price: 0,
+          },
+        ],
+      },
+    ],
+  });
+  await product(page, cat.id, 'Unavailable latte', { available: false });
+  const weekday = new Intl.DateTimeFormat('en-US', {
+    timeZone: original.timezone,
+    weekday: 'short',
+  }).format(new Date());
+  await product(page, cat.id, 'Later signature', {
+    signature: true,
+    availability: [
+      {
+        days: [(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(weekday) + 1) % 7],
+        start: '12:00',
+        end: '13:00',
+      },
+    ],
+  });
+  const invite = await (
+    await page.request.post('/api/v1/admin/invitations', {
+      headers,
+      data: { label: 'Mobile guest' },
+    })
+  ).json();
+  const ctx = await browser.newContext({
+    viewport: { width: 393, height: 852 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await ctx.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
+  const guest = await ctx.newPage();
+  await guest.goto(invite.url);
+  await guest.getByRole('button', { name: cat.name, exact: true }).click();
+  const card = guest
+    .locator('.menu-category-group')
+    .getByRole('button', { name: item.name, exact: true });
+  await expect(card.locator('.product-image-footer .product-badges')).toHaveCSS('row-gap', '8px');
+  await expect(card.locator('.service-mode-badge')).toHaveCount(0);
+  const visualHeight = await card
+    .locator('.product-visual')
+    .evaluate((node) => getComputedStyle(node).height);
+  await expect(card.locator('.product-image-content > .drink-art')).toHaveCSS(
+    'height',
+    visualHeight,
+  );
+  await expect(
+    guest.locator('.signature-picks').getByRole('button', { name: 'Later signature', exact: true }),
+  ).toHaveCount(0);
+  const unavailable = guest.getByRole('button', { name: 'Unavailable latte', exact: true });
+  await expect(unavailable.locator('.product-visual')).toHaveCSS('height', visualHeight);
+  expect(
+    await unavailable
+      .locator('.product-state')
+      .evaluate((node) => parseFloat(getComputedStyle(node).width)),
+  ).toBeGreaterThan(65);
+  await guest.screenshot({ path: 'test-results/mobile-product-spacing.png', fullPage: true });
+  await card.click();
+  const detail = guest.getByRole('dialog', { name: item.name, exact: true });
+  await expect(detail.locator('.service-mode-badge')).toBeVisible();
+  await guest.screenshot({ path: 'test-results/mobile-product-details.png' });
+  await detail.getByRole('button', { name: /^Add to order/ }).click();
+  await guest.locator('.mobile-basket-button').click();
+  const cart = guest.locator('.guest-cart');
+  await expect(cart.getByRole('heading', { name: /Your order/ })).toHaveCount(1);
+  await expect(cart.locator('.service-mode-badge')).toBeVisible();
+  await guest.screenshot({ path: 'test-results/mobile-basket-spacing.png' });
+  const { id, version, orderable, ...input } = item;
+  expect(
+    (
+      await page.request.put(`/api/v1/admin/products/${id}`, {
+        headers,
+        data: { ...input, available: false },
+      })
+    ).ok(),
+  ).toBeTruthy();
+  await expect(cart.locator('.catalog-change-notice')).toBeVisible();
+  await cart.getByRole('button', { name: 'Update cart', exact: true }).click();
+  await expect(cart.locator('.basket-line')).toHaveCount(0);
+  await ctx.close();
+});
+
+test('confirmation variants and acceptance deadlines save and the display package controls settings and POS navigation', async ({
+  page,
+  browser,
+}) => {
+  await owner(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const nav = page.locator('.settings-nav');
+  await expect(nav.getByRole('heading', { name: 'Core functions', exact: true })).toBeVisible();
+  await nav.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Placeholders', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Order tracker', exact: true }).click();
+  const settings = page.locator('.success-settings');
+  await settings
+    .getByRole('group', { name: 'Confirmation heading', exact: true })
+    .getByRole('textbox', { name: 'English', exact: true })
+    .fill('All set!');
+  await settings.getByLabel('Duration (seconds)', { exact: true }).fill('2');
+  for (const variant of ['coffee', 'ticket', 'celebration']) {
+    await settings.getByLabel('Animation variant', { exact: true }).selectOption(variant);
+    await settings
+      .getByLabel('Confirmation background', { exact: true })
+      .selectOption(variant === 'ticket' ? 'light' : 'dark');
+    await settings.getByRole('button', { name: 'Preview confirmation', exact: true }).click();
+    const preview = page.getByRole('dialog', { name: 'All set!', exact: true });
+    await expect(preview).toBeVisible();
+    await preview.evaluate((node) =>
+      node.getAnimations({ subtree: true }).forEach((a) => {
+        a.pause();
+        a.currentTime = 1400;
+      }),
+    );
+    await page.screenshot({ path: `test-results/success-variant-${variant}.png` });
+    await preview.getByRole('button', { name: 'Continue to live status', exact: true }).click();
+  }
+  await settings.getByRole('switch', { name: 'Show success animation', exact: true }).uncheck();
+  await nav.getByRole('button', { name: 'Order acceptance', exact: true }).click();
+  await page
+    .getByRole('switch', { name: 'Automatically decline unanswered orders', exact: true })
+    .check();
+  await page.getByLabel('Decline after (minutes)', { exact: true }).fill('7');
+  await nav.getByRole('button', { name: 'Feature packages', exact: true }).click();
+  await page.getByRole('switch', { name: 'Pickup display', exact: true }).uncheck();
+  await expect(nav.getByRole('button', { name: 'Pickup display', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+  const saved = await (await page.request.get('/api/v1/admin/settings')).json();
+  expect(saved).toMatchObject({
+    pickupDisplayEnabled: false,
+    autoRejectAfterMinutes: 7,
+    appearance: {
+      tracker: {
+        success: {
+          enabled: false,
+          variant: 'celebration',
+          durationSeconds: 2,
+          titleEn: 'All set!',
+        },
+      },
+    },
+  });
+  const invitation = await (
+    await page.request.post('/api/v1/admin/invitations', {
+      headers,
+      data: { label: 'No celebration' },
+    })
+  ).json();
+  const guestContext = await browser.newContext();
+  await guestContext.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
+  const guest = await guestContext.newPage();
+  await guest.goto(invitation.url);
+  await guest.getByRole('button', { name: 'Espresso', exact: true }).click();
+  await guest.getByRole('button', { name: /^Add to order/ }).click();
+  await guest.getByRole('button', { name: 'Review order', exact: true }).click();
+  await guest.getByRole('radio', { name: 'For here', exact: true }).check();
+  await guest.getByRole('button', { name: 'Place order', exact: true }).click();
+  await expect(guest).toHaveURL(/\/track#/);
+  await expect(guest.locator('.order-success')).toHaveCount(0);
+  await guestContext.close();
+  const ops = await page.context().newPage();
+  await ops.goto('/operations/#/display');
+  await expect(ops.getByRole('button', { name: 'New order', exact: true })).toBeVisible({
+    timeout: 60000,
+  });
+  await expect(ops.getByRole('button', { name: 'Pickup display', exact: true })).toHaveCount(0);
+  await page.getByRole('switch', { name: 'Pickup display', exact: true }).check();
+  await page.getByRole('button', { name: 'Configure pickup display', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Create pairing link', exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+  await expect(ops.getByRole('button', { name: 'Pickup display', exact: true })).toBeVisible();
+  await ops.close();
+});
+
+test('only image hover expands property labels and POS explains unavailable basket positions before submission', async ({
+  page,
+  browser,
+}) => {
+  await owner(page);
+  const cat = await menu(page, 'Live catalog');
+  const item = await product(page, cat.id, 'Changeable latte', { tags: ['caffeine-free'] });
+  await page.getByRole('button', { name: 'Products', exact: true }).click();
+  const section = page.getByRole('region', { name: cat.name, exact: true });
+  await expect(section.getByRole('heading', { name: cat.name, exact: true })).toBeVisible();
+  const invite = await (
+    await page.request.post('/api/v1/admin/invitations', {
+      headers,
+      data: { label: 'Hover guest' },
+    })
+  ).json();
+  const ctx = await browser.newContext();
+  await ctx.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
+  const guest = await ctx.newPage();
+  await guest.goto(invite.url);
+  const card = guest.getByRole('button', { name: item.name, exact: true });
+  await card.getByRole('heading', { name: item.name, exact: true }).hover();
+  await expect(card.locator('.food-tag')).toHaveCSS('width', '29px');
+  await card.locator('.product-visual').hover();
+  await expect
+    .poll(() =>
+      card.locator('.food-tag').evaluate((node) => parseFloat(getComputedStyle(node).width)),
+    )
+    .toBeGreaterThan(80);
+  const ops = await page.context().newPage();
+  await ops.goto('/operations/');
+  await ops.getByRole('button', { name: 'New order', exact: true }).click({ timeout: 60000 });
+  await ops
+    .getByRole('button', { name: new RegExp(item.name) })
+    .first()
+    .click();
+  await ops.getByRole('button', { name: 'Add to order', exact: true }).click();
+  const { id, version, orderable, ...input } = item;
+  await page.request.put(`/api/v1/admin/products/${id}`, {
+    headers,
+    data: { ...input, available: false },
+  });
+  await expect(
+    ops.getByText('The menu changed. Update and review your cart before ordering.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await ops.getByRole('button', { name: 'Update cart', exact: true }).click();
+  await expect(ops.getByRole('button', { name: 'Submit order', exact: true })).toHaveCount(0);
+  await ctx.close();
+  await ops.close();
+});
+
+test('guest category selection, image gradients and collapsed unavailable alcohol properties stay consistent', async ({
+  page,
+  browser,
+}) => {
+  await owner(page);
+  const cat = await menu(page, 'Evening drinks');
+  const available = await product(page, cat.id, 'Evening fizz', {
+    tags: ['contains-alcohol', 'organic'],
+    highlights: ['limited', 'new'],
+  });
+  await product(page, cat.id, 'Unavailable fizz', {
+    available: false,
+    tags: ['contains-alcohol', 'organic'],
+    highlights: ['limited'],
+  });
+  const weekday = new Intl.DateTimeFormat('en-US', {
+    timeZone: original.timezone,
+    weekday: 'short',
+  }).format(new Date());
+  await product(page, cat.id, 'Later fizz', {
+    tags: ['contains-alcohol', 'organic'],
+    availability: [
+      {
+        days: [(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(weekday) + 1) % 7],
+        start: '12:00',
+        end: '13:00',
+      },
+    ],
+  });
+  const invite = await (
+    await page.request.post('/api/v1/admin/invitations', {
+      headers,
+      data: { label: 'Overlay guest' },
+    })
+  ).json();
+  const ctx = await browser.newContext();
+  await ctx.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
+  const guest = await ctx.newPage();
+  await guest.goto(invite.url);
+  const all = guest.locator('.category-tabs').getByRole('button', { name: 'All', exact: true });
+  const category = guest
+    .locator('.category-tabs')
+    .getByRole('button', { name: cat.name, exact: true });
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(all.locator('svg')).toHaveCount(1);
+  await expect(category).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+  const idle = await category.evaluate((node) => getComputedStyle(node).backgroundColor);
+  await category.hover();
+  await expect
+    .poll(() => category.evaluate((node) => getComputedStyle(node).backgroundColor))
+    .not.toBe(idle);
+  await category.click();
+  await expect(category).toHaveAttribute('aria-pressed', 'true');
+  await expect(all).toHaveAttribute('aria-pressed', 'false');
+  expect(await category.evaluate((node) => getComputedStyle(node).borderTopColor)).not.toBe(
+    'rgba(0, 0, 0, 0)',
+  );
+  const live = guest.getByRole('button', { name: available.name, exact: true });
+  await expect(live.locator('.food-tag-contains-alcohol svg.lucide-wine')).toHaveCount(1);
+  expect(
+    await live
+      .locator('.product-visual')
+      .evaluate((node) => getComputedStyle(node, '::before').backgroundImage),
+  ).toContain('linear-gradient');
+  await live.locator('.product-visual').hover();
+  await expect
+    .poll(() =>
+      live
+        .locator('.food-tag-contains-alcohol')
+        .evaluate((node) => parseFloat(getComputedStyle(node).width)),
+    )
+    .toBeGreaterThan(80);
+  const unavailable = guest.getByRole('button', { name: 'Unavailable fizz', exact: true });
+  const timed = guest.getByRole('button', { name: 'Later fizz', exact: true });
+  for (const card of [unavailable, timed]) {
+    await card.locator('.product-visual').hover();
+    await expect(card.locator('.food-tag-contains-alcohol')).toHaveCSS('width', '29px');
+    await expect(card.locator('.food-tag-contains-alcohol .food-tag-copy')).toHaveCSS(
+      'opacity',
+      '0',
+    );
+    await expect(card.locator('.product-image-content')).toHaveCSS('filter', 'grayscale(0.85)');
+    const layers = await card.locator('.product-image-content').evaluate((node) => ({
+      veil: getComputedStyle(node, '::after').backgroundColor,
+      veilZ: Number(getComputedStyle(node, '::after').zIndex),
+      tagsZ: Number(getComputedStyle(node.querySelector('.product-image-tags')!).zIndex),
+    }));
+    expect(layers.veil).toBe('rgba(233, 236, 232, 0.55)');
+    expect(layers.veilZ).toBeGreaterThan(layers.tagsZ);
+  }
+  await timed.focus();
+  await expect(timed.locator('.food-tag-contains-alcohol')).toHaveCSS('width', '29px');
+  await guest.locator('.product-filters summary').click();
+  await guest.getByRole('button', { name: 'Contains alcohol', exact: true }).click();
+  await expect(guest.getByRole('button', { name: available.name, exact: true })).toBeVisible();
+  await expect(guest.getByRole('button', { name: 'Alcohol-free', exact: true })).toHaveCount(0);
+  await guest.locator('.menu-category-group').scrollIntoViewIfNeeded();
+  await guest.screenshot({
+    path: 'test-results/category-image-overlays-desktop.png',
+    fullPage: true,
+  });
+  const mobile = await browser.newContext({
+    viewport: { width: 393, height: 852 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await mobile.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
+  const phone = await mobile.newPage();
+  await phone.goto(invite.url);
+  await phone.getByRole('button', { name: /^Categories:/ }).click();
+  await phone.getByRole('button', { name: cat.name, exact: true }).click();
+  await phone.locator('.menu-category-group').scrollIntoViewIfNeeded();
+  await phone.screenshot({
+    path: 'test-results/category-image-overlays-mobile.png',
+    fullPage: true,
+  });
+  // Square/list layouts share the same image layer and keep it sized to the containing visual.
+  const settings = await (await page.request.get('/api/v1/admin/settings')).json();
+  await page.request.put('/api/v1/admin/settings', {
+    headers,
+    data: {
+      ...settings,
+      appearance: {
+        ...settings.appearance,
+        guest: { ...settings.appearance.guest, layout: 'list', imageShape: 'square' },
+      },
+    },
+  });
+  await expect(phone.locator('.shop-page')).toHaveClass(/guest-layout-list/);
+  const visual = phone
+    .getByRole('button', { name: available.name, exact: true })
+    .locator('.product-visual');
+  const height = await visual.evaluate((node) => getComputedStyle(node).height);
+  await expect(visual.locator('.product-image-content')).toHaveCSS('height', height);
+  await mobile.close();
+  await ctx.close();
+});
+
+test('administration keeps navigation fixed while only settings content scrolls and package controls remain readable', async ({
+  page,
+}) => {
+  await owner(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const cat = await menu(page, 'Sticky workspace');
+  for (let i = 0; i < 5; i++) await product(page, cat.id, `Workspace coffee ${i}`);
+  await page.getByRole('button', { name: 'Products', exact: true }).click();
+  await page.locator('.admin-category-section').last().scrollIntoViewIfNeeded();
+  await expect(page.locator('.admin-header')).toHaveCSS('position', 'sticky');
+  expect(
+    await page.locator('.admin-header').evaluate((node) => node.getBoundingClientRect().top),
+  ).toBeCloseTo(0, 0);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const nav = page.locator('.settings-nav'),
+    form = page.locator('.settings-form');
+  await nav.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await page.getByRole('button', { name: 'Order tracker', exact: true }).click();
+  const top = await nav.evaluate((node) => node.getBoundingClientRect().top);
+  await form.evaluate((node) => (node.scrollTop = node.scrollHeight));
+  expect(await form.evaluate((node) => node.scrollTop)).toBeGreaterThan(300);
+  expect(await nav.evaluate((node) => node.getBoundingClientRect().top)).toBeCloseTo(top, 0);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+  const save = page.getByRole('button', { name: 'Save settings', exact: true });
+  const box = await save.boundingBox();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(800);
+  await page.screenshot({ path: 'test-results/settings-sticky-desktop.png' });
+  await nav.getByRole('button', { name: 'Order acceptance', exact: true }).click();
+  for (const label of await form.locator(':scope > .setting-toggle > span').all()) {
+    expect(
+      await label.evaluate((node) => parseFloat(getComputedStyle(node).fontSize)),
+    ).toBeGreaterThanOrEqual(16);
+  }
+  await expect(
+    page.getByRole('switch', { name: 'Separate queue and preparation', exact: true }),
+  ).toBeVisible();
+  await page.screenshot({ path: 'test-results/settings-acceptance-desktop.png' });
+  await nav.getByRole('button', { name: 'Feature packages', exact: true }).click();
+  expect(await form.evaluate((node) => node.scrollTop)).toBe(0);
+  await expect(page.locator('.feature-package-header')).toHaveCount(4);
+  await page.getByRole('switch', { name: 'Prices', exact: true }).check();
+  await page.getByLabel('Currency', { exact: true }).fill('GBP');
+  await page.getByRole('switch', { name: 'POS discounts', exact: true }).check();
+  await save.click();
+  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+  const saved = await (await page.request.get('/api/v1/admin/settings')).json();
+  expect(saved).toMatchObject({ pricesEnabled: true, currency: 'GBP', discountsEnabled: true });
+  await form.evaluate((node) => (node.scrollTop = 0));
+  await page.screenshot({ path: 'test-results/feature-packages-desktop.png' });
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.getByLabel('Currency', { exact: true }).scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
+  const mobileSave = await page.getByRole('button', { name: 'Saved', exact: true }).boundingBox();
+  expect(mobileSave!.y + mobileSave!.height).toBeLessThanOrEqual(852);
+  await page.screenshot({ path: 'test-results/feature-packages-mobile.png' });
+});
+
+test('pending POS orders show the acceptance countdown and clear it when the deadline policy is disabled', async ({
+  page,
+  browser,
+}) => {
+  await owner(page);
+  const settings = await (await page.request.get('/api/v1/admin/settings')).json();
+  await page.request.put('/api/v1/admin/settings', {
+    headers,
+    data: { ...settings, acceptanceMode: 'manual', autoRejectAfterMinutes: 1 },
+  });
+  const cat = await menu(page, 'Acceptance clock');
+  const item = await product(page, cat.id, 'Acceptance coffee');
+  const invitation = await (
+    await page.request.post('/api/v1/admin/invitations', {
+      headers,
+      data: { label: 'Acceptance guest' },
+    })
+  ).json();
+  const ctx = await browser.newContext();
+  const guest = await ctx.newPage();
+  await guest.goto(invitation.url);
+  await expect(guest.getByRole('button', { name: item.name, exact: true })).toBeVisible();
+  const response = await guest.request.post(new URL('/api/v1/orders', page.url()).href, {
+    headers: { ...headers, 'idempotency-key': crypto.randomUUID() },
+    data: {
+      serviceMode: 'dine-in',
+      items: [{ productId: item.id, version: item.version, quantity: 1, optionIds: [], note: '' }],
+      note: '',
+    },
+  });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const result = await response.json();
+  expect(result.order.status).toBe('pending');
+  const ops = await page.context().newPage();
+  // Age this one client-side ticket; server acceptance/rejection remains authoritative.
+  let created: string | undefined;
+  await ops.route('**/api/v1/bootstrap**', async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    created ??= new Date(Date.now() - 46000).toISOString();
+    if (data.orders)
+      data.orders = data.orders.map((order: any) =>
+        order.id === result.order.id ? { ...order, createdAt: created } : order,
+      );
+    await route.fulfill({ response, json: data });
+  });
+  await ops.goto('/operations/#/orders');
+  await expect(ops.getByRole('group', { name: /Time to accept.*Auto-decline in/ })).toBeVisible({
+    timeout: 60000,
+  });
+  await expect(
+    ops.getByRole('group', { name: /Time to accept.*Acceptance coffee/ }),
+  ).toHaveAccessibleName(/00:(1[012]|0[6-9])/, { timeout: 10000 });
+  await ops.screenshot({ path: 'test-results/pending-acceptance-countdown.png' });
+  await expect(
+    ops.getByRole('group', { name: /Time to accept.*Acceptance coffee/ }),
+  ).toHaveAccessibleName(/00:05/, { timeout: 15000 });
+  await ops.screenshot({ path: 'test-results/pending-acceptance-urgent.png' });
+  await page.request.put('/api/v1/admin/settings', {
+    headers,
+    data: { ...settings, acceptanceMode: 'manual', autoRejectAfterMinutes: 0 },
+  });
+  await expect(ops.getByRole('group', { name: /Time to accept.*Acceptance coffee/ })).toHaveCount(
+    0,
+  );
+  await page.request.post(`/api/v1/orders/${result.order.id}/status`, {
+    headers,
+    data: { status: 'rejected', version: result.order.version },
+  });
+  await ops.close();
   await ctx.close();
 });

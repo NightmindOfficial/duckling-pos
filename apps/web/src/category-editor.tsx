@@ -12,16 +12,20 @@ export function CategoryEditor({
   save,
   onClose,
   remove,
+  initialSort = 0,
 }: {
   category: Category | 'new';
   save: (value: Omit<Category, 'id'>, id?: string) => Promise<void>;
   onClose: () => void;
   remove?: () => void;
+  initialSort?: number;
 }) {
   const { t } = useLocale();
   const { timezone } = useBranding();
   const [value, setValue] = useState<Omit<Category, 'id'>>(
-    category === 'new' ? { name: '', sort: 0, color: '#e4ebd9', availability: [] } : category,
+    category === 'new'
+      ? { name: '', sort: initialSort, color: '#e4ebd9', availability: [] }
+      : category,
   );
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
@@ -58,7 +62,7 @@ export function CategoryEditor({
     >
       <form onSubmit={submit}>
         <ErrorBox message={error} />
-        <div className="form-grid">
+        <div>
           <label>
             {t('Name')}
             <input
@@ -68,22 +72,17 @@ export function CategoryEditor({
               onChange={(e) => setValue({ ...value, name: e.target.value })}
             />
           </label>
-          <label>
-            {t('Sort order')}
-            <input
-              required
-              type="number"
-              value={value.sort}
-              onChange={(e) => setValue({ ...value, sort: Number(e.target.value) })}
-            />
-          </label>
         </div>
+        <p className="hint">
+          {t('Reorder categories using the drag handles on the Products page.')}
+        </p>
         <fieldset className="pastel-palette">
           <legend>{t('Category colour')}</legend>
           {pastelPalette.map((color) => (
             <label key={color} style={{ background: color }}>
               <input
                 type="radio"
+                aria-label={color}
                 name="color"
                 value={color}
                 checked={value.color === color}

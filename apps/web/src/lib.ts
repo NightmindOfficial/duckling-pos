@@ -5,6 +5,9 @@ import {
   type ServiceMode,
   type Checkout,
   type Product,
+  type Catalog,
+  type ProductQuantityViolation,
+  quantityLimitViolations,
 } from '@duckling/contracts';
 export { api } from './api';
 import { api } from './api';
@@ -16,6 +19,8 @@ export const money = (amount: number, currency = 'EUR', locale = 'de') =>
   new Intl.NumberFormat(locale, { style: 'currency', currency }).format(
     amount / currencyScale(currency),
   );
+export const productPrice = (amount: number, currency = 'EUR', locale = 'de') =>
+  amount === 0 ? (locale.startsWith('de') ? 'gratis' : 'free') : money(amount, currency, locale);
 export const pickupLabel = (order: { number: number; pickupCode?: string }) =>
   order.pickupCode ?? `#${String(order.number).padStart(3, '0')}`;
 export const statusKeys: Record<string, string> = {
@@ -134,6 +139,30 @@ export interface Draft {
   key: string;
   submission?: Checkout;
 }
+export function cartQuantityViolations(
+  lines: CartLine[],
+  catalog: Catalog,
+  mode?: ServiceMode,
+  existing: readonly { productId: string; quantity: number }[] = [],
+) {
+  return quantityLimitViolations(
+    catalog.products.filter((p) => lines.some((line) => line.product.id === p.id)),
+    [
+      ...existing,
+      ...lines.map((line) => ({ productId: line.product.id, quantity: line.quantity })),
+    ],
+    catalog.settings.orderMethodsEnabled,
+    mode,
+  );
+}
+export const quantityLimitMessage = (violations: ProductQuantityViolation[], locale: string) =>
+  violations
+    .map((v) =>
+      locale.startsWith('de')
+        ? `${v.name}: maximal ${v.limit} pro Bestellung, über alle Varianten zusammen (${v.quantity} ausgewählt).`
+        : `${v.name}: maximum ${v.limit} per order across all configurations (${v.quantity} selected).`,
+    )
+    .join(' ');
 export function mergeCartLines(lines: CartLine[]): CartLine[] {
   const grouped = new Map<string, CartLine>();
   for (const line of lines) {

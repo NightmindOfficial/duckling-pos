@@ -10,7 +10,24 @@ const groups = [
   ['6,0', 'Sat–Sun'],
   ['1,2,3,4,5,6,0', 'Every day'],
 ] as const;
+const weekdayOrder = (day: number) => (day + 6) % 7;
+export function sortedPeriods<T extends { days: number[]; start: string; end: string }>(
+  periods: readonly T[],
+): T[] {
+  return periods
+    .map((period) => ({
+      ...period,
+      days: [...period.days].sort((a, b) => weekdayOrder(a) - weekdayOrder(b)),
+    }))
+    .sort(
+      (a, b) =>
+        weekdayOrder(a.days[0] ?? 1) - weekdayOrder(b.days[0] ?? 1) ||
+        a.start.localeCompare(b.start) ||
+        a.end.localeCompare(b.end),
+    );
+}
 export function daysLabel(days: number[], locale: string) {
+  days = [...days].sort((a, b) => weekdayOrder(a) - weekdayOrder(b));
   const group = groups.find(([value]) => value === days.join(','));
   const names: Record<string, string> = {
     'Mon–Fri': 'Mo–Fr',
@@ -50,7 +67,9 @@ export function ScheduleEditor({
         <Clock size={20} />
         <p>
           {t(
-            availabilityOnly ? 'Available during these periods. Periods may touch, but cannot overlap.' : 'Each period defines whether orders are accepted automatically, manually or not at all. Periods may touch, but cannot overlap.',
+            availabilityOnly
+              ? 'Available during these periods. Periods may touch, but cannot overlap.'
+              : 'Each period defines whether orders are accepted automatically, manually or not at all. Periods may touch, but cannot overlap.',
           )}
         </p>
       </div>
@@ -100,18 +119,20 @@ export function ScheduleEditor({
                 />
               </label>
             ))}
-            {!availabilityOnly && <label>
-              {t('During this period')}
-              <select
-                value={slot.mode}
-                aria-label={`${t('During this period')} ${index + 1}`}
-                onChange={(e) => change(index, { mode: e.target.value as typeof slot.mode })}
-              >
-                <option value="automatic">{t('Automatically accept')}</option>
-                <option value="manual">{t('Accept manually')}</option>
-                <option value="closed">{t('Closed')}</option>
-              </select>
-            </label>}
+            {!availabilityOnly && (
+              <label>
+                {t('During this period')}
+                <select
+                  value={slot.mode}
+                  aria-label={`${t('During this period')} ${index + 1}`}
+                  onChange={(e) => change(index, { mode: e.target.value as typeof slot.mode })}
+                >
+                  <option value="automatic">{t('Automatically accept')}</option>
+                  <option value="manual">{t('Accept manually')}</option>
+                  <option value="closed">{t('Closed')}</option>
+                </select>
+              </label>
+            )}
             <button
               type="button"
               className="icon-button danger"

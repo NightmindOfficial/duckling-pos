@@ -4,6 +4,7 @@ import sharp from 'sharp';
 const headers = { 'x-duckling-request': '1' };
 test.use({ actionTimeout: 15000 });
 let original: any;
+let originalEspresso: any;
 async function owner(page: Page) {
   await page.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
   const info = await (await page.request.get('/api/v1/info')).json();
@@ -17,6 +18,9 @@ async function owner(page: Page) {
   });
   expect(login.ok(), await login.text()).toBeTruthy();
   original = await (await page.request.get('/api/v1/admin/settings')).json();
+  originalEspresso = (await (await page.request.get('/api/v1/catalog')).json()).products.find(
+    (p: any) => p.name === 'Espresso',
+  );
   await configure(page, {
     isOpen: true,
     acceptanceMode: 'always',
@@ -49,7 +53,13 @@ async function save(page: Page) {
 }
 test.afterEach(async ({ page }) => {
   if (original) await configure(page, original);
+  if (originalEspresso) {
+    const { id, version, orderable, ...data } = originalEspresso;
+    const restored = await page.request.put(`/api/v1/admin/products/${id}`, { headers, data });
+    expect(restored.ok(), await restored.text()).toBeTruthy();
+  }
   original = undefined;
+  originalEspresso = undefined;
 });
 
 test('signature picks, combined highlights and the library cropper survive product editing', async ({
@@ -129,7 +139,7 @@ test('startup retries stay spaced and recovery uses the green toast', async ({ p
   await page.goto('/login');
   const dialog = page.locator('.connection-dialog[open]');
   await expect(dialog).toBeVisible({ timeout: 14000 });
-  await expect(page.locator('.access-page')).toHaveCSS('filter', 'blur(6px)');
+  await expect(page.locator('.app-surface')).toHaveCSS('filter', 'blur(6px)');
   await dialog.evaluate(async (element) => {
     await Promise.all(
       element.getAnimations().map((animation) => animation.finished.catch(() => {})),
@@ -232,13 +242,13 @@ test('appearance tabs, persistent save controls, custom guest states and the pri
   await owner(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Feature packages', exact: true }).click();
-  await page.getByLabel('Prices', { exact: true }).check();
+  await page.getByRole('switch', { name: 'Prices', exact: true }).check();
   await save(page);
   expect((await (await page.request.get('/api/v1/info')).json()).settings.pricesEnabled).toBe(true);
   await page.getByRole('button', { name: 'System', exact: true }).click();
   await expect(page.getByLabel('Show prices', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Appearance', exact: true }).click();
-  await page.getByRole('button', { name: 'Guest placeholders', exact: true }).click();
+  await page.getByRole('button', { name: 'Placeholders', exact: true }).click();
   await page.getByLabel('Heading (English)', { exact: true }).fill('Your next cup starts here');
   await page.getByLabel('Text (English)', { exact: true }).fill('Choose something from our menu.');
   await page.getByLabel('Style', { exact: true }).selectOption('outlined');

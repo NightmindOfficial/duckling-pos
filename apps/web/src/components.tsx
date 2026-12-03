@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { X, Globe, ArrowUpRight, Coffee } from 'lucide-react';
+import { X, Globe, Clock, Coffee } from 'lucide-react';
+import { lockBodyScroll } from './scroll-lock';
 import { Link } from 'react-router-dom';
+import { createPortal } from 'react-dom';
 import { useLocale } from './i18n';
 import { statusKeys } from './lib';
 import { VERSION } from '@duckling/contracts/version';
 import { useBranding } from './branding';
-import { daysLabel } from './schedule';
+import { daysLabel, sortedPeriods } from './schedule';
 
 export function Duck({ size = 34 }: { size?: number }) {
   return (
@@ -133,11 +135,10 @@ export function Modal({
       if (event.key === 'Escape') close.current();
     };
     document.addEventListener('keydown', esc);
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockBodyScroll();
     return () => {
       document.removeEventListener('keydown', esc);
-      document.body.style.overflow = overflow;
+      unlock();
       before?.focus();
     };
   }, []);
@@ -234,37 +235,120 @@ export function Empty({ title, description }: { title: string; description?: str
     </div>
   );
 }
-export function Footer({ sourceUrl }: { sourceUrl?: string }) {
-  const { t, locale } = useLocale();
-  const settings = useBranding(),
-    [opening, setOpening] = useState(false);
+export function LicenseButton({
+  className = 'text-button license-button',
+}: {
+  className?: string;
+}) {
+  const { t } = useLocale();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className={className} onClick={() => setOpen(true)}>
+        {t('License')}
+      </button>
+      {open && createPortal(<LicenseDialog close={() => setOpen(false)} />, document.body)}
+    </>
+  );
+}
+function LicenseDialog({ close }: { close: () => void }) {
+  const { t } = useLocale();
+  const [document, setDocument] = useState<'license' | 'notice'>('license');
+  const [content, setContent] = useState(''),
+    [failed, setFailed] = useState(false),
+    [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setContent('');
+    setFailed(false);
+    void fetch(`/${document}.txt`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok || !response.headers.get('content-type')?.includes('text/plain'))
+          throw new Error('Invalid license response');
+        const text = await response.text();
+        if (!controller.signal.aborted) setContent(text);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [document, attempt]);
+  return (
+    <Modal title={t('License')} onClose={close} className="license-modal">
+      <div className="license-document-tabs">
+        <button
+          type="button"
+          className={document === 'license' ? 'active' : ''}
+          aria-pressed={document === 'license'}
+          onClick={() => setDocument('license')}
+        >
+          {t('Project license')}
+        </button>
+        <button
+          type="button"
+          className={document === 'notice' ? 'active' : ''}
+          aria-pressed={document === 'notice'}
+          onClick={() => setDocument('notice')}
+        >
+          {t('Third-party notices')}
+        </button>
+      </div>
+      {failed ? (
+        <div role="alert">
+          <p>{t('The license could not be loaded.')}</p>
+          <button className="secondary" onClick={() => setAttempt((n) => n + 1)}>
+            {t('Try again')}
+          </button>
+        </div>
+      ) : content ? (
+        <pre className="license-document" tabIndex={0}>
+          {content}
+        </pre>
+      ) : (
+        <p role="status">{t('Loading…')}</p>
+      )}
+    </Modal>
+  );
+}
+export function Footer() {
+  const { t } = useLocale();
   return (
     <>
       <footer className="footer">
         <span>v{VERSION}</span>
-        {settings.acceptanceMode === 'schedule' ? (
-          <button className="opening-hours-link" onClick={() => setOpening(true)}>
-            {t('Opening hours')}
-          </button>
-        ) : (
-          <span />
-        )}
         <div className="footer-links">
-          <a href={sourceUrl || '/source.zip'} target="_blank" rel="noreferrer">
-            {t('Source code')} · AGPL-3.0 <ArrowUpRight size={14} />
-          </a>
-          <Link to="/login">{t('Staff sign in')}</Link>
+          <LicenseButton />
+          <Link to="/login">{t('Login')}</Link>
         </div>
       </footer>
       <div className="footer-copyright">
         <Copyright />
       </div>
+    </>
+  );
+}
+export function OpeningHoursButton() {
+  const { t, locale } = useLocale();
+  const settings = useBranding(),
+    [opening, setOpening] = useState(false);
+  if (settings.acceptanceMode !== 'schedule' || !settings.acceptanceSchedule.length) return null;
+  return (
+    <>
+      <button
+        className="opening-hours-chip"
+        aria-label={t('Opening hours')}
+        title={t('Opening hours')}
+        onClick={() => setOpening(true)}
+      >
+        <Clock size={17} aria-hidden="true" />
+        <span>{t('Opening hours')}</span>
+      </button>
       {opening && (
         <Modal title={t('Opening hours')} onClose={() => setOpening(false)}>
           <p className="hint">
             {t('Timezone')}: {settings.timezone}
           </p>
-          {settings.acceptanceSchedule.map((slot, index) => (
+          {sortedPeriods(settings.acceptanceSchedule).map((slot, index) => (
             <div className="opening-hours-row" key={index}>
               <strong>{daysLabel(slot.days, locale)}</strong>
               <span>

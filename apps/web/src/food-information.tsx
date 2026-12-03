@@ -1,13 +1,17 @@
 import {
   possibleProductTags,
   productTagDefinitions,
+  legacyProductTagDefinitions,
+  type FoodTag,
   type Product,
   type ProductTag,
 } from '@duckling/contracts';
 import { useLocale } from './i18n';
 import {
+  Coffee,
   WheatOff,
   MilkOff,
+  Wine,
   WineOff,
   FlaskConical,
   Leaf,
@@ -16,8 +20,10 @@ import {
   BadgeCheck,
 } from 'lucide-react';
 export const tagIcons = {
+  'caffeine-free': Coffee,
   'gluten-free': WheatOff,
   'lactose-free': MilkOff,
+  'contains-alcohol': Wine,
   'alcohol-free': WineOff,
   quinine: FlaskConical,
   vegetarian: Leaf,
@@ -52,9 +58,9 @@ export function FoodTags({
   possible = false,
   possibleTags = [],
 }: {
-  tags?: ProductTag[];
+  tags?: FoodTag[];
   possible?: boolean;
-  possibleTags?: ProductTag[];
+  possibleTags?: FoodTag[];
 }) {
   const { locale, t } = useLocale();
   if (!tags.length) return null;
@@ -62,7 +68,9 @@ export function FoodTags({
     <div className="food-tags product-detail-tags">
       {tags.map((id) => {
         const isPossible = possible || possibleTags.includes(id);
-        const entry = productTagDefinitions.find((entry) => entry.id === id);
+        const entry = [...productTagDefinitions, ...legacyProductTagDefinitions].find(
+          (entry) => entry.id === id,
+        );
         const Icon = tagIcons[id];
         return (
           entry && (

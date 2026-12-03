@@ -71,6 +71,18 @@ class DucklingApi {
   }
 
   Future<Session> session() async => Session.fromJson(await request('session'));
+  Future<String> legalDocument(String document) async {
+    final filename = document == 'notice' ? 'notice' : 'license';
+    final response = await _client
+        .get(base.resolve('../../$filename.txt'))
+        .timeout(const Duration(seconds: 10));
+    if (response.statusCode != 200 ||
+        !((response.headers['content-type'] ?? '').contains('text/plain'))) {
+      throw StateError('The license could not be loaded.');
+    }
+    return response.body;
+  }
+
   Future<OperationsBootstrap> bootstrap() async =>
       OperationsBootstrap.fromJson(await request('bootstrap?operations=true'));
   Future<SettingsDto> settings() async =>

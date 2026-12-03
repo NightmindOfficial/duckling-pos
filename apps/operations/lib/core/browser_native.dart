@@ -3,7 +3,6 @@ void setBrandIcon(String path) {}
 Stream<void> networkChanges() => const Stream.empty();
 void openTracking(String id) {}
 void openAdmin() {}
-void openSource() {}
 void setRoute(String route) {}
 void fullscreen() {}
 bool isFullscreen() => false;

@@ -11,6 +11,26 @@ typedef Session = SessionDto;
 
 extension ProductAvailability on CatalogDtoProductsItem {
   bool get isOrderable => available && !archived && orderable != false;
+  int? quantityLimit({required bool methodsEnabled, String? mode}) {
+    final limits = quantityLimits;
+    if (limits == null) return null;
+    if (!methodsEnabled || !limits.perServiceMode) return limits.maximum;
+    if (mode != null) {
+      return mode == 'takeaway' ? limits.takeaway : limits.dineIn;
+    }
+    final applicable =
+        (serviceModes == null || serviceModes!.isEmpty
+                ? ['dine-in', 'takeaway']
+                : serviceModes!)
+            .map(
+              (method) =>
+                  method == 'takeaway' ? limits.takeaway : limits.dineIn,
+            )
+            .toList();
+    return applicable.contains(null)
+        ? null
+        : applicable.cast<int>().reduce((a, b) => a > b ? a : b);
+  }
 }
 
 /// FIFO unless a preparation deadline is near or overdue.

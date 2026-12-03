@@ -194,14 +194,18 @@ test('catalog editor, invitation greeting/count, numeric codes, receipts and pau
   await expect(guest.locator('.guest-greeting')).toHaveText(
     /Good (morning|afternoon|evening), Jörg!/,
   );
-  await guest.getByRole('button', { name: /^Espresso/ }).click();
+  await guest.getByRole('button', { name: 'Espresso', exact: true }).first().click();
   const picker = guest.getByRole('dialog');
   await expect(picker.getByRole('radio', { name: /Oat milk/ })).toBeDisabled();
   await expect(picker.getByRole('radio', { name: /Regular milk/ })).toBeChecked();
   await picker.getByRole('button', { name: 'Add to order' }).click();
   await guest.locator('.desktop-basket').getByRole('button', { name: 'Review order' }).click();
   await settings(page, { isOpen: false });
-  await expect(guest.getByRole('dialog').locator('.closed-order-notice')).toBeVisible();
+  await expect(
+    guest
+      .getByRole('dialog')
+      .getByRole('heading', { name: 'The café is taking a break.', exact: true }),
+  ).toBeVisible();
   await expect(guest.getByRole('button', { name: 'Place order', exact: true })).toBeDisabled();
   await settings(page, { isOpen: true });
   await guest.getByRole('button', { name: 'Place order', exact: true }).click();

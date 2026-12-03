@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'models.dart';
+import 'order_deadline.dart';
 import 'repository.dart';
 
 class OrderAlert {
@@ -100,20 +101,32 @@ class OrderAlertsCubit extends Cubit<OrderAlertsState> {
     final alerts = <OrderAlert>[];
     final active = <String>{};
     for (final order in snapshot.orders) {
-      if (order.preparationStartedAt == null ||
-          !['accepted', 'preparing'].contains(order.status)) {
+      final deadline = OrderDeadline.forOrder(
+        order,
+        now: now(),
+        autoRejectAfterMinutes: snapshot.settings?.autoRejectAfterMinutes ?? 0,
+      );
+      if (deadline == null ||
+          (deadline.acceptance && snapshot.session?.role == 'kitchen')) {
         continue;
       }
-      final estimate = order.preparationSeconds ?? 0;
-      if (estimate <= 0) continue;
-      final key =
-          '${order.id}:${order.preparationStartedAt}:${order.preparationSeconds}';
+      final key = deadline.key(order.id);
       active.add(key);
-      final remaining =
-          estimate -
-          now()
-              .difference(DateTime.parse(order.preparationStartedAt!))
-              .inSeconds;
+      final remaining = deadline.remaining;
+      if (deadline.acceptance) {
+        final editing =
+            order.editingUntil != null &&
+            DateTime.parse(order.editingUntil!).isAfter(now());
+        if (editing) continue;
+        if (deadline.urgency == 2 && !overdue.containsKey(key)) {
+          overdue[key] = now();
+          warned.add(key);
+          alerts.add(OrderAlert(order, overrideAction: 'acceptance-urgent'));
+        } else if (deadline.urgency == 1 && warned.add(key)) {
+          alerts.add(OrderAlert(order, overrideAction: 'acceptance-expiring'));
+        }
+        continue;
+      }
       if (remaining <= 0) {
         if (overdue[key] == null ||
             now().difference(overdue[key]!).inSeconds >= 25) {
@@ -121,7 +134,7 @@ class OrderAlertsCubit extends Cubit<OrderAlertsState> {
           warned.add(key);
           alerts.add(OrderAlert(order, overrideAction: 'overdue'));
         }
-      } else if (remaining <= (estimate * .2).clamp(5, 60) && warned.add(key)) {
+      } else if (remaining <= deadline.warningSeconds && warned.add(key)) {
         alerts.add(OrderAlert(order, overrideAction: 'expiring'));
       }
     }

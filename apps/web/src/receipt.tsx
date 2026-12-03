@@ -2,7 +2,7 @@ import { DiscountLines } from './discount-lines';
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { Order, Settings } from '@duckling/contracts';
 import { useLocale } from './i18n';
-import { money, pickupLabel } from './lib';
+import { money, productPrice, pickupLabel } from './lib';
 import { Status } from './components';
 
 export function ReceiptContent({
@@ -93,7 +93,9 @@ export function ReceiptContent({
               </small>
             </span>
             {r.showPrices && order.pricesEnabled && (
-              <strong>{money(item.quantity * item.unitPrice, order.currency, locale)}</strong>
+              <strong>
+                {productPrice(item.quantity * item.unitPrice, order.currency, locale)}
+              </strong>
             )}
           </div>
         ))}

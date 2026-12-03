@@ -32,14 +32,16 @@ ARG VCS_REF=local
 ARG SOURCE_REPOSITORY
 LABEL org.opencontainers.image.title="Duckling POS" \
       org.opencontainers.image.description="Self-hosted cafe ordering, POS, kitchen and pickup display" \
-      org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.licenses="LicenseRef-Duckling-POS-1.0" \
       org.opencontainers.image.version=$PRODUCT_VERSION \
       org.opencontainers.image.revision=$VCS_REF \
       org.opencontainers.image.source=$SOURCE_REPOSITORY
 WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DATA_DIR=/data COOKIE_SECURE=true SOURCE_URL=/source.zip
+ENV DUCKLING_DISTRIBUTION=docker DUCKLING_IMAGE_REPOSITORY=$SOURCE_REPOSITORY
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/package.json ./package.json
+COPY --from=build --chown=node:node /app/LICENSE /app/NOTICE ./
 COPY --from=build --chown=node:node /app/apps/server/dist ./apps/server/dist
 COPY --from=build --chown=node:node /app/apps/server/migrations ./apps/server/migrations
 COPY --from=build --chown=node:node /app/apps/server/resources ./apps/server/resources

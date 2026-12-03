@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { lineTotal, validOptions, checkoutInput, currencyScale, money, type Draft } from './lib';
+import {
+  lineTotal,
+  validOptions,
+  checkoutInput,
+  currencyScale,
+  money,
+  productPrice,
+  type Draft,
+} from './lib';
 import type { Product } from '@duckling/contracts';
 const product: Product = {
   id: 'coffee',
@@ -51,4 +59,11 @@ describe('cart rules', () => {
       note: 'Hello',
     });
   });
+});
+
+it('labels zero-priced products without changing monetary totals or paid prices', () => {
+  expect(productPrice(0, 'EUR', 'de')).toBe('gratis');
+  expect(productPrice(0, 'EUR', 'en')).toBe('free');
+  expect(productPrice(350, 'EUR', 'de')).toBe(money(350, 'EUR', 'de'));
+  expect(money(0, 'EUR', 'de')).toContain('0,00');
 });

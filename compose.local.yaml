@@ -7,6 +7,9 @@ services:
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:8080}
       COOKIE_SECURE: 'false'
       TRUST_PROXY: '0'
+      UPDATE_CHECKS_ENABLED: ${UPDATE_CHECKS_ENABLED:-true}
+      UPDATE_CHANNEL: ${UPDATE_CHANNEL:-}
+      UPDATE_REPOSITORY: ${UPDATE_REPOSITORY:-}
     ports:
       - '${HOST_BIND_IP:-127.0.0.1}:${HOST_PORT:-8080}:3000'
     volumes:

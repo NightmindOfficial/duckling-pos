@@ -1,5 +1,6 @@
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 const protection = { 'x-duckling-request': '1' };
+test.use({ actionTimeout: 15000 });
 // Reuse a valid owner session for non-login checks, respecting the production IP login limit.
 let ownerCookies: Awaited<ReturnType<BrowserContext['cookies']>> = [];
 async function english(context: BrowserContext) {
@@ -55,6 +56,7 @@ async function order(page: Page) {
       items: [
         { productId: espresso.id, version: espresso.version, quantity: 1, optionIds: [], note: '' },
       ],
+      closedOrderingConfirmed: true,
       note: '',
     },
   });
@@ -121,19 +123,19 @@ test('business logos, theme, receipt preview, schedules and remembered tracking'
   await english(guestContext);
   const guest = await guestContext.newPage();
   await guest.goto(invitation.url);
-  await expect(guest.getByRole('button', { name: /^Espresso/ })).toBeVisible();
+  await expect(guest.getByRole('button', { name: 'Espresso', exact: true }).first()).toBeVisible();
   await guest.getByRole('button', { name: 'Opening hours' }).click();
   await expect(guest.getByRole('dialog')).toContainText('09:00–18:00');
   await guest.getByRole('button', { name: 'Close', exact: true }).click();
   // Use manual acceptance for the edit/tracking flow regardless of the test's current weekday.
   await settings(page, { acceptanceMode: 'manual' });
-  await guest.getByRole('button', { name: /^Espresso/ }).click();
+  await guest.getByRole('button', { name: 'Espresso', exact: true }).first().click();
   await guest.getByRole('dialog').getByRole('button', { name: 'Add to order' }).click();
   await guest.locator('.desktop-basket').getByRole('button', { name: 'Review order' }).click();
   await guest.getByRole('dialog').getByRole('button', { name: 'Place order' }).click();
-  await expect(guest.getByRole('heading', { name: 'Waiting for acceptance' })).toBeVisible();
+  await expect(guest.getByRole('heading', { name: 'Awaiting acceptance' })).toBeVisible();
   const tracking = guest.url();
-  await expect(guest.getByRole('link', { name: 'Order again' })).toHaveAttribute(
+  await expect(guest.getByRole('link', { name: 'Order again' })).not.toHaveAttribute(
     'target',
     '_blank',
   );
@@ -199,8 +201,10 @@ test('Unicode team names, PIN login in admin and Flutter, avatar logout and POS 
   await staff.screenshot({ path: 'test-results/pos-availability.png', fullPage: true });
   await staff.getByRole('button', { name: 'Espresso', exact: true }).click();
   await staff.getByLabel('Verfügbarkeit', { exact: true }).click();
-  await staff.getByRole('button', { name: /^Konto/ }).click();
-  await staff.getByRole('menuitem', { name: 'Abmelden', exact: true }).click();
+  await staff.getByRole('button', { name: /^Konto/ }).hover();
+  const signOut = staff.getByRole('button', { name: 'Abmelden', exact: true });
+  await signOut.focus();
+  await signOut.press('Enter');
   await expect(staff.getByRole('radio', { name: 'Passwort', exact: true })).toBeVisible();
   await staffContext.close();
 });
@@ -222,7 +226,7 @@ test('pending guest edits lock staff actions, audio runs, visual alert appears a
   await english(guestContext);
   const guest = await guestContext.newPage();
   await guest.goto(invitation.url);
-  await expect(guest.getByRole('button', { name: /^Espresso/ })).toBeVisible();
+  await expect(guest.getByRole('button', { name: 'Espresso', exact: true }).first()).toBeVisible();
   const created = await order(guest);
   await guest.goto(`/track#${created.trackingToken}`);
   const operations = await page.context().newPage();

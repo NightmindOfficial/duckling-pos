@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/browser.dart';
 import '../../core/l10n.dart';
 import '../../core/models.dart';
+import '../../core/order_deadline.dart';
 import '../../core/theme.dart';
 import '../../core/session_cubit.dart';
 import '../../core/ticket_surface.dart';
@@ -223,6 +224,10 @@ class _KitchenScreenState extends State<KitchenScreen> {
                       ),
                     ),
                     IconButton(
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
                       onPressed: () => setState(() => notice = null),
                       icon: const Icon(Icons.close),
                     ),
@@ -318,32 +323,26 @@ class OrderCard extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    final age = DateTime.now()
+    final now = DateTime.now();
+    final settings = context.watch<SessionCubit>().state.settings;
+    final age = now
         .difference(DateTime.parse(order.createdAt))
         .inSeconds
         .clamp(0, 100000000);
-    final estimate = order.preparationSeconds ?? 0;
-    final timed =
-        estimate > 0 &&
-        order.preparationStartedAt != null &&
-        (order.status == 'preparing' || order.status == 'accepted');
-    final remaining = timed
-        ? estimate -
-              DateTime.now()
-                  .difference(DateTime.parse(order.preparationStartedAt!))
-                  .inSeconds
-                  .clamp(0, 100000000)
-        : age;
-    final seconds = remaining.abs();
+    final deadline = OrderDeadline.forOrder(
+      order,
+      now: now,
+      autoRejectAfterMinutes: settings?.autoRejectAfterMinutes ?? 0,
+    );
+    final timed = deadline != null;
+    final acceptance = deadline?.acceptance == true;
+    final remaining = deadline?.remaining ?? age;
+    final seconds = acceptance
+        ? remaining.clamp(0, 100000000)
+        : remaining.abs();
     final elapsed =
-        '${timed && remaining < 0 ? '-' : ''}${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
-    final urgency = !timed
-        ? 0
-        : remaining <= 0
-        ? 2
-        : remaining <= (estimate * .2).clamp(5, 60)
-        ? 1
-        : 0;
+        '${timed && !acceptance && remaining < 0 ? '-' : ''}${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
+    final urgency = deadline?.urgency ?? 0;
     final next = {
       'pending': ('accepted', 'Accept'),
       'accepted': detailed && order.preparationStartedAt == null
@@ -410,7 +409,11 @@ class OrderCard extends StatelessWidget {
               Tooltip(
                 message: tr(
                   context,
-                  timed ? 'Estimated remaining' : 'Elapsed time',
+                  acceptance
+                      ? 'Time to accept'
+                      : timed
+                      ? 'Estimated remaining'
+                      : 'Elapsed time',
                 ),
                 child: Text(
                   elapsed,
@@ -425,6 +428,39 @@ class OrderCard extends StatelessWidget {
               ),
             ],
           ),
+          if (acceptance)
+            Padding(
+              padding: const EdgeInsets.only(top: 10, bottom: 4),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.timer_outlined,
+                    size: 16,
+                    color: urgency > 0
+                        ? tintText(context, const Color(0xff946714))
+                        : mutedOf(context),
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      tr(
+                        context,
+                        editing && remaining <= 0
+                            ? 'Auto-decline waits for the guest edit.'
+                            : remaining <= 0
+                            ? 'Acceptance deadline reached'
+                            : 'Auto-decline in',
+                      ),
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: mutedOf(context),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (order.serviceMode != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -554,6 +590,10 @@ class OrderCard extends StatelessWidget {
                       runSpacing: 8,
                       children: [
                         FilledButton(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(48, 52),
+                            visualDensity: VisualDensity.standard,
+                          ),
                           onPressed: busy || editing
                               ? null
                               : () => context.read<KitchenBloc>().add(
@@ -562,6 +602,10 @@ class OrderCard extends StatelessWidget {
                           child: Text(tr(context, 'Accept additions')),
                         ),
                         OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(48, 52),
+                            visualDensity: VisualDensity.standard,
+                          ),
                           onPressed: busy || editing
                               ? null
                               : () => context.read<KitchenBloc>().add(
@@ -597,6 +641,10 @@ class OrderCard extends StatelessWidget {
             SizedBox(
               width: double.infinity,
               child: FilledButton(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                  visualDensity: VisualDensity.standard,
+                ),
                 onPressed:
                     busy ||
                         editing ||
@@ -607,9 +655,17 @@ class OrderCard extends StatelessWidget {
               ),
             ),
           if (allOrders && order.status == 'pending')
+            const SizedBox(height: 10),
+          if (allOrders && order.status == 'pending')
             SizedBox(
               width: double.infinity,
-              child: TextButton(
+              child: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                  visualDensity: VisualDensity.standard,
+                  foregroundColor: const Color(0xffa65f44),
+                  side: const BorderSide(color: Color(0xffb8755d)),
+                ),
                 onPressed: busy || editing ? null : () => change('rejected'),
                 child: Text(
                   tr(context, 'Decline'),
@@ -621,17 +677,23 @@ class OrderCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               IconButton(
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 onPressed: () => openReceipt(order.id),
                 tooltip: tr(context, 'Open receipt'),
                 icon: const Icon(Icons.receipt_long_outlined, size: 20),
               ),
               IconButton(
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 onPressed: () => openTracking(order.id),
                 tooltip: tr(context, 'Open tracking'),
                 icon: const Icon(Icons.location_searching_outlined, size: 20),
               ),
               Expanded(
                 child: TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    visualDensity: VisualDensity.standard,
+                  ),
                   onPressed: busy || editing ? null : () => change('cancelled'),
                   child: Text(
                     tr(context, 'Cancel order'),

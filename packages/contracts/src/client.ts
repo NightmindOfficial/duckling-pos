@@ -11,6 +11,7 @@ import type {
   Category,
   Bootstrap,
 } from './index.js';
+import type { HistoryQuery, HistoryPage } from './history.js';
 
 export class ApiError extends Error {
   constructor(
@@ -94,6 +95,14 @@ export class DucklingClient {
     this.request<{ items: Order[]; nextCursor: number | null }>(
       `/admin/order-history?limit=${limit}${before ? `&before=${before}` : ''}`,
     );
+  historyPage = (query: HistoryQuery, signal?: AbortSignal) => {
+    const params = new URLSearchParams(
+      Object.entries(query)
+        .filter(([, value]) => value !== undefined && value !== '')
+        .map(([key, value]) => [key, String(value)]),
+    );
+    return this.request<HistoryPage>(`/admin/order-history?${params}`, { signal });
+  };
   login = (username: string, password: string) =>
     this.request<Session>('/login', {
       method: 'POST',

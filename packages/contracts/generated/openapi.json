@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Duckling POS API",
-    "version": "1.0.0-rc.17"
+    "version": "1.0.0"
   },
   "components": {
     "schemas": {}
@@ -117,6 +117,8 @@
                             "contact",
                             "accentColor",
                             "appearance",
+                            "pickupDisplayEnabled",
+                            "autoRejectAfterMinutes",
                             "pricesEnabled",
                             "orderMethodsEnabled",
                             "discountsEnabled",
@@ -1193,6 +1195,7 @@
                                   "additionalProperties": false,
                                   "type": "object",
                                   "required": [
+                                    "success",
                                     "keepPageText",
                                     "keepPageTextEn",
                                     "detailsTitle",
@@ -1221,6 +1224,108 @@
                                     "copy"
                                   ],
                                   "properties": {
+                                    "success": {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "enabled",
+                                        "variant",
+                                        "durationSeconds",
+                                        "background",
+                                        "showLogo",
+                                        "showPickupCode",
+                                        "title",
+                                        "titleEn",
+                                        "text",
+                                        "textEn",
+                                        "continueLabel",
+                                        "continueLabelEn"
+                                      ],
+                                      "properties": {
+                                        "enabled": {
+                                          "type": "boolean"
+                                        },
+                                        "variant": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "coffee"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "ticket"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "celebration"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "durationSeconds": {
+                                          "minimum": 2,
+                                          "maximum": 8,
+                                          "type": "integer"
+                                        },
+                                        "background": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "dark"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "light"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "theme"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "showLogo": {
+                                          "type": "boolean"
+                                        },
+                                        "showPickupCode": {
+                                          "type": "boolean"
+                                        },
+                                        "title": {
+                                          "maxLength": 160,
+                                          "type": "string"
+                                        },
+                                        "titleEn": {
+                                          "maxLength": 160,
+                                          "type": "string"
+                                        },
+                                        "text": {
+                                          "maxLength": 400,
+                                          "type": "string"
+                                        },
+                                        "textEn": {
+                                          "maxLength": 400,
+                                          "type": "string"
+                                        },
+                                        "continueLabel": {
+                                          "maxLength": 100,
+                                          "type": "string"
+                                        },
+                                        "continueLabelEn": {
+                                          "maxLength": 100,
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
                                     "keepPageText": {
                                       "maxLength": 300,
                                       "type": "string"
@@ -1640,6 +1745,14 @@
                                   }
                                 }
                               }
+                            },
+                            "pickupDisplayEnabled": {
+                              "type": "boolean"
+                            },
+                            "autoRejectAfterMinutes": {
+                              "minimum": 0,
+                              "maximum": 1440,
+                              "type": "integer"
                             },
                             "pricesEnabled": {
                               "type": "boolean"
@@ -2321,6 +2434,39 @@
                               "version"
                             ],
                             "properties": {
+                              "quantityLimits": {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "maximum",
+                                  "perServiceMode",
+                                  "dineIn",
+                                  "takeaway"
+                                ],
+                                "properties": {
+                                  "maximum": {
+                                    "type": "integer",
+                                    "nullable": true,
+                                    "minimum": 1,
+                                    "maximum": 1000
+                                  },
+                                  "perServiceMode": {
+                                    "type": "boolean"
+                                  },
+                                  "dineIn": {
+                                    "type": "integer",
+                                    "nullable": true,
+                                    "minimum": 1,
+                                    "maximum": 1000
+                                  },
+                                  "takeaway": {
+                                    "type": "integer",
+                                    "nullable": true,
+                                    "minimum": 1,
+                                    "maximum": 1000
+                                  }
+                                }
+                              },
                               "serviceModes": {
                                 "minItems": 1,
                                 "maxItems": 2,
@@ -2487,7 +2633,7 @@
                                             }
                                           },
                                           "tags": {
-                                            "maxItems": 8,
+                                            "maxItems": 9,
                                             "uniqueItems": true,
                                             "type": "array",
                                             "items": {
@@ -2507,7 +2653,7 @@
                                                 {
                                                   "type": "string",
                                                   "enum": [
-                                                    "alcohol-free"
+                                                    "contains-alcohol"
                                                   ]
                                                 },
                                                 {
@@ -2538,6 +2684,12 @@
                                                   "type": "string",
                                                   "enum": [
                                                     "organic"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "caffeine-free"
                                                   ]
                                                 }
                                               ]
@@ -2580,7 +2732,7 @@
                                 }
                               },
                               "tags": {
-                                "maxItems": 8,
+                                "maxItems": 9,
                                 "uniqueItems": true,
                                 "type": "array",
                                 "items": {
@@ -2600,7 +2752,7 @@
                                     {
                                       "type": "string",
                                       "enum": [
-                                        "alcohol-free"
+                                        "contains-alcohol"
                                       ]
                                     },
                                     {
@@ -2631,6 +2783,12 @@
                                       "type": "string",
                                       "enum": [
                                         "organic"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "caffeine-free"
                                       ]
                                     }
                                   ]
@@ -2778,6 +2936,8 @@
                             "contact",
                             "accentColor",
                             "appearance",
+                            "pickupDisplayEnabled",
+                            "autoRejectAfterMinutes",
                             "pricesEnabled",
                             "orderMethodsEnabled",
                             "discountsEnabled",
@@ -3854,6 +4014,7 @@
                                   "additionalProperties": false,
                                   "type": "object",
                                   "required": [
+                                    "success",
                                     "keepPageText",
                                     "keepPageTextEn",
                                     "detailsTitle",
@@ -3882,6 +4043,108 @@
                                     "copy"
                                   ],
                                   "properties": {
+                                    "success": {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "enabled",
+                                        "variant",
+                                        "durationSeconds",
+                                        "background",
+                                        "showLogo",
+                                        "showPickupCode",
+                                        "title",
+                                        "titleEn",
+                                        "text",
+                                        "textEn",
+                                        "continueLabel",
+                                        "continueLabelEn"
+                                      ],
+                                      "properties": {
+                                        "enabled": {
+                                          "type": "boolean"
+                                        },
+                                        "variant": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "coffee"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "ticket"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "celebration"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "durationSeconds": {
+                                          "minimum": 2,
+                                          "maximum": 8,
+                                          "type": "integer"
+                                        },
+                                        "background": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "dark"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "light"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "theme"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "showLogo": {
+                                          "type": "boolean"
+                                        },
+                                        "showPickupCode": {
+                                          "type": "boolean"
+                                        },
+                                        "title": {
+                                          "maxLength": 160,
+                                          "type": "string"
+                                        },
+                                        "titleEn": {
+                                          "maxLength": 160,
+                                          "type": "string"
+                                        },
+                                        "text": {
+                                          "maxLength": 400,
+                                          "type": "string"
+                                        },
+                                        "textEn": {
+                                          "maxLength": 400,
+                                          "type": "string"
+                                        },
+                                        "continueLabel": {
+                                          "maxLength": 100,
+                                          "type": "string"
+                                        },
+                                        "continueLabelEn": {
+                                          "maxLength": 100,
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
                                     "keepPageText": {
                                       "maxLength": 300,
                                       "type": "string"
@@ -4301,6 +4564,14 @@
                                   }
                                 }
                               }
+                            },
+                            "pickupDisplayEnabled": {
+                              "type": "boolean"
+                            },
+                            "autoRejectAfterMinutes": {
+                              "minimum": 0,
+                              "maximum": 1440,
+                              "type": "integer"
                             },
                             "pricesEnabled": {
                               "type": "boolean"
@@ -5285,7 +5556,7 @@
                                   }
                                 },
                                 "tags": {
-                                  "maxItems": 8,
+                                  "maxItems": 10,
                                   "uniqueItems": true,
                                   "type": "array",
                                   "items": {
@@ -5305,7 +5576,7 @@
                                       {
                                         "type": "string",
                                         "enum": [
-                                          "alcohol-free"
+                                          "contains-alcohol"
                                         ]
                                       },
                                       {
@@ -5336,6 +5607,18 @@
                                         "type": "string",
                                         "enum": [
                                           "organic"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "caffeine-free"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "alcohol-free"
                                         ]
                                       }
                                     ]
@@ -5615,7 +5898,7 @@
                                         }
                                       },
                                       "tags": {
-                                        "maxItems": 8,
+                                        "maxItems": 10,
                                         "uniqueItems": true,
                                         "type": "array",
                                         "items": {
@@ -5635,7 +5918,7 @@
                                             {
                                               "type": "string",
                                               "enum": [
-                                                "alcohol-free"
+                                                "contains-alcohol"
                                               ]
                                             },
                                             {
@@ -5666,6 +5949,18 @@
                                               "type": "string",
                                               "enum": [
                                                 "organic"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "caffeine-free"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "alcohol-free"
                                               ]
                                             }
                                           ]
@@ -6149,6 +6444,39 @@
                           "version"
                         ],
                         "properties": {
+                          "quantityLimits": {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "maximum",
+                              "perServiceMode",
+                              "dineIn",
+                              "takeaway"
+                            ],
+                            "properties": {
+                              "maximum": {
+                                "type": "integer",
+                                "nullable": true,
+                                "minimum": 1,
+                                "maximum": 1000
+                              },
+                              "perServiceMode": {
+                                "type": "boolean"
+                              },
+                              "dineIn": {
+                                "type": "integer",
+                                "nullable": true,
+                                "minimum": 1,
+                                "maximum": 1000
+                              },
+                              "takeaway": {
+                                "type": "integer",
+                                "nullable": true,
+                                "minimum": 1,
+                                "maximum": 1000
+                              }
+                            }
+                          },
                           "serviceModes": {
                             "minItems": 1,
                             "maxItems": 2,
@@ -6315,7 +6643,7 @@
                                         }
                                       },
                                       "tags": {
-                                        "maxItems": 8,
+                                        "maxItems": 9,
                                         "uniqueItems": true,
                                         "type": "array",
                                         "items": {
@@ -6335,7 +6663,7 @@
                                             {
                                               "type": "string",
                                               "enum": [
-                                                "alcohol-free"
+                                                "contains-alcohol"
                                               ]
                                             },
                                             {
@@ -6366,6 +6694,12 @@
                                               "type": "string",
                                               "enum": [
                                                 "organic"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "caffeine-free"
                                               ]
                                             }
                                           ]
@@ -6408,7 +6742,7 @@
                             }
                           },
                           "tags": {
-                            "maxItems": 8,
+                            "maxItems": 9,
                             "uniqueItems": true,
                             "type": "array",
                             "items": {
@@ -6428,7 +6762,7 @@
                                 {
                                   "type": "string",
                                   "enum": [
-                                    "alcohol-free"
+                                    "contains-alcohol"
                                   ]
                                 },
                                 {
@@ -6459,6 +6793,12 @@
                                   "type": "string",
                                   "enum": [
                                     "organic"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "caffeine-free"
                                   ]
                                 }
                               ]
@@ -6606,6 +6946,8 @@
                         "contact",
                         "accentColor",
                         "appearance",
+                        "pickupDisplayEnabled",
+                        "autoRejectAfterMinutes",
                         "pricesEnabled",
                         "orderMethodsEnabled",
                         "discountsEnabled",
@@ -7682,6 +8024,7 @@
                               "additionalProperties": false,
                               "type": "object",
                               "required": [
+                                "success",
                                 "keepPageText",
                                 "keepPageTextEn",
                                 "detailsTitle",
@@ -7710,6 +8053,108 @@
                                 "copy"
                               ],
                               "properties": {
+                                "success": {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "enabled",
+                                    "variant",
+                                    "durationSeconds",
+                                    "background",
+                                    "showLogo",
+                                    "showPickupCode",
+                                    "title",
+                                    "titleEn",
+                                    "text",
+                                    "textEn",
+                                    "continueLabel",
+                                    "continueLabelEn"
+                                  ],
+                                  "properties": {
+                                    "enabled": {
+                                      "type": "boolean"
+                                    },
+                                    "variant": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "coffee"
+                                          ]
+                                        },
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "ticket"
+                                          ]
+                                        },
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "celebration"
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    "durationSeconds": {
+                                      "minimum": 2,
+                                      "maximum": 8,
+                                      "type": "integer"
+                                    },
+                                    "background": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "dark"
+                                          ]
+                                        },
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "light"
+                                          ]
+                                        },
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "theme"
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    "showLogo": {
+                                      "type": "boolean"
+                                    },
+                                    "showPickupCode": {
+                                      "type": "boolean"
+                                    },
+                                    "title": {
+                                      "maxLength": 160,
+                                      "type": "string"
+                                    },
+                                    "titleEn": {
+                                      "maxLength": 160,
+                                      "type": "string"
+                                    },
+                                    "text": {
+                                      "maxLength": 400,
+                                      "type": "string"
+                                    },
+                                    "textEn": {
+                                      "maxLength": 400,
+                                      "type": "string"
+                                    },
+                                    "continueLabel": {
+                                      "maxLength": 100,
+                                      "type": "string"
+                                    },
+                                    "continueLabelEn": {
+                                      "maxLength": 100,
+                                      "type": "string"
+                                    }
+                                  }
+                                },
                                 "keepPageText": {
                                   "maxLength": 300,
                                   "type": "string"
@@ -8129,6 +8574,14 @@
                               }
                             }
                           }
+                        },
+                        "pickupDisplayEnabled": {
+                          "type": "boolean"
+                        },
+                        "autoRejectAfterMinutes": {
+                          "minimum": 0,
+                          "maximum": 1440,
+                          "type": "integer"
                         },
                         "pricesEnabled": {
                           "type": "boolean"
@@ -9287,7 +9740,7 @@
                                 }
                               },
                               "tags": {
-                                "maxItems": 8,
+                                "maxItems": 10,
                                 "uniqueItems": true,
                                 "type": "array",
                                 "items": {
@@ -9307,7 +9760,7 @@
                                     {
                                       "type": "string",
                                       "enum": [
-                                        "alcohol-free"
+                                        "contains-alcohol"
                                       ]
                                     },
                                     {
@@ -9338,6 +9791,18 @@
                                       "type": "string",
                                       "enum": [
                                         "organic"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "caffeine-free"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "alcohol-free"
                                       ]
                                     }
                                   ]
@@ -9617,7 +10082,7 @@
                                       }
                                     },
                                     "tags": {
-                                      "maxItems": 8,
+                                      "maxItems": 10,
                                       "uniqueItems": true,
                                       "type": "array",
                                       "items": {
@@ -9637,7 +10102,7 @@
                                           {
                                             "type": "string",
                                             "enum": [
-                                              "alcohol-free"
+                                              "contains-alcohol"
                                             ]
                                           },
                                           {
@@ -9668,6 +10133,18 @@
                                             "type": "string",
                                             "enum": [
                                               "organic"
+                                            ]
+                                          },
+                                          {
+                                            "type": "string",
+                                            "enum": [
+                                              "caffeine-free"
+                                            ]
+                                          },
+                                          {
+                                            "type": "string",
+                                            "enum": [
+                                              "alcohol-free"
                                             ]
                                           }
                                         ]
@@ -10064,7 +10541,7 @@
                               }
                             },
                             "tags": {
-                              "maxItems": 8,
+                              "maxItems": 10,
                               "uniqueItems": true,
                               "type": "array",
                               "items": {
@@ -10084,7 +10561,7 @@
                                   {
                                     "type": "string",
                                     "enum": [
-                                      "alcohol-free"
+                                      "contains-alcohol"
                                     ]
                                   },
                                   {
@@ -10115,6 +10592,18 @@
                                     "type": "string",
                                     "enum": [
                                       "organic"
+                                    ]
+                                  },
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "caffeine-free"
+                                    ]
+                                  },
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "alcohol-free"
                                     ]
                                   }
                                 ]
@@ -10394,7 +10883,7 @@
                                     }
                                   },
                                   "tags": {
-                                    "maxItems": 8,
+                                    "maxItems": 10,
                                     "uniqueItems": true,
                                     "type": "array",
                                     "items": {
@@ -10414,7 +10903,7 @@
                                         {
                                           "type": "string",
                                           "enum": [
-                                            "alcohol-free"
+                                            "contains-alcohol"
                                           ]
                                         },
                                         {
@@ -10445,6 +10934,18 @@
                                           "type": "string",
                                           "enum": [
                                             "organic"
+                                          ]
+                                        },
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "caffeine-free"
+                                          ]
+                                        },
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "alcohol-free"
                                           ]
                                         }
                                       ]
@@ -10847,7 +11348,7 @@
                             }
                           },
                           "tags": {
-                            "maxItems": 8,
+                            "maxItems": 10,
                             "uniqueItems": true,
                             "type": "array",
                             "items": {
@@ -10867,7 +11368,7 @@
                                 {
                                   "type": "string",
                                   "enum": [
-                                    "alcohol-free"
+                                    "contains-alcohol"
                                   ]
                                 },
                                 {
@@ -10898,6 +11399,18 @@
                                   "type": "string",
                                   "enum": [
                                     "organic"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "caffeine-free"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "alcohol-free"
                                   ]
                                 }
                               ]
@@ -11177,7 +11690,7 @@
                                   }
                                 },
                                 "tags": {
-                                  "maxItems": 8,
+                                  "maxItems": 10,
                                   "uniqueItems": true,
                                   "type": "array",
                                   "items": {
@@ -11197,7 +11710,7 @@
                                       {
                                         "type": "string",
                                         "enum": [
-                                          "alcohol-free"
+                                          "contains-alcohol"
                                         ]
                                       },
                                       {
@@ -11228,6 +11741,18 @@
                                         "type": "string",
                                         "enum": [
                                           "organic"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "caffeine-free"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "alcohol-free"
                                         ]
                                       }
                                     ]
@@ -11299,6 +11824,146 @@
             },
             "in": "query",
             "name": "limit",
+            "required": false
+          },
+          {
+            "schema": {
+              "minimum": 1,
+              "maximum": 1000000,
+              "type": "integer"
+            },
+            "in": "query",
+            "name": "page",
+            "required": false
+          },
+          {
+            "schema": {
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            },
+            "in": "query",
+            "name": "through",
+            "required": false
+          },
+          {
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            },
+            "in": "query",
+            "name": "q",
+            "required": false
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "pending"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "accepted"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "preparing"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "ready"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "completed"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "rejected"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "cancelled"
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "status",
+            "required": false
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "guest"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "pos"
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "source",
+            "required": false
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "dine-in"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "takeaway"
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "serviceMode",
+            "required": false
+          },
+          {
+            "schema": {
+              "format": "date",
+              "type": "string"
+            },
+            "in": "query",
+            "name": "from",
+            "required": false
+          },
+          {
+            "schema": {
+              "format": "date",
+              "type": "string"
+            },
+            "in": "query",
+            "name": "to",
             "required": false
           }
         ],
@@ -11796,7 +12461,7 @@
                             }
                           },
                           "tags": {
-                            "maxItems": 8,
+                            "maxItems": 10,
                             "uniqueItems": true,
                             "type": "array",
                             "items": {
@@ -11816,7 +12481,7 @@
                                 {
                                   "type": "string",
                                   "enum": [
-                                    "alcohol-free"
+                                    "contains-alcohol"
                                   ]
                                 },
                                 {
@@ -11847,6 +12512,18 @@
                                   "type": "string",
                                   "enum": [
                                     "organic"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "caffeine-free"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "alcohol-free"
                                   ]
                                 }
                               ]
@@ -12126,7 +12803,7 @@
                                   }
                                 },
                                 "tags": {
-                                  "maxItems": 8,
+                                  "maxItems": 10,
                                   "uniqueItems": true,
                                   "type": "array",
                                   "items": {
@@ -12146,7 +12823,7 @@
                                       {
                                         "type": "string",
                                         "enum": [
-                                          "alcohol-free"
+                                          "contains-alcohol"
                                         ]
                                       },
                                       {
@@ -12177,6 +12854,18 @@
                                         "type": "string",
                                         "enum": [
                                           "organic"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "caffeine-free"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "alcohol-free"
                                         ]
                                       }
                                     ]
@@ -12623,7 +13312,7 @@
                             }
                           },
                           "tags": {
-                            "maxItems": 8,
+                            "maxItems": 10,
                             "uniqueItems": true,
                             "type": "array",
                             "items": {
@@ -12643,7 +13332,7 @@
                                 {
                                   "type": "string",
                                   "enum": [
-                                    "alcohol-free"
+                                    "contains-alcohol"
                                   ]
                                 },
                                 {
@@ -12674,6 +13363,18 @@
                                   "type": "string",
                                   "enum": [
                                     "organic"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "caffeine-free"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "alcohol-free"
                                   ]
                                 }
                               ]
@@ -12953,7 +13654,7 @@
                                   }
                                 },
                                 "tags": {
-                                  "maxItems": 8,
+                                  "maxItems": 10,
                                   "uniqueItems": true,
                                   "type": "array",
                                   "items": {
@@ -12973,7 +13674,7 @@
                                       {
                                         "type": "string",
                                         "enum": [
-                                          "alcohol-free"
+                                          "contains-alcohol"
                                         ]
                                       },
                                       {
@@ -13004,6 +13705,18 @@
                                         "type": "string",
                                         "enum": [
                                           "organic"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "caffeine-free"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "alcohol-free"
                                         ]
                                       }
                                     ]
@@ -13395,7 +14108,7 @@
                             }
                           },
                           "tags": {
-                            "maxItems": 8,
+                            "maxItems": 10,
                             "uniqueItems": true,
                             "type": "array",
                             "items": {
@@ -13415,7 +14128,7 @@
                                 {
                                   "type": "string",
                                   "enum": [
-                                    "alcohol-free"
+                                    "contains-alcohol"
                                   ]
                                 },
                                 {
@@ -13446,6 +14159,18 @@
                                   "type": "string",
                                   "enum": [
                                     "organic"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "caffeine-free"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "alcohol-free"
                                   ]
                                 }
                               ]
@@ -13725,7 +14450,7 @@
                                   }
                                 },
                                 "tags": {
-                                  "maxItems": 8,
+                                  "maxItems": 10,
                                   "uniqueItems": true,
                                   "type": "array",
                                   "items": {
@@ -13745,7 +14470,7 @@
                                       {
                                         "type": "string",
                                         "enum": [
-                                          "alcohol-free"
+                                          "contains-alcohol"
                                         ]
                                       },
                                       {
@@ -13776,6 +14501,18 @@
                                         "type": "string",
                                         "enum": [
                                           "organic"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "caffeine-free"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "alcohol-free"
                                         ]
                                       }
                                     ]
@@ -14187,7 +14924,7 @@
                             }
                           },
                           "tags": {
-                            "maxItems": 8,
+                            "maxItems": 10,
                             "uniqueItems": true,
                             "type": "array",
                             "items": {
@@ -14207,7 +14944,7 @@
                                 {
                                   "type": "string",
                                   "enum": [
-                                    "alcohol-free"
+                                    "contains-alcohol"
                                   ]
                                 },
                                 {
@@ -14238,6 +14975,18 @@
                                   "type": "string",
                                   "enum": [
                                     "organic"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "caffeine-free"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "alcohol-free"
                                   ]
                                 }
                               ]
@@ -14517,7 +15266,7 @@
                                   }
                                 },
                                 "tags": {
-                                  "maxItems": 8,
+                                  "maxItems": 10,
                                   "uniqueItems": true,
                                   "type": "array",
                                   "items": {
@@ -14537,7 +15286,7 @@
                                       {
                                         "type": "string",
                                         "enum": [
-                                          "alcohol-free"
+                                          "contains-alcohol"
                                         ]
                                       },
                                       {
@@ -14568,6 +15317,18 @@
                                         "type": "string",
                                         "enum": [
                                           "organic"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "caffeine-free"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "alcohol-free"
                                         ]
                                       }
                                     ]
@@ -14634,6 +15395,39 @@
                           "version"
                         ],
                         "properties": {
+                          "quantityLimits": {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "maximum",
+                              "perServiceMode",
+                              "dineIn",
+                              "takeaway"
+                            ],
+                            "properties": {
+                              "maximum": {
+                                "type": "integer",
+                                "nullable": true,
+                                "minimum": 1,
+                                "maximum": 1000
+                              },
+                              "perServiceMode": {
+                                "type": "boolean"
+                              },
+                              "dineIn": {
+                                "type": "integer",
+                                "nullable": true,
+                                "minimum": 1,
+                                "maximum": 1000
+                              },
+                              "takeaway": {
+                                "type": "integer",
+                                "nullable": true,
+                                "minimum": 1,
+                                "maximum": 1000
+                              }
+                            }
+                          },
                           "serviceModes": {
                             "minItems": 1,
                             "maxItems": 2,
@@ -14800,7 +15594,7 @@
                                         }
                                       },
                                       "tags": {
-                                        "maxItems": 8,
+                                        "maxItems": 9,
                                         "uniqueItems": true,
                                         "type": "array",
                                         "items": {
@@ -14820,7 +15614,7 @@
                                             {
                                               "type": "string",
                                               "enum": [
-                                                "alcohol-free"
+                                                "contains-alcohol"
                                               ]
                                             },
                                             {
@@ -14851,6 +15645,12 @@
                                               "type": "string",
                                               "enum": [
                                                 "organic"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "caffeine-free"
                                               ]
                                             }
                                           ]
@@ -14893,7 +15693,7 @@
                             }
                           },
                           "tags": {
-                            "maxItems": 8,
+                            "maxItems": 9,
                             "uniqueItems": true,
                             "type": "array",
                             "items": {
@@ -14913,7 +15713,7 @@
                                 {
                                   "type": "string",
                                   "enum": [
-                                    "alcohol-free"
+                                    "contains-alcohol"
                                   ]
                                 },
                                 {
@@ -14944,6 +15744,12 @@
                                   "type": "string",
                                   "enum": [
                                     "organic"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "caffeine-free"
                                   ]
                                 }
                               ]
@@ -15091,6 +15897,8 @@
                         "contact",
                         "accentColor",
                         "appearance",
+                        "pickupDisplayEnabled",
+                        "autoRejectAfterMinutes",
                         "pricesEnabled",
                         "orderMethodsEnabled",
                         "discountsEnabled",
@@ -16167,6 +16975,7 @@
                               "additionalProperties": false,
                               "type": "object",
                               "required": [
+                                "success",
                                 "keepPageText",
                                 "keepPageTextEn",
                                 "detailsTitle",
@@ -16195,6 +17004,108 @@
                                 "copy"
                               ],
                               "properties": {
+                                "success": {
+                                  "additionalProperties": false,
+                                  "type": "object",
+                                  "required": [
+                                    "enabled",
+                                    "variant",
+                                    "durationSeconds",
+                                    "background",
+                                    "showLogo",
+                                    "showPickupCode",
+                                    "title",
+                                    "titleEn",
+                                    "text",
+                                    "textEn",
+                                    "continueLabel",
+                                    "continueLabelEn"
+                                  ],
+                                  "properties": {
+                                    "enabled": {
+                                      "type": "boolean"
+                                    },
+                                    "variant": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "coffee"
+                                          ]
+                                        },
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "ticket"
+                                          ]
+                                        },
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "celebration"
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    "durationSeconds": {
+                                      "minimum": 2,
+                                      "maximum": 8,
+                                      "type": "integer"
+                                    },
+                                    "background": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "dark"
+                                          ]
+                                        },
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "light"
+                                          ]
+                                        },
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "theme"
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    "showLogo": {
+                                      "type": "boolean"
+                                    },
+                                    "showPickupCode": {
+                                      "type": "boolean"
+                                    },
+                                    "title": {
+                                      "maxLength": 160,
+                                      "type": "string"
+                                    },
+                                    "titleEn": {
+                                      "maxLength": 160,
+                                      "type": "string"
+                                    },
+                                    "text": {
+                                      "maxLength": 400,
+                                      "type": "string"
+                                    },
+                                    "textEn": {
+                                      "maxLength": 400,
+                                      "type": "string"
+                                    },
+                                    "continueLabel": {
+                                      "maxLength": 100,
+                                      "type": "string"
+                                    },
+                                    "continueLabelEn": {
+                                      "maxLength": 100,
+                                      "type": "string"
+                                    }
+                                  }
+                                },
                                 "keepPageText": {
                                   "maxLength": 300,
                                   "type": "string"
@@ -16614,6 +17525,14 @@
                               }
                             }
                           }
+                        },
+                        "pickupDisplayEnabled": {
+                          "type": "boolean"
+                        },
+                        "autoRejectAfterMinutes": {
+                          "minimum": 0,
+                          "maximum": 1440,
+                          "type": "integer"
                         },
                         "pricesEnabled": {
                           "type": "boolean"
@@ -17642,7 +18561,7 @@
                                 }
                               },
                               "tags": {
-                                "maxItems": 8,
+                                "maxItems": 10,
                                 "uniqueItems": true,
                                 "type": "array",
                                 "items": {
@@ -17662,7 +18581,7 @@
                                     {
                                       "type": "string",
                                       "enum": [
-                                        "alcohol-free"
+                                        "contains-alcohol"
                                       ]
                                     },
                                     {
@@ -17693,6 +18612,18 @@
                                       "type": "string",
                                       "enum": [
                                         "organic"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "caffeine-free"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "alcohol-free"
                                       ]
                                     }
                                   ]
@@ -17972,7 +18903,7 @@
                                       }
                                     },
                                     "tags": {
-                                      "maxItems": 8,
+                                      "maxItems": 10,
                                       "uniqueItems": true,
                                       "type": "array",
                                       "items": {
@@ -17992,7 +18923,7 @@
                                           {
                                             "type": "string",
                                             "enum": [
-                                              "alcohol-free"
+                                              "contains-alcohol"
                                             ]
                                           },
                                           {
@@ -18023,6 +18954,18 @@
                                             "type": "string",
                                             "enum": [
                                               "organic"
+                                            ]
+                                          },
+                                          {
+                                            "type": "string",
+                                            "enum": [
+                                              "caffeine-free"
+                                            ]
+                                          },
+                                          {
+                                            "type": "string",
+                                            "enum": [
+                                              "alcohol-free"
                                             ]
                                           }
                                         ]
@@ -18600,7 +19543,7 @@
                             }
                           },
                           "tags": {
-                            "maxItems": 8,
+                            "maxItems": 10,
                             "uniqueItems": true,
                             "type": "array",
                             "items": {
@@ -18620,7 +19563,7 @@
                                 {
                                   "type": "string",
                                   "enum": [
-                                    "alcohol-free"
+                                    "contains-alcohol"
                                   ]
                                 },
                                 {
@@ -18651,6 +19594,18 @@
                                   "type": "string",
                                   "enum": [
                                     "organic"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "caffeine-free"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "alcohol-free"
                                   ]
                                 }
                               ]
@@ -18930,7 +19885,7 @@
                                   }
                                 },
                                 "tags": {
-                                  "maxItems": 8,
+                                  "maxItems": 10,
                                   "uniqueItems": true,
                                   "type": "array",
                                   "items": {
@@ -18950,7 +19905,7 @@
                                       {
                                         "type": "string",
                                         "enum": [
-                                          "alcohol-free"
+                                          "contains-alcohol"
                                         ]
                                       },
                                       {
@@ -18981,6 +19936,18 @@
                                         "type": "string",
                                         "enum": [
                                           "organic"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "caffeine-free"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "alcohol-free"
                                         ]
                                       }
                                     ]
@@ -19391,7 +20358,7 @@
                             }
                           },
                           "tags": {
-                            "maxItems": 8,
+                            "maxItems": 10,
                             "uniqueItems": true,
                             "type": "array",
                             "items": {
@@ -19411,7 +20378,7 @@
                                 {
                                   "type": "string",
                                   "enum": [
-                                    "alcohol-free"
+                                    "contains-alcohol"
                                   ]
                                 },
                                 {
@@ -19442,6 +20409,18 @@
                                   "type": "string",
                                   "enum": [
                                     "organic"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "caffeine-free"
+                                  ]
+                                },
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "alcohol-free"
                                   ]
                                 }
                               ]
@@ -19721,7 +20700,7 @@
                                   }
                                 },
                                 "tags": {
-                                  "maxItems": 8,
+                                  "maxItems": 10,
                                   "uniqueItems": true,
                                   "type": "array",
                                   "items": {
@@ -19741,7 +20720,7 @@
                                       {
                                         "type": "string",
                                         "enum": [
-                                          "alcohol-free"
+                                          "contains-alcohol"
                                         ]
                                       },
                                       {
@@ -19772,6 +20751,18 @@
                                         "type": "string",
                                         "enum": [
                                           "organic"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "caffeine-free"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "alcohol-free"
                                         ]
                                       }
                                     ]
@@ -20250,6 +21241,322 @@
         }
       }
     },
+    "/api/v1/admin/updates": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "enabled",
+                    "distribution",
+                    "repository",
+                    "channel",
+                    "currentVersion",
+                    "latestVersion",
+                    "releaseUrl",
+                    "image",
+                    "updateAvailable",
+                    "checkedAt",
+                    "checking",
+                    "checkFailed",
+                    "retryAfterSeconds",
+                    "state"
+                  ],
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "distribution": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "docker"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "source"
+                          ]
+                        }
+                      ]
+                    },
+                    "repository": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "channel": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "stable"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "preview"
+                          ]
+                        }
+                      ]
+                    },
+                    "currentVersion": {
+                      "type": "string"
+                    },
+                    "latestVersion": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "releaseUrl": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "image": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "updateAvailable": {
+                      "type": "boolean"
+                    },
+                    "checkedAt": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "checking": {
+                      "type": "boolean"
+                    },
+                    "checkFailed": {
+                      "type": "boolean"
+                    },
+                    "retryAfterSeconds": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "disabled"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "unconfigured"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "unchecked"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "current"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "available"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "publishing"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "no-release"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "error"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/updates/check": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "enabled",
+                    "distribution",
+                    "repository",
+                    "channel",
+                    "currentVersion",
+                    "latestVersion",
+                    "releaseUrl",
+                    "image",
+                    "updateAvailable",
+                    "checkedAt",
+                    "checking",
+                    "checkFailed",
+                    "retryAfterSeconds",
+                    "state"
+                  ],
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "distribution": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "docker"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "source"
+                          ]
+                        }
+                      ]
+                    },
+                    "repository": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "channel": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "stable"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "preview"
+                          ]
+                        }
+                      ]
+                    },
+                    "currentVersion": {
+                      "type": "string"
+                    },
+                    "latestVersion": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "releaseUrl": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "image": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "updateAvailable": {
+                      "type": "boolean"
+                    },
+                    "checkedAt": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "checking": {
+                      "type": "boolean"
+                    },
+                    "checkFailed": {
+                      "type": "boolean"
+                    },
+                    "retryAfterSeconds": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "state": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "disabled"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "unconfigured"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "unchecked"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "current"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "available"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "publishing"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "no-release"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "error"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/settings": {
       "get": {
         "responses": {
@@ -20275,6 +21582,8 @@
                   "contact",
                   "accentColor",
                   "appearance",
+                  "pickupDisplayEnabled",
+                  "autoRejectAfterMinutes",
                   "pricesEnabled",
                   "orderMethodsEnabled",
                   "discountsEnabled",
@@ -21351,6 +22660,7 @@
                         "additionalProperties": false,
                         "type": "object",
                         "required": [
+                          "success",
                           "keepPageText",
                           "keepPageTextEn",
                           "detailsTitle",
@@ -21379,6 +22689,108 @@
                           "copy"
                         ],
                         "properties": {
+                          "success": {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "enabled",
+                              "variant",
+                              "durationSeconds",
+                              "background",
+                              "showLogo",
+                              "showPickupCode",
+                              "title",
+                              "titleEn",
+                              "text",
+                              "textEn",
+                              "continueLabel",
+                              "continueLabelEn"
+                            ],
+                            "properties": {
+                              "enabled": {
+                                "type": "boolean"
+                              },
+                              "variant": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "coffee"
+                                    ]
+                                  },
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "ticket"
+                                    ]
+                                  },
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "celebration"
+                                    ]
+                                  }
+                                ]
+                              },
+                              "durationSeconds": {
+                                "minimum": 2,
+                                "maximum": 8,
+                                "type": "integer"
+                              },
+                              "background": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "dark"
+                                    ]
+                                  },
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "light"
+                                    ]
+                                  },
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "theme"
+                                    ]
+                                  }
+                                ]
+                              },
+                              "showLogo": {
+                                "type": "boolean"
+                              },
+                              "showPickupCode": {
+                                "type": "boolean"
+                              },
+                              "title": {
+                                "maxLength": 160,
+                                "type": "string"
+                              },
+                              "titleEn": {
+                                "maxLength": 160,
+                                "type": "string"
+                              },
+                              "text": {
+                                "maxLength": 400,
+                                "type": "string"
+                              },
+                              "textEn": {
+                                "maxLength": 400,
+                                "type": "string"
+                              },
+                              "continueLabel": {
+                                "maxLength": 100,
+                                "type": "string"
+                              },
+                              "continueLabelEn": {
+                                "maxLength": 100,
+                                "type": "string"
+                              }
+                            }
+                          },
                           "keepPageText": {
                             "maxLength": 300,
                             "type": "string"
@@ -21798,6 +23210,14 @@
                         }
                       }
                     }
+                  },
+                  "pickupDisplayEnabled": {
+                    "type": "boolean"
+                  },
+                  "autoRejectAfterMinutes": {
+                    "minimum": 0,
+                    "maximum": 1440,
+                    "type": "integer"
                   },
                   "pricesEnabled": {
                     "type": "boolean"
@@ -22507,6 +23927,39 @@
                   "groups"
                 ],
                 "properties": {
+                  "quantityLimits": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "maximum",
+                      "perServiceMode",
+                      "dineIn",
+                      "takeaway"
+                    ],
+                    "properties": {
+                      "maximum": {
+                        "type": "integer",
+                        "nullable": true,
+                        "minimum": 1,
+                        "maximum": 1000
+                      },
+                      "perServiceMode": {
+                        "type": "boolean"
+                      },
+                      "dineIn": {
+                        "type": "integer",
+                        "nullable": true,
+                        "minimum": 1,
+                        "maximum": 1000
+                      },
+                      "takeaway": {
+                        "type": "integer",
+                        "nullable": true,
+                        "minimum": 1,
+                        "maximum": 1000
+                      }
+                    }
+                  },
                   "serviceModes": {
                     "minItems": 1,
                     "maxItems": 2,
@@ -22673,7 +24126,7 @@
                                 }
                               },
                               "tags": {
-                                "maxItems": 8,
+                                "maxItems": 9,
                                 "uniqueItems": true,
                                 "type": "array",
                                 "items": {
@@ -22693,7 +24146,7 @@
                                     {
                                       "type": "string",
                                       "enum": [
-                                        "alcohol-free"
+                                        "contains-alcohol"
                                       ]
                                     },
                                     {
@@ -22724,6 +24177,12 @@
                                       "type": "string",
                                       "enum": [
                                         "organic"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "caffeine-free"
                                       ]
                                     }
                                   ]
@@ -22766,7 +24225,7 @@
                     }
                   },
                   "tags": {
-                    "maxItems": 8,
+                    "maxItems": 9,
                     "uniqueItems": true,
                     "type": "array",
                     "items": {
@@ -22786,7 +24245,7 @@
                         {
                           "type": "string",
                           "enum": [
-                            "alcohol-free"
+                            "contains-alcohol"
                           ]
                         },
                         {
@@ -22817,6 +24276,12 @@
                           "type": "string",
                           "enum": [
                             "organic"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "caffeine-free"
                           ]
                         }
                       ]
@@ -23045,6 +24510,39 @@
                   "groups"
                 ],
                 "properties": {
+                  "quantityLimits": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "maximum",
+                      "perServiceMode",
+                      "dineIn",
+                      "takeaway"
+                    ],
+                    "properties": {
+                      "maximum": {
+                        "type": "integer",
+                        "nullable": true,
+                        "minimum": 1,
+                        "maximum": 1000
+                      },
+                      "perServiceMode": {
+                        "type": "boolean"
+                      },
+                      "dineIn": {
+                        "type": "integer",
+                        "nullable": true,
+                        "minimum": 1,
+                        "maximum": 1000
+                      },
+                      "takeaway": {
+                        "type": "integer",
+                        "nullable": true,
+                        "minimum": 1,
+                        "maximum": 1000
+                      }
+                    }
+                  },
                   "serviceModes": {
                     "minItems": 1,
                     "maxItems": 2,
@@ -23211,7 +24709,7 @@
                                 }
                               },
                               "tags": {
-                                "maxItems": 8,
+                                "maxItems": 9,
                                 "uniqueItems": true,
                                 "type": "array",
                                 "items": {
@@ -23231,7 +24729,7 @@
                                     {
                                       "type": "string",
                                       "enum": [
-                                        "alcohol-free"
+                                        "contains-alcohol"
                                       ]
                                     },
                                     {
@@ -23262,6 +24760,12 @@
                                       "type": "string",
                                       "enum": [
                                         "organic"
+                                      ]
+                                    },
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "caffeine-free"
                                       ]
                                     }
                                   ]
@@ -23304,7 +24808,7 @@
                     }
                   },
                   "tags": {
-                    "maxItems": 8,
+                    "maxItems": 9,
                     "uniqueItems": true,
                     "type": "array",
                     "items": {
@@ -23324,7 +24828,7 @@
                         {
                           "type": "string",
                           "enum": [
-                            "alcohol-free"
+                            "contains-alcohol"
                           ]
                         },
                         {
@@ -23355,6 +24859,12 @@
                           "type": "string",
                           "enum": [
                             "organic"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "caffeine-free"
                           ]
                         }
                       ]
@@ -23466,6 +24976,98 @@
             "required": true
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/categories/reorder": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "categories"
+                ],
+                "properties": {
+                  "categories": {
+                    "minItems": 1,
+                    "maxItems": 5000,
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "sort",
+                        "color",
+                        "id"
+                      ],
+                      "properties": {
+                        "name": {
+                          "minLength": 1,
+                          "maxLength": 80,
+                          "type": "string"
+                        },
+                        "sort": {
+                          "type": "integer"
+                        },
+                        "color": {
+                          "pattern": "^#[0-9a-fA-F]{6}$",
+                          "default": "#e4ebd9",
+                          "type": "string"
+                        },
+                        "availability": {
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "additionalProperties": false,
+                            "type": "object",
+                            "required": [
+                              "days",
+                              "start",
+                              "end"
+                            ],
+                            "properties": {
+                              "days": {
+                                "minItems": 1,
+                                "maxItems": 7,
+                                "uniqueItems": true,
+                                "type": "array",
+                                "items": {
+                                  "minimum": 0,
+                                  "maximum": 6,
+                                  "type": "integer"
+                                }
+                              },
+                              "start": {
+                                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                                "type": "string"
+                              },
+                              "end": {
+                                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "id": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Default Response"

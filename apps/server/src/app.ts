@@ -1,3 +1,5 @@
+import { rejectExpiredOrders } from './acceptance-expiry.js';
+import { UpdateChecker, type UpdateOptions } from './update-checker.js';
 import Fastify, { type FastifyRequest } from 'fastify';
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
@@ -13,6 +15,7 @@ import path from 'node:path';
 import type { WebSocket } from 'ws';
 import {
   VERSION,
+  UpdateStatusSchema,
   PinSchema,
   EditLeaseSchema,
   EditOrderSchema,
@@ -31,6 +34,7 @@ import {
   DashboardSchema,
   AvailabilitySchema,
   validAvailability,
+  normalizeProductQuantityLimits,
   productOrderable,
   type Category,
   type ProductInput,
@@ -40,6 +44,8 @@ import {
   type Role,
 } from '@duckling/contracts';
 import { Store } from './db.js';
+import { orderHistory } from './history.js';
+import { StatusSchema, type HistoryQuery } from '@duckling/contracts';
 import {
   admin,
   authenticated,
@@ -79,7 +85,9 @@ export interface AppOptions {
   sourceUrl?: string;
   root?: string;
   scheduledBackups?: boolean;
+  rateLimitMax?: number;
   trustProxy?: number | false;
+  updates?: UpdateOptions;
 }
 const prefix = '/api/v1';
 const param = (r: FastifyRequest, name = 'id') => (r.params as Record<string, string>)[name];
@@ -97,6 +105,7 @@ export async function createApp(options: AppOptions) {
     const store = new Store(options.dataDir);
     failedStore = store;
     await store.migrate();
+    const updates = new UpdateChecker(store, options.updates);
     await mkdir(path.join(store.dir, 'media'), { recursive: true });
     const proxyHops = options.trustProxy || 0;
     const app = Fastify({
@@ -172,7 +181,7 @@ export async function createApp(options: AppOptions) {
           .run(new Date().toISOString(), req.principal.sessionHash);
     });
     await app.register(rateLimit, {
-      max: 180,
+      max: options.rateLimitMax ?? 180,
       timeWindow: '1 minute',
       keyGenerator: (req) => req.principal?.sessionHash ?? req.ip,
     });
@@ -368,7 +377,7 @@ export async function createApp(options: AppOptions) {
           session,
           catalog: menu,
           orders: orders.filter((o) => p.role !== 'kitchen' || o.status !== 'pending'),
-          display: pickup(),
+          display: store.settings.pickupDisplayEnabled ? pickup() : [],
         };
       },
     );
@@ -621,6 +630,18 @@ export async function createApp(options: AppOptions) {
             {
               before: Type.Optional(Type.Integer({ minimum: 1 })),
               limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, default: 30 })),
+              page: Type.Optional(Type.Integer({ minimum: 1, maximum: 1000000 })),
+              through: Type.Optional(
+                Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+              ),
+              q: Type.Optional(Type.String({ maxLength: 200 })),
+              status: Type.Optional(StatusSchema),
+              source: Type.Optional(Type.Union([Type.Literal('guest'), Type.Literal('pos')])),
+              serviceMode: Type.Optional(
+                Type.Union([Type.Literal('dine-in'), Type.Literal('takeaway')]),
+              ),
+              from: Type.Optional(Type.String({ format: 'date' })),
+              to: Type.Optional(Type.String({ format: 'date' })),
             },
             { additionalProperties: false },
           ),
@@ -628,6 +649,8 @@ export async function createApp(options: AppOptions) {
       },
       async (req) => {
         admin(req);
+        if ((req.query as Partial<HistoryQuery>).page !== undefined)
+          return orderHistory(store, req.query as HistoryQuery);
         const { before, limit = 30 } = req.query as { before?: number; limit?: number };
         const rows = store.historyPage(before, limit + 1);
         return {
@@ -858,6 +881,12 @@ export async function createApp(options: AppOptions) {
       },
     );
     app.get(`${prefix}/display`, async (req) => {
+      requireThat(
+        store.settings.pickupDisplayEnabled,
+        403,
+        'FEATURE_DISABLED',
+        'Pickup display is disabled.',
+      );
       const p = authenticated(req);
       requireThat(
         p.kind === 'display' || p.kind === 'staff',
@@ -942,6 +971,23 @@ export async function createApp(options: AppOptions) {
         return { isOpen };
       },
     );
+    app.get(
+      `${prefix}/admin/updates`,
+      { schema: { response: { 200: UpdateStatusSchema } } },
+      async (req) => {
+        admin(req);
+        return updates.status;
+      },
+    );
+    app.post(
+      `${prefix}/admin/updates/check`,
+      { schema: { response: { 200: UpdateStatusSchema } } },
+      async (req) => {
+        admin(req);
+        void updates.check();
+        return updates.status;
+      },
+    );
     app.get(`${prefix}/admin/settings`, async (req) => {
       admin(req);
       return store.settings;
@@ -983,9 +1029,16 @@ export async function createApp(options: AppOptions) {
         )
           store.sqlite.prepare('UPDATE products SET version=version+1').run();
         store.settings = settings;
+        if (!settings.pickupDisplayEnabled) {
+          store.sqlite.prepare("DELETE FROM sessions WHERE kind='display'").run();
+          store.sqlite.prepare("DELETE FROM settings WHERE key LIKE 'display:%'").run();
+        }
         store.audit(p.username!, 'settings.updated', 'venue');
       })();
       notify('settings');
+      if (!settings.pickupDisplayEnabled)
+        for (const [socket, connection] of sockets)
+          if (connection.kind === 'display') socket.close(1008, 'Pickup display disabled');
       return settings;
     });
     const categoryBody = Type.Object(
@@ -1082,6 +1135,10 @@ export async function createApp(options: AppOptions) {
             'Option IDs must be unique and selection limits valid.',
           );
           if (body.serviceModes?.length === 1) {
+            body.quantityLimits = normalizeProductQuantityLimits(
+              body,
+              store.settings.orderMethodsEnabled,
+            ).quantityLimits;
             body.groups = body.groups.map((group) => ({
               ...group,
               options: group.options.map(({ serviceModes: _, ...option }) => option),
@@ -1100,6 +1157,55 @@ export async function createApp(options: AppOptions) {
       });
     }
     registerCatalogDeletion(app, store, prefix, () => notify('catalog'));
+    app.post(
+      `${prefix}/admin/categories/reorder`,
+      {
+        schema: {
+          body: Type.Object(
+            {
+              categories: Type.Array(
+                Type.Object(
+                  { ...categoryBody.properties, id: Type.String() },
+                  { additionalProperties: false },
+                ),
+                { minItems: 1, maxItems: 5000 },
+              ),
+            },
+            { additionalProperties: false },
+          ),
+        },
+      },
+      async (req) => {
+        const actor = admin(req);
+        const { categories } = req.body as { categories: Category[] };
+        store.sqlite.transaction(() => {
+          const current = store.categories();
+          requireThat(
+            categories.length === current.length &&
+              new Set(categories.map((c) => c.id)).size === current.length &&
+              categories.every((expected) => {
+                const found = current.find((c) => c.id === expected.id);
+                return (
+                  found &&
+                  found.name === expected.name &&
+                  found.sort === expected.sort &&
+                  found.color === expected.color &&
+                  JSON.stringify(found.availability ?? []) ===
+                    JSON.stringify(expected.availability ?? [])
+                );
+              }),
+            409,
+            'CATALOG_CHANGED',
+            'The categories changed. Reload the page and try again.',
+          );
+          const update = store.sqlite.prepare('UPDATE categories SET sort=? WHERE id=?');
+          categories.forEach((category, sort) => update.run(sort, category.id));
+          store.audit(actor.username!, 'categories.reordered', 'menu');
+        })();
+        notify('catalog');
+        return { ok: true };
+      },
+    );
     app.post(
       `${prefix}/admin/products/reorder`,
       {
@@ -1415,6 +1521,12 @@ export async function createApp(options: AppOptions) {
       return { ok: true };
     });
     app.post(`${prefix}/admin/displays`, async (req) => {
+      requireThat(
+        store.settings.pickupDisplayEnabled,
+        403,
+        'FEATURE_DISABLED',
+        'Pickup display is disabled.',
+      );
       const p = staff(req),
         code = secret();
       store.sqlite
@@ -1427,6 +1539,12 @@ export async function createApp(options: AppOptions) {
       `${prefix}/displays/redeem`,
       { schema: { body: codeSchema }, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
       async (req, reply) => {
+        requireThat(
+          store.settings.pickupDisplayEnabled,
+          403,
+          'FEATURE_DISABLED',
+          'Pickup display is disabled.',
+        );
         const key = `display:${digest((req.body as { code: string }).code)}`;
         store.sqlite.transaction(() => {
           const row = store.sqlite.prepare('SELECT value FROM settings WHERE key=?').get(key) as
@@ -1470,6 +1588,14 @@ export async function createApp(options: AppOptions) {
     });
     if (options.serveAssets !== false) {
       const root = options.root ?? process.cwd();
+      for (const [url, filename] of [
+        ['/license.txt', 'LICENSE'],
+        ['/notice.txt', 'NOTICE'],
+      ]) {
+        app.get(url, async (_req, reply) =>
+          reply.type('text/plain; charset=utf-8').send(createReadStream(path.join(root, filename))),
+        );
+      }
       const webRoot = path.join(root, 'apps/web/dist'),
         operationsRoot = path.join(root, 'apps/operations/build/web');
       app.get('/source.zip', async (_req, reply) => {
@@ -1547,18 +1673,27 @@ export async function createApp(options: AppOptions) {
         notify('catalog');
     }, 1000);
     availabilityTimer.unref();
+    const expireRequests = () => {
+      for (const id of rejectExpiredOrders(store)) notify('orders', id);
+    };
+    expireRequests();
+    const acceptanceTimer = setInterval(expireRequests, 5000);
+    acceptanceTimer.unref();
     app.addHook('preClose', async () => {
       for (const socket of sockets.keys()) socket.terminate();
     });
     app.addHook('onClose', async () => {
       stopping = true;
+      await updates.stop();
       if (timer) clearInterval(timer);
       clearInterval(availabilityTimer);
+      clearInterval(acceptanceTimer);
       await scheduledBackup;
       store.close();
       await releaseLock();
     });
     await app.ready();
+    updates.start();
     if (options.scheduledBackups !== false) checkBackup();
     return { app, store, notify };
   } catch (error) {

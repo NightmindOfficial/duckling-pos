@@ -48,6 +48,12 @@ Only `preview` exists until the first stable release. To follow stable releases 
 
 ## Updates
 
+Released Docker images check for updates automatically in the background. Administration shows a notice when a newer version is ready; **Settings → System** shows the installed version, channel, last successful check, release notes and **Check for updates**. The first check starts after boot without delaying startup, then repeats hourly. Manual checks share a server-wide one-minute cooldown. A release is offered only after its published version image matches the moving GHCR channel. Stable checks exclude prereleases; preview checks follow prereleases. Failed checks retain the last verified result and do not interrupt ordering.
+
+The image carries its publishing repository, so no GitHub token or repository setting is needed for public releases. Both the GitHub repository/releases and GHCR package must be public, with outbound HTTPS access to `api.github.com` and `ghcr.io`. Source development stays offline unless `UPDATE_REPOSITORY=OWNER/REPOSITORY` is explicitly configured. Optional Docker `.env` controls: `UPDATE_CHECKS_ENABLED=false` disables checks; `UPDATE_CHANNEL=stable` or `preview` overrides the inferred channel; `UPDATE_REPOSITORY` overrides the image's repository. If you change the image channel in Compose, align `UPDATE_CHANNEL` with it. Existing deployments need no new mandatory variables.
+
+An update notice does not install anything. Use the existing Docker UI/Compose project or the guarded host script below. For an exact version pin, explicitly change the Compose image tag to the desired version before pulling; pulling the old pinned tag does not upgrade it.
+
 1. Read the release notes, including new/changed environment variables. Finish active orders and stop taking orders on all devices for the maintenance window.
 2. Download an admin backup and copy it to storage outside the Docker host. Keep the current image version so its backup can be restored with matching code.
 3. In your existing Docker UI use **pull + recreate/redeploy**, or run in the same directory/project:
