@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { useOwnerSession } from './helpers/owner';
 
 const headers = { 'x-duckling-request': '1' };
 test.use({ actionTimeout: 15000 });
@@ -6,16 +7,7 @@ let original: any;
 const categories: string[] = [];
 async function owner(page: Page) {
   await page.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
-  const info = await (await page.request.get('/api/v1/info')).json();
-  const login = await page.request.post(`/api/v1/${info.setupRequired ? 'setup' : 'login'}`, {
-    headers,
-    data: {
-      ...(info.setupRequired ? { code: 'e2e-setup-code-not-for-production' } : {}),
-      username: 'owner',
-      password: 'duckling-e2e-password-123',
-    },
-  });
-  expect(login.ok(), await login.text()).toBeTruthy();
+  await useOwnerSession(page);
   original = await (await page.request.get('/api/v1/admin/settings')).json();
   await page.request.put('/api/v1/admin/settings', {
     headers,
@@ -239,6 +231,7 @@ test('product editors reorder options and groups by drag and keyboard, then dele
   await page.getByRole('button', { name: 'Delete product', exact: true }).click();
   await page.getByRole('button', { name: 'Delete permanently', exact: true }).click();
   await expect(card).toHaveCount(0);
+  await page.locator('.category-management summary').click();
   await page.getByRole('button', { name: cat.name, exact: true }).click();
   await page.getByRole('button', { name: 'Delete category', exact: true }).click();
   const deletion = page.getByRole('dialog', { name: 'Delete category', exact: true });

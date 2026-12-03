@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { useOwnerSession } from './helpers/owner';
 const headers = { 'x-duckling-request': '1' };
 test.use({ actionTimeout: 15000 });
 let original: any,
@@ -6,16 +7,7 @@ let original: any,
 const categoryIds: string[] = [];
 async function owner(page: Page) {
   await page.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
-  const info = await (await page.request.get('/api/v1/info')).json();
-  const login = await page.request.post(`/api/v1/${info.setupRequired ? 'setup' : 'login'}`, {
-    headers,
-    data: {
-      ...(info.setupRequired ? { code: 'e2e-setup-code-not-for-production' } : {}),
-      username: 'owner',
-      password: 'duckling-e2e-password-123',
-    },
-  });
-  expect(login.ok(), await login.text()).toBeTruthy();
+  await useOwnerSession(page);
   original = await (await page.request.get('/api/v1/admin/settings')).json();
   dark = (await (await page.request.get('/api/v1/account')).json()).darkMode;
   await page.request.put('/api/v1/account/preferences', { headers, data: { darkMode: false } });
@@ -1060,6 +1052,7 @@ test('mobile cards keep overlay gaps, omit method chips, use one basket heading 
   await ctx.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
   const guest = await ctx.newPage();
   await guest.goto(invite.url);
+  await guest.getByRole('button', { name: /^Categories:/ }).click();
   await guest.getByRole('button', { name: cat.name, exact: true }).click();
   const card = guest
     .locator('.menu-category-group')
@@ -1310,9 +1303,7 @@ test('guest category selection, image gradients and collapsed unavailable alcoho
   await category.click();
   await expect(category).toHaveAttribute('aria-pressed', 'true');
   await expect(all).toHaveAttribute('aria-pressed', 'false');
-  expect(await category.evaluate((node) => getComputedStyle(node).borderTopColor)).not.toBe(
-    'rgba(0, 0, 0, 0)',
-  );
+  await expect(category).not.toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
   const live = guest.getByRole('button', { name: available.name, exact: true });
   await expect(live.locator('.food-tag-contains-alcohol svg.lucide-wine')).toHaveCount(1);
   expect(
@@ -1498,7 +1489,7 @@ test('pending POS orders show the acceptance countdown and clear it when the dea
     await route.fulfill({ response, json: data });
   });
   await ops.goto('/operations/#/orders');
-  await expect(ops.getByRole('group', { name: /Time to accept.*Auto-decline in/ })).toBeVisible({
+  await expect(ops.getByRole('group', { name: /Time to accept.*Acceptance coffee/ })).toBeVisible({
     timeout: 60000,
   });
   await expect(

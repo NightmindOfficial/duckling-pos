@@ -1,20 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
+import { useOwnerSession } from './helpers/owner';
 
 test.use({ actionTimeout: 15000 });
 const headers = { 'x-duckling-request': '1' };
 let originalSettings: any;
 async function owner(page: Page) {
   await page.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
-  const info = await (await page.request.get('/api/v1/info')).json();
-  const response = await page.request.post(`/api/v1/${info.setupRequired ? 'setup' : 'login'}`, {
-    headers,
-    data: {
-      ...(info.setupRequired ? { code: 'e2e-setup-code-not-for-production' } : {}),
-      username: 'owner',
-      password: 'duckling-e2e-password-123',
-    },
-  });
-  expect(response.ok(), await response.text()).toBeTruthy();
+  await useOwnerSession(page);
   originalSettings = await (await page.request.get('/api/v1/admin/settings')).json();
   for (const order of await (await page.request.get('/api/v1/orders')).json())
     await transition(page, order.id, 'cancelled');

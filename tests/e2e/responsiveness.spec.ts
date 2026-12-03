@@ -1,20 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
+import { useOwnerSession } from './helpers/owner';
 
 test('slow background requests do not block guest or POS input, and startup uses one snapshot', async ({
   page,
   browser,
 }, testInfo) => {
   const protection = { 'x-duckling-request': '1' };
-  const info = await (await page.request.get('/api/v1/info')).json();
-  const auth = await page.request.post(info.setupRequired ? '/api/v1/setup' : '/api/v1/login', {
-    headers: protection,
-    data: {
-      ...(info.setupRequired ? { code: 'e2e-setup-code-not-for-production' } : {}),
-      username: 'owner',
-      password: 'duckling-e2e-password-123',
-    },
-  });
-  expect(auth.ok(), await auth.text()).toBeTruthy();
+  await useOwnerSession(page);
   const currentSettings = await (await page.request.get('/api/v1/admin/settings')).json();
   expect(
     (

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { useOwnerSession } from './helpers/owner';
 test.use({ actionTimeout: 15000 });
 const headers = { 'x-duckling-request': '1' };
 let previousSettings: any;
@@ -14,16 +15,7 @@ test.afterEach(async ({ page }) => {
 });
 async function owner(page: Page) {
   await page.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
-  const info = await (await page.request.get('/api/v1/info')).json();
-  const response = await page.request.post(`/api/v1/${info.setupRequired ? 'setup' : 'login'}`, {
-    headers,
-    data: {
-      ...(info.setupRequired ? { code: 'e2e-setup-code-not-for-production' } : {}),
-      username: 'owner',
-      password: 'duckling-e2e-password-123',
-    },
-  });
-  expect(response.ok(), await response.text()).toBeTruthy();
+  await useOwnerSession(page);
   previousSettings = await (await page.request.get('/api/v1/admin/settings')).json();
   previousEspresso = (await (await page.request.get('/api/v1/catalog')).json()).products.find(
     (p: any) => p.name === 'Espresso',
@@ -158,7 +150,7 @@ test('catalog editor, invitation greeting/count, numeric codes, receipts and pau
   await operations
     .getByRole('button', { name: 'Neue Bestellung', exact: true })
     .click({ timeout: 45000 });
-  await operations.getByLabel('Verfügbarkeit', { exact: true }).click();
+  await operations.getByRole('button', { name: 'Verfügbarkeit', exact: true }).click();
   await operations
     .getByRole('button', { name: /^Espresso/ })
     .getByRole('button', { name: 'Optionen verwalten', exact: true })

@@ -1,20 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
+import { useOwnerSession } from './helpers/owner';
 
 const headers = { 'x-duckling-request': '1' };
 async function owner(page: Page) {
   await page.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
-  const info = await (await page.request.get('/api/v1/info')).json();
-  await page.goto(info.setupRequired ? '/setup' : '/login');
-  if (info.setupRequired)
-    await page.getByLabel('Setup code').fill('e2e-setup-code-not-for-production');
-  await page.getByLabel('Username', { exact: true }).fill('owner');
-  await page.getByLabel('Password', { exact: true }).fill('duckling-e2e-password-123');
-  await page
-    .getByRole('button', {
-      name: info.setupRequired ? 'Create owner account' : 'Sign in',
-      exact: true,
-    })
-    .click();
+  await useOwnerSession(page);
+  await page.goto('/admin');
   await expect(page).toHaveURL(/\/admin/);
 }
 async function settings(page: Page, patch: object) {
@@ -324,7 +315,11 @@ test('connection dialogs recover across admin, guest, tracking and Flutter witho
   });
   const tracker = await page.context().newPage();
   await tracker.goto(`/track#${result.trackingToken}`);
+  await expect(tracker.locator('.tracking-card')).toBeVisible();
   await page.context().setOffline(true);
+  // Network emulation does not reliably notify background tabs. Exercise the real event handlers.
+  for (const screen of [page, tracker, ops])
+    await screen.evaluate(() => window.dispatchEvent(new Event('offline')));
   await expect(page.getByRole('dialog', { name: 'Connection interrupted' })).toBeVisible({
     timeout: 15000,
   });
@@ -336,6 +331,8 @@ test('connection dialogs recover across admin, guest, tracking and Flutter witho
   });
   await page.screenshot({ path: 'test-results/connection-dialog.png', fullPage: true });
   await page.context().setOffline(false);
+  for (const screen of [page, tracker, ops])
+    await screen.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(page.getByRole('dialog', { name: 'Connection interrupted' })).not.toBeVisible({
     timeout: 20000,
   });
@@ -356,10 +353,12 @@ test('connection dialogs recover across admin, guest, tracking and Flutter witho
   await guest.getByRole('button', { name: 'Espresso', exact: true }).first().click();
   await guest.getByRole('dialog').getByRole('button', { name: 'Add to order' }).click();
   await guestContext.setOffline(true);
+  await guest.evaluate(() => window.dispatchEvent(new Event('offline')));
   await expect(guest.getByRole('dialog', { name: 'Connection interrupted' })).toBeVisible({
     timeout: 15000,
   });
   await guestContext.setOffline(false);
+  await guest.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(guest.getByRole('dialog', { name: 'Connection interrupted' })).not.toBeVisible({
     timeout: 20000,
   });

@@ -1,35 +1,15 @@
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
+import { useOwnerSession } from './helpers/owner';
 const protection = { 'x-duckling-request': '1' };
 test.use({ actionTimeout: 15000 });
-// Reuse a valid owner session for non-login checks, respecting the production IP login limit.
-let ownerCookies: Awaited<ReturnType<BrowserContext['cookies']>> = [];
 async function english(context: BrowserContext) {
   await context.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
 }
 async function owner(page: Page) {
   await english(page.context());
-  if (ownerCookies.length) {
-    await page.context().addCookies(ownerCookies);
-    const session = await page.request.get('/api/v1/session');
-    if (session.ok() && (await session.json()).role === 'admin') {
-      await page.goto('/admin');
-      return;
-    }
-  }
-  const info = await (await page.request.get('/api/v1/info')).json();
-  await page.goto(info.setupRequired ? '/setup' : '/login');
-  if (info.setupRequired)
-    await page.getByLabel('Setup code').fill('e2e-setup-code-not-for-production');
-  await page.getByLabel('Username', { exact: true }).fill('owner');
-  await page.getByLabel('Password', { exact: true }).fill('duckling-e2e-password-123');
-  await page
-    .getByRole('button', {
-      name: info.setupRequired ? 'Create owner account' : 'Sign in',
-      exact: true,
-    })
-    .click();
+  await useOwnerSession(page);
+  await page.goto('/admin');
   await expect(page).toHaveURL(/\/admin/);
-  ownerCookies = await page.context().cookies();
 }
 async function invite(page: Page) {
   return await (
@@ -179,7 +159,6 @@ test('Unicode team names, PIN login in admin and Flutter, avatar logout and POS 
   for (const [i, digit] of [...'581947'].entries())
     await page.getByLabel(`PIN digit ${i + 1}`, { exact: true }).fill(digit);
   await expect(page).toHaveURL(/\/admin/);
-  ownerCookies = await page.context().cookies();
   const staffContext = await browser.newContext({ viewport: { width: 1024, height: 768 } });
   const staff = await staffContext.newPage();
   await staff.goto('/operations/');
@@ -190,7 +169,7 @@ test('Unicode team names, PIN login in admin and Flutter, avatar logout and POS 
   for (const digit of '483726')
     await staff.getByRole('button', { name: digit, exact: true }).click();
   await expect(staff.getByRole('button', { name: /^Konto Mäx Müller/ })).toBeVisible();
-  await staff.getByLabel('Verfügbarkeit', { exact: true }).click();
+  await staff.getByRole('button', { name: 'Verfügbarkeit', exact: true }).click();
   await staff.getByRole('button', { name: 'Espresso', exact: true }).click();
   await expect
     .poll(async () => {
@@ -200,7 +179,7 @@ test('Unicode team names, PIN login in admin and Flutter, avatar logout and POS 
     .toBe(false);
   await staff.screenshot({ path: 'test-results/pos-availability.png', fullPage: true });
   await staff.getByRole('button', { name: 'Espresso', exact: true }).click();
-  await staff.getByLabel('Verfügbarkeit', { exact: true }).click();
+  await staff.getByRole('button', { name: 'Verfügbarkeit', exact: true }).click();
   await staff.getByRole('button', { name: /^Konto/ }).hover();
   const signOut = staff.getByRole('button', { name: 'Abmelden', exact: true });
   await signOut.focus();
