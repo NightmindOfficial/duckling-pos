@@ -1,28 +1,107 @@
-# Operating Duckling
+# Hosting and operating Duckling
 
-## Production with Docker Compose
+## Install a published image
 
-Install Docker Engine and Compose on your own Linux host. Point a hostname to that host and make ports 80 and 443 reachable for Caddy's certificate issuance. A local host must remain reachable by that same hostname inside the café network if local operation during an Internet outage is required; configure local DNS accordingly.
+Use a permanent project directory on a Docker host with Compose v2. No Node.js, Flutter, source checkout or release rebuild is needed. From this repository's **Releases** page, either extract the deployment ZIP, or download `compose.local.yaml` and `env.example`. Published files already contain `ghcr.io/<your-owner>/<your-repository>:preview` (release candidates) or `:stable` (stable releases). The publisher fills the address automatically.
 
-Copy `.env.example` to `.env` and set `DOMAIN=coffee.example.com`. The production Compose file sets the HTTPS origin and secure cookies from this hostname. Then run:
-
-```sh
-docker compose up -d --build
-docker compose logs app
-```
-
-Open `https://coffee.example.com`. The first-run page asks for the one-time setup code from the app logs and an owner username/password. The code is also in `/data/.setup-code` until setup succeeds. A small editable starter menu is installed with the owner account. Setup cannot run again while an owner exists.
-
-Use separate browser profiles/devices for staff, guests and the pickup display. Signing in or redeeming a link changes the session in that browser profile.
-
-## Local evaluation
+For a fresh local evaluation, copy the environment example to `.env` once, then:
 
 ```sh
-docker compose -f compose.local.yaml up -d --build
+docker compose -f compose.local.yaml up -d --wait
 docker compose -f compose.local.yaml logs app
 ```
 
-Open `http://localhost:8080`. This configuration binds only to loopback and deliberately uses non-secure local cookies. It is for local evaluation, not an Internet-facing endpoint.
+Open [localhost:8080](http://localhost:8080). Create your owner using the one-time code from the logs. No default password is shipped. The code is also `/data/.setup-code` until setup succeeds. A small editable starter menu is installed with the owner.
+
+Local mode binds only to `127.0.0.1`. Its built release server uses the local HTTP/cookie configuration; it is not an Internet-facing setup. For tablets/phones and guest access, use HTTPS with a certificate the devices trust. Some browser features require a secure context; changing the bind address alone does not provide HTTPS.
+
+For Portainer, Dockge, NAS Docker project managers or another existing UI, import the downloaded Compose file and load the `.env` values in that project's configuration. Use its pull/redeploy action for updates. Keep the existing project/stack name and verify the same volume remains mounted at `/data`. Do not create a second project to update the first one. These are ordinary Compose files; there is no integration-specific Docker socket in the app.
+
+## HTTPS with Caddy
+
+Use the deployment ZIP so `compose.yaml` and `deploy/Caddyfile` keep their relative paths. Set `DOMAIN=coffee.example.com` in `.env`, point DNS to the host and make ports 80/443 reachable for Caddy's certificate issuance. Then:
+
+```sh
+docker compose up -d --wait
+docker compose logs app
+```
+
+Open `https://coffee.example.com`. This configuration exposes Caddy while the application remains on the private container network, with production HTTPS validation, secure cookies and one trusted proxy hop.
+
+A local host must remain reachable by that hostname from the cafe network if operation during an Internet outage is required. Configure local DNS accordingly. For an existing trusted reverse proxy/tunnel, adapt the proxy/network deployment deliberately: the external `PUBLIC_ORIGIN`, secure cookies and trusted proxy count must match. Do not expose the application port directly to the Internet.
+
+Use separate browser profiles/devices for staff, guests and the pickup display; signing in or redeeming a link changes that profile's session.
+
+## Images and configuration
+
+| Setting          | Meaning                                                                                         |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| `DOMAIN`         | Hostname for the HTTPS Compose file; required there                                             |
+| `HOST_BIND_IP`   | Local Compose host bind; default `127.0.0.1`                                                    |
+| `HOST_PORT`      | Local Compose host port; default `8080`                                                         |
+| `PUBLIC_ORIGIN`  | Local Compose browser origin; default `http://localhost:8080`; match the actual address/port    |
+| Image in Compose | Literal GHCR address generated for your repository; use `stable`, `preview` or an exact version |
+
+HTTPS mode derives its origin and secure cookies from `DOMAIN`; local-only HTTP settings do not override it. `deploy/.env.example` is the Docker template; the root `.env.example` is for Node/Vite development. A running container uses `/data` for SQLite, media, secrets and backups, independently of the host's source `data` folder.
+
+Only `preview` exists until the first stable release. To follow stable releases afterwards, change the image suffix in your installed Compose file from `:preview` to `:stable` during an intentional update. Use `:1.0.0-rc.6` (or another exact version) to pin. Version tags are never republished with different content. Moving channels are promoted only after their matching GitHub Release is published.
+
+## Updates
+
+Released Docker images check for updates automatically in the background. Administration shows a notice when a newer version is ready; **Settings → System** shows the installed version, channel, last successful check, release notes and **Check for updates**. The first check starts after boot without delaying startup, then repeats hourly. Manual checks share a server-wide one-minute cooldown. A release is offered only after its published version image matches the moving GHCR channel. Stable checks exclude prereleases; preview checks follow prereleases. Failed checks retain the last verified result and do not interrupt ordering.
+
+The image carries its publishing repository, so no GitHub token or repository setting is needed for public releases. Both the GitHub repository/releases and GHCR package must be public, with outbound HTTPS access to `api.github.com` and `ghcr.io`. Source development stays offline unless `UPDATE_REPOSITORY=OWNER/REPOSITORY` is explicitly configured. Optional Docker `.env` controls: `UPDATE_CHECKS_ENABLED=false` disables checks; `UPDATE_CHANNEL=stable` or `preview` overrides the inferred channel; `UPDATE_REPOSITORY` overrides the image's repository. If you change the image channel in Compose, align `UPDATE_CHANNEL` with it. Existing deployments need no new mandatory variables.
+
+An update notice does not install anything. Use the existing Docker UI/Compose project or the guarded host script below. For an exact version pin, explicitly change the Compose image tag to the desired version before pulling; pulling the old pinned tag does not upgrade it.
+
+1. Read the release notes, including new/changed environment variables. Finish active orders and stop taking orders on all devices for the maintenance window.
+2. Download an admin backup and copy it to storage outside the Docker host. Keep the current image version so its backup can be restored with matching code.
+3. In your existing Docker UI use **pull + recreate/redeploy**, or run in the same directory/project:
+
+   ```sh
+   docker compose pull
+   docker compose up -d --wait
+   ```
+
+   Add `-f compose.local.yaml` to both commands for local mode. Pull/up is the normal update route; restarting a container does not install a new image. Named volumes survive recreation. See [Compose up](https://docs.docker.com/reference/cli/docker/compose/up/).
+
+4. Confirm `/health` and `/api/v1/info`, login, the menu and an example order. Reload open browser tabs after the server changes.
+
+Keep your `.env`, Compose project name and `duckling-data` volume. Never run `docker compose down -v` as an update step: it deletes the database volume. Pulling a channel does not overwrite your Compose/environment files or install new template settings. Apply documented configuration changes yourself. The first GHCR package must be made public by the maintainer; a private package requires authentication.
+
+### Guarded Linux host updater
+
+Starting with rc.6, the downloaded `update.sh` offers an optional guarded update. Requirements: Docker Compose v2, POSIX shell and `flock` (util-linux). Run it from your **existing** deployment directory with its actual Compose project name (visible in your Docker UI or `docker compose ls`):
+
+```sh
+# Check/download only; no service stop or installation:
+sh update.sh YOUR_EXISTING_PROJECT
+# Explicitly install in a maintenance window:
+sh update.sh YOUR_EXISTING_PROJECT --apply
+# Local Compose variant:
+DUCKLING_COMPOSE_FILE=compose.local.yaml sh update.sh YOUR_EXISTING_PROJECT --apply
+```
+
+The script validates the existing container/source/version, refuses downgrades or different bytes at the same version, downloads the candidate and binds its registry digest. With `--apply`, it stops the old app, exclusively checks for unfinished orders using the **old image**, and backs up the old schema/media before any new migrations. If that check/backup fails, the old container is restarted without replacing it. New orders cannot arrive while the app is stopped. The backup path is printed; copy that ZIP to separate storage.
+
+Once replacement begins, no automatic code/database rollback occurs: migrations may have run. A failed health wait leaves the new state available for inspection. Check logs and restore deliberately using the matching backup/image if needed. This is a brief maintenance update, not a zero-downtime deployment. Clients show reconnect UI during the interruption.
+
+There is no scheduling by default. You may explicitly schedule the `--apply` command on the host, but it still refuses unfinished orders. The app never receives a Docker socket. The script uses one Compose file (choose with `DUCKLING_COMPOSE_FILE`); deployments with custom multi-file overlays should use their own reviewed pull/redeploy procedure. Initial upgrades from rc.5 lack the new image labels/CLI: use an admin backup and manual pull/redeploy once before using the helper.
+
+## Upgrade an existing source-built Docker installation
+
+Preserve the previous service keys (`app`, `proxy`) and volume keys (`duckling-data`, `caddy-data`, `caddy-config`) and the **same project name**. Download the release's Compose files instead of the repository placeholders; retain your `.env`. Back up via admin before the first switch from a locally built rc.5 image to GHCR. Pull and redeploy; confirm setup is **not** requested again. If it is, stop and check the volume/project mapping rather than creating another owner.
+
+For ongoing source builds, add the optional overlay:
+
+```sh
+# Local evaluation from a complete source checkout:
+docker compose -f compose.local.yaml -f compose.build.yaml up -d --build --wait
+# HTTPS from a complete source checkout:
+docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait
+```
+
+The generated deployment ZIP intentionally contains no local-build dependency. Custom source-built images must bundle the exact corresponding source at `/source.zip` or an equivalent `SOURCE_URL`.
 
 ## Daily use
 
@@ -58,12 +137,12 @@ For local source development:
 npm run restore -w @duckling/server -- /absolute/path/backup.zip /absolute/path/data
 ```
 
-## Updates and troubleshooting
+## Troubleshooting
 
-- Back up before updating. Rebuild with the chosen Git release tag, then `docker compose up -d --build`.
-- `/health` confirms database connectivity; the Compose proxy waits for the app to become healthy. Browser clients use `/api/v1/health` through the API proxy. Both return JSON and are exempt from the API request budget.
-- If a connection dialog persists during development, restart `npm run dev` after updating the Vite configuration, then reload the browser. Opening `/api/v1/health` on the same browser origin must return `{"ok":true}`, not the application's HTML. An OS/browser offline indicator alone does not prove that a local/LAN server is unreachable.
-- Logs describe server faults without request bodies, cookies or tracking tokens. Order changes have an audit trail visible through the admin API.
-- A saved cart is not a confirmed order. When a checkout response is uncertain, use **Check order again**; it safely reuses the original request.
-- A lost server connection stops new confirmed actions. Keep the server's data volume on local disk, not a network filesystem.
-- `SOURCE_URL` defaults to `/source.zip`, the source archive bundled into the image. Rebuild the image after modifying source so the downloadable archive matches the running version.
+- `/health` confirms database connectivity; the proxy waits for app health. Browser clients use `/api/v1/health` through the API proxy. Both return JSON and are outside the API request budget.
+- A persistent development connection dialog: restart `npm run dev` after Vite configuration changes, then reload. `/api/v1/health` on the browser's origin must return `{"ok":true}`, not SPA HTML. An OS offline flag alone does not prove a local/LAN server is unreachable.
+- `docker compose logs --tail=100 app` shows faults. Do not include credentials, setup codes, private tracking URLs or customer data in reports.
+- A saved cart is not a confirmed order. For an uncertain checkout use **Check order again**, which reuses its original idempotency key.
+- Keep SQLite on local disk, not a network filesystem. A lost connection stops confirmed actions and the UI reconnects automatically.
+- A failed migration/start needs logs and the pre-update backup. An older image alone is not a rollback for a newer database schema.
+- `SOURCE_URL` defaults to the exact source archive bundled into the image. Rebuild that archive after source changes.

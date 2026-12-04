@@ -1,0 +1,1 @@
+ALTER TABLE order_edits ADD COLUMN mode TEXT NOT NULL DEFAULT 'edit';

@@ -31,6 +31,15 @@ test('development proxy reaches health from React and Flutter, even without Inte
       expect(response.headers()['content-type']).toContain('application/json');
       expect(await response.json()).toEqual({ ok: true });
     }
+    for (const [route, title] of [
+      ['/license.txt', 'Duckling POS Source-Available License 1.0'],
+      ['/notice.txt', 'Duckling POS'],
+    ]) {
+      const response = await page.request.get(`${origin}${route}`);
+      expect(response.status()).toBe(200);
+      expect(response.headers()['content-type']).toContain('text/plain');
+      expect(await response.text()).toContain(title);
+    }
     // OS Internet indicators can be false while a self-hosted LAN server is reachable.
     await context.addInitScript(() =>
       Object.defineProperty(navigator, 'onLine', { get: () => false }),
@@ -58,18 +67,17 @@ test('development proxy reaches health from React and Flutter, even without Inte
         operations.getByRole('radio', { name: 'PIN-Schnellanmeldung', exact: true }),
       ).toBeVisible({ timeout: 45000 });
       expect((await health).ok()).toBe(true);
-      await expect(operations.getByText('Verbindung unterbrochen', { exact: true })).toHaveCount(0);
+      await expect(operations.getByText(/^Verbindung unterbrochen/)).toHaveCount(0);
       await context.setOffline(true);
       await expect(page.locator('.connection-dialog')).toBeVisible({ timeout: 15000 });
-      await expect(operations.getByText('Verbindung unterbrochen', { exact: true })).toBeVisible({
+      await expect(operations.getByText(/^Verbindung unterbrochen/)).toBeVisible({
         timeout: 15000,
       });
       await context.setOffline(false);
       await expect(page.locator('.connection-dialog')).not.toBeVisible({ timeout: 15000 });
-      await expect(operations.getByText('Verbindung unterbrochen', { exact: true })).toHaveCount(
-        0,
-        { timeout: 20000 },
-      );
+      await expect(operations.getByText(/^Verbindung unterbrochen/)).toHaveCount(0, {
+        timeout: 20000,
+      });
     } finally {
       await operations.close();
     }

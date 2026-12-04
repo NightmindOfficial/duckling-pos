@@ -1,3 +1,8 @@
+import 'features/controls/controls_screen.dart';
+import 'core/hover_account_menu.dart';
+import 'core/license_dialog.dart';
+import 'core/connection_overlay.dart';
+import 'features/pos/account_dialog.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -53,10 +58,15 @@ class _DucklingAppState extends State<DucklingApp> {
   bool loading = true;
   String? _accent;
   ThemeData? _theme;
-  ThemeData themeFor(String? accent) {
-    if (_theme == null || accent != _accent) {
+  bool? _dark;
+  ThemeData themeFor(String? accent, bool dark) {
+    if (_theme == null || accent != _accent || dark != _dark) {
       _accent = accent;
-      _theme = ducklingTheme(accent == null ? green : productColor(accent));
+      _dark = dark;
+      _theme = ducklingTheme(
+        accent == null ? green : productColor(accent),
+        dark,
+      );
     }
     return _theme!;
   }
@@ -65,6 +75,9 @@ class _DucklingAppState extends State<DucklingApp> {
   void initState() {
     super.initState();
     initialFragment = Uri.base.fragment;
+    setSoundEnabled(
+      widget.preferences.getBool('duckling.soundEnabled') ?? true,
+    );
     installSoundUnlock(
       onReady: () {
         if (mounted) setState(() {});
@@ -112,55 +125,36 @@ class _DucklingAppState extends State<DucklingApp> {
       ],
       child: Builder(
         builder: (context) {
-          final appearance = context.select<SessionCubit, (String?, String?)>(
-            (c) => (c.state.settings?.name, c.state.settings?.accentColor),
-          );
+          final appearance = context
+              .select<SessionCubit, (String?, String?, bool, String)>(
+                (c) => (
+                  c.state.settings?.name,
+                  c.state.settings?.accentColor,
+                  c.state.session?.darkMode ?? false,
+                  c.state.settings?.smallLogo ?? '',
+                ),
+              );
+          setBrandIcon(appearance.$4);
           return MaterialApp(
             title: 'Operations · ${appearance.$1 ?? 'POS'}',
             initialRoute: '/',
             debugShowCheckedModeBanner: false,
-            theme: themeFor(appearance.$2),
+            theme: themeFor(appearance.$2, appearance.$3),
             locale: Locale(language),
             supportedLocales: const [Locale('de'), Locale('en')],
             localizationsDelegates: GlobalMaterialLocalizations.delegates,
-            builder: (context, child) => Stack(
-              children: [
-                child!,
-                if (context.select<SessionCubit, bool>(
-                  (c) => c.state.unreachable,
-                )) ...[
-                  const ModalBarrier(dismissible: false, color: Colors.black54),
-                  PopScope(
-                    canPop: false,
-                    child: Center(
-                      child: AlertDialog(
-                        title: Text(tr(context, 'Connection interrupted')),
-                        content: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const CircularProgressIndicator(),
-                            const SizedBox(height: 24),
-                            Text(
-                              tr(
-                                context,
-                                'The server is currently unreachable. We are reconnecting automatically. Please keep this window open; your current entries will stay here.',
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            Text(tr(context, 'Reconnecting…')),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+            builder: (context, child) => ConnectionOverlay(
+              disconnected: context.select<SessionCubit, bool>(
+                (c) => c.state.unreachable,
+              ),
+              child: child!,
             ),
             home: loading || appearance.$1 == null
                 ? const Scaffold(
                     body: Center(child: CircularProgressIndicator()),
                   )
                 : OperationsShell(
+                    preferences: widget.preferences,
                     initialFragment: initialFragment,
                     language: language,
                     toggleLanguage: () {
@@ -179,11 +173,13 @@ class _DucklingAppState extends State<DucklingApp> {
 }
 
 class OperationsShell extends StatefulWidget {
+  final SharedPreferences preferences;
   final String initialFragment;
   final String language;
   final VoidCallback toggleLanguage;
   const OperationsShell({
     super.key,
+    required this.preferences,
     required this.initialFragment,
     required this.language,
     required this.toggleLanguage,
@@ -194,20 +190,39 @@ class OperationsShell extends StatefulWidget {
 
 class _OperationsShellState extends State<OperationsShell> {
   late String mode;
-  bool sound = true;
+  late bool sound;
   bool immersive = isFullscreen();
+  bool savingTheme = false;
   StreamSubscription<bool>? fullscreenSubscription;
+  Timer? toastDismiss;
   @override
   void initState() {
     super.initState();
     mode = widget.initialFragment.replaceFirst('/', '');
+    sound = widget.preferences.getBool('duckling.soundEnabled') ?? true;
     fullscreenSubscription = fullscreenChanges().listen((value) {
       if (mounted) setState(() => immersive = value);
     });
   }
 
+  Future<void> toggleTheme() async {
+    setState(() => savingTheme = true);
+    try {
+      await context.read<OperationsRepository>().setDarkMode(!isDark(context));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => savingTheme = false);
+    }
+  }
+
   @override
   void dispose() {
+    toastDismiss?.cancel();
     fullscreenSubscription?.cancel();
     super.dispose();
   }
@@ -236,22 +251,35 @@ class _OperationsShellState extends State<OperationsShell> {
         return LoginScreen(pairingCode: mode.substring(5));
       }
       final chef = snapshot.session!.role == 'kitchen';
+      final displayEnabled = snapshot.settings?.pickupDisplayEnabled ?? true;
+      final requested = mode == 'display' && !displayEnabled
+          ? (chef ? 'kitchen' : 'pos')
+          : mode;
       final selected = chef
-          ? (mode == 'display' ? 'display' : 'kitchen')
-          : ['pos', 'orders', 'kitchen', 'display'].contains(mode)
-          ? mode
+          ? (requested == 'display' ? 'display' : 'kitchen')
+          : [
+              'pos',
+              'orders',
+              'kitchen',
+              'display',
+              'controls',
+            ].contains(requested)
+          ? requested
           : 'pos';
       final modes = [
         if (!chef) ('pos', Icons.point_of_sale_outlined, 'New order'),
         if (!chef) ('orders', Icons.receipt_long_outlined, 'Orders'),
         ('kitchen', Icons.coffee_outlined, 'Kitchen'),
-        ('display', Icons.tv_outlined, 'Pickup display'),
+        if (displayEnabled) ('display', Icons.tv_outlined, 'Pickup display'),
+        if (!chef) ('controls', Icons.tune, 'Operations controls'),
       ];
       final size = MediaQuery.sizeOf(context),
           mobile = size.width < 700,
-          extended = size.width >= 1280;
+          extended =
+              size.width >= 1280 &&
+              snapshot.settings?.appearance.pos.navigation != 'compact';
       final pending = snapshot.orders
-          .where((o) => o.status == 'pending')
+          .where((o) => o.status == 'pending' || o.pendingAddition != null)
           .length;
       final kitchenCount = snapshot.orders
           .where((o) => ['accepted', 'preparing', 'ready'].contains(o.status))
@@ -303,7 +331,7 @@ class _OperationsShellState extends State<OperationsShell> {
                         item.$2,
                         color: active
                             ? Theme.of(context).colorScheme.primary
-                            : ink,
+                            : inkOf(context),
                         size: 24,
                       ),
                     ),
@@ -319,7 +347,7 @@ class _OperationsShellState extends State<OperationsShell> {
                             fontWeight: active
                                 ? FontWeight.w600
                                 : FontWeight.w400,
-                            color: ink,
+                            color: inkOf(context),
                           ),
                         ),
                       ),
@@ -338,8 +366,8 @@ class _OperationsShellState extends State<OperationsShell> {
             Container(
               height: 76,
               padding: EdgeInsets.symmetric(horizontal: mobile ? 14 : 24),
-              decoration: const BoxDecoration(
-                border: Border(bottom: BorderSide(color: line)),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: lineOf(context))),
               ),
               child: Row(
                 children: [
@@ -354,6 +382,12 @@ class _OperationsShellState extends State<OperationsShell> {
                       ),
                     ),
                   ),
+                  if (!mobile &&
+                      snapshot.settings?.appearance.pos.showClock == true)
+                    const Padding(
+                      padding: EdgeInsets.only(right: 18),
+                      child: StaffClock(),
+                    ),
                   if (!mobile) ...[
                     Icon(
                       snapshot.connected ? Icons.circle : Icons.wifi_off,
@@ -368,7 +402,7 @@ class _OperationsShellState extends State<OperationsShell> {
                         context,
                         snapshot.connected ? 'Live' : 'Reconnecting…',
                       ),
-                      style: const TextStyle(color: muted, fontSize: 12),
+                      style: TextStyle(color: mutedOf(context), fontSize: 12),
                     ),
                     const SizedBox(width: 14),
                   ],
@@ -397,52 +431,51 @@ class _OperationsShellState extends State<OperationsShell> {
                       } else {
                         sound = !sound;
                         setSoundEnabled(sound);
-                        if (sound) await prepareSound();
+                        widget.preferences.setBool(
+                          'duckling.soundEnabled',
+                          sound,
+                        );
+                        if (sound) {
+                          try {
+                            await prepareSound();
+                          } catch (_) {}
+                        }
                       }
                       if (mounted) setState(() {});
                     },
                   ),
-                  PopupMenuButton<String>(
-                    tooltip: tr(context, 'Account'),
-                    onSelected: (_) =>
-                        unawaited(context.read<SessionCubit>().logout()),
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: 'logout',
-                        child: Row(
-                          children: [
-                            const Icon(Icons.logout, size: 18),
-                            const SizedBox(width: 10),
-                            Text(tr(context, 'Sign out')),
-                          ],
-                        ),
+                  if (mobile)
+                    IconButton(
+                      tooltip: tr(
+                        context,
+                        isDark(context)
+                            ? 'Switch to light mode'
+                            : 'Switch to dark mode',
                       ),
-                    ],
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 10,
-                        horizontal: 8,
+                      icon: Icon(
+                        isDark(context)
+                            ? Icons.light_mode_outlined
+                            : Icons.dark_mode_outlined,
                       ),
-                      child: Row(
-                        children: [
-                          if (!mobile)
-                            Text(
-                              snapshot.session!.username ?? '',
-                              style: const TextStyle(fontSize: 14),
-                            ),
-                          const SizedBox(width: 10),
-                          CircleAvatar(
-                            radius: 18,
-                            child: Text(
-                              (snapshot.session!.username ?? '?')
-                                  .characters
-                                  .first
-                                  .toUpperCase(),
-                            ),
-                          ),
-                        ],
+                      onPressed: savingTheme ? null : toggleTheme,
+                    ),
+                  HoverAccountMenu(
+                    license: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => AppLicenseDialog(
+                        api: context.read<OperationsRepository>().api,
                       ),
                     ),
+                    username: snapshot.session!.username ?? '',
+                    compact: mobile,
+                    account: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => AccountDialog(
+                        api: context.read<OperationsRepository>().api,
+                      ),
+                    ),
+                    logout: () =>
+                        unawaited(context.read<SessionCubit>().logout()),
                   ),
                 ],
               ),
@@ -452,6 +485,7 @@ class _OperationsShellState extends State<OperationsShell> {
               'orders' => const KitchenScreen(allOrders: true),
               'kitchen' => const KitchenScreen(),
               'display' => const DisplayScreen(),
+              'controls' => const ControlsScreen(),
               _ => const PosScreen(),
             },
           ),
@@ -464,32 +498,70 @@ class _OperationsShellState extends State<OperationsShell> {
               .where((alert) => !chef || alert.order.status != 'pending')
               .toList();
           if (incoming.isEmpty) return;
-          final priority = incoming.where(
-            (a) => ['cancelled', 'rejected'].contains(a.action),
-          );
-          final alert = priority.isNotEmpty ? priority.first : incoming.first;
-          if (sound) playChime(alert.action);
+          var alert = incoming.first;
+          for (final action in [
+            'rejected',
+            'cancelled',
+            'acceptance-urgent',
+            'overdue',
+            'acceptance-expiring',
+            'expiring',
+          ]) {
+            final matching = incoming.where((event) => event.action == action);
+            if (matching.isNotEmpty) {
+              alert = matching.first;
+              break;
+            }
+          }
+          final audible = incoming
+              .where((event) => !['ready', 'completed'].contains(event.action))
+              .toList();
+          if (sound && audible.isNotEmpty) {
+            playChime(
+              audible.any((event) => event.action == 'acceptance-urgent')
+                  ? 'acceptance-urgent'
+                  : audible.any((event) => event.action == 'overdue')
+                  ? 'overdue'
+                  : audible.any(
+                      (event) => event.action == 'acceptance-expiring',
+                    )
+                  ? 'acceptance-expiring'
+                  : audible.any((event) => event.action == 'expiring')
+                  ? 'expiring'
+                  : audible.first.action,
+            );
+          }
           if (selected != 'pos') return;
-          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          toastDismiss?.cancel();
+          ScaffoldMessenger.of(context).removeCurrentSnackBar();
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               behavior: SnackBarBehavior.floating,
-              duration: const Duration(seconds: 8),
-              backgroundColor: ink,
+              duration: const Duration(seconds: 4),
               content: Text(
                 '${tr(context, alert.action == 'created'
                     ? 'New order received'
                     : alert.action == 'edited'
                     ? 'Order updated'
-                    : statusLabel(alert.order.status))}: ${incoming.map((a) => "#${a.order.number.toString().padLeft(3, '0')}").join(' · ')}',
+                    : alert.action == 'acceptance-expiring'
+                    ? 'Acceptance due soon'
+                    : alert.action == 'acceptance-urgent'
+                    ? 'Acceptance deadline imminent'
+                    : alert.action == 'expiring'
+                    ? tr(context, 'Order due soon')
+                    : alert.action == 'overdue'
+                    ? tr(context, 'Order overdue')
+                    : statusLabel(alert.order.status))}: ${incoming.map((a) => a.order.pickupLabel).join(' · ')}',
               ),
               action: SnackBarAction(
                 label: tr(context, 'View'),
-                textColor: const Color(0xfff6d997),
                 onPressed: () => select(chef ? 'kitchen' : 'orders'),
               ),
             ),
           );
+          toastDismiss = Timer(const Duration(seconds: 4), () {
+            if (mounted) ScaffoldMessenger.of(context).hideCurrentSnackBar();
+          });
         },
         child: Scaffold(
           bottomNavigationBar: mobile
@@ -525,9 +597,11 @@ class _OperationsShellState extends State<OperationsShell> {
                   children: [
                     Container(
                       width: extended ? 240 : 80,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        border: Border(right: BorderSide(color: line)),
+                      decoration: BoxDecoration(
+                        color: surfaceOf(context),
+                        border: Border(
+                          right: BorderSide(color: lineOf(context)),
+                        ),
                       ),
                       child: Column(
                         children: [
@@ -549,6 +623,20 @@ class _OperationsShellState extends State<OperationsShell> {
                               tooltip: tr(context, 'Open administration'),
                               icon: const Icon(Icons.settings_outlined),
                             ),
+                          IconButton(
+                            tooltip: tr(
+                              context,
+                              isDark(context)
+                                  ? 'Switch to light mode'
+                                  : 'Switch to dark mode',
+                            ),
+                            icon: Icon(
+                              isDark(context)
+                                  ? Icons.light_mode_outlined
+                                  : Icons.dark_mode_outlined,
+                            ),
+                            onPressed: savingTheme ? null : toggleTheme,
+                          ),
                           TextButton(
                             onPressed: widget.toggleLanguage,
                             child: Text(widget.language.toUpperCase()),
@@ -557,9 +645,9 @@ class _OperationsShellState extends State<OperationsShell> {
                             padding: const EdgeInsets.only(bottom: 18),
                             child: Text(
                               productVersion,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 10,
-                                color: muted,
+                                color: mutedOf(context),
                               ),
                             ),
                           ),
@@ -573,6 +661,38 @@ class _OperationsShellState extends State<OperationsShell> {
       );
     },
   );
+}
+
+class StaffClock extends StatefulWidget {
+  const StaffClock({super.key});
+  @override
+  State<StaffClock> createState() => _StaffClockState();
+}
+
+class _StaffClockState extends State<StaffClock> {
+  late final Timer timer;
+  @override
+  void initState() {
+    super.initState();
+    timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    return Text(
+      '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}',
+      style: TextStyle(fontSize: 16, color: mutedOf(context)),
+    );
+  }
 }
 
 class LoginScreen extends StatefulWidget {
@@ -714,7 +834,7 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: 12),
               Text(
                 tr(context, 'A good day starts here.'),
-                style: const TextStyle(color: muted),
+                style: TextStyle(color: mutedOf(context)),
               ),
               const SizedBox(height: 30),
               if (error != null)
@@ -867,10 +987,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 onPressed: openAdmin,
                 child: Text(tr(context, 'Open administration')),
               ),
-              const Text(
+              Text(
                 productVersion,
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: muted),
+                style: TextStyle(fontSize: 12, color: mutedOf(context)),
               ),
             ],
           ),

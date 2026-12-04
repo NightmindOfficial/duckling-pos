@@ -26,7 +26,22 @@
     "numberSize": 66,
     "animationSeconds": 8,
     "showLogo": true,
-    "showClock": true
+    "showClock": true,
+    "ambientAnimation": true,
+    "rotateLanguages": false,
+    "languages": [
+      "de",
+      "en"
+    ],
+    "languageIntervalSeconds": 15,
+    "titleEn": "",
+    "subtitleEn": "",
+    "footerEn": "",
+    "showClosedNotice": false,
+    "closedTitle": "",
+    "closedText": "",
+    "closedTitleEn": "",
+    "closedTextEn": ""
   },
   "receipt": {
     "logo": "full",
@@ -50,6 +65,231 @@
     "showPrices": true,
     "showSource": false,
     "showTrackingLink": false,
-    "compact": false
-  }
+    "compact": false,
+    "showPickupCode": true,
+    "showOrderNumber": false
+  },
+  "serviceTargetSeconds": 180,
+  "pickup": {
+    "mode": "numbers",
+    "digits": 3,
+    "reset": "never",
+    "defaultPrefix": "#",
+    "posPrefix": null,
+    "guestPrefix": null,
+    "phraseList": "cities",
+    "phraseLocale": "de"
+  },
+  "appearance": {
+    "guest": {
+      "showHero": true,
+      "heroTitle": "",
+      "heroText": "",
+      "layout": "grid",
+      "columns": 2,
+      "density": "comfortable",
+      "cardStyle": "outlined",
+      "background": "warm",
+      "textScale": 100,
+      "showImages": true,
+      "imageShape": "landscape",
+      "showDescriptions": true,
+      "showSearch": true,
+      "showCategoryFilter": true,
+      "showProductCount": true,
+      "placeholders": {
+        "emptyCart": {
+          "title": "Hier beginnt etwas Gutes.",
+          "text": "Dein Warenkorb wartet auf den ersten Kaffee.",
+          "titleEn": "Start with something good.",
+          "textEn": "Your basket is waiting for its first coffee.",
+          "icon": "bag",
+          "style": "soft",
+          "alignment": "center"
+        },
+        "invitation": {
+          "title": "Öffne deine Einladung",
+          "text": "Diese Kaffeebar ist für eingeladene Gäste. Öffne den Link, den du erhalten hast, um die Produkte zu sehen.",
+          "titleEn": "Open your invitation",
+          "textEn": "This café is by invitation. Open the link your host shared to see the menu.",
+          "icon": "invitation",
+          "style": "soft",
+          "alignment": "center"
+        },
+        "invalidInvitation": {
+          "title": "Einladung ungültig",
+          "text": "Diese Einladung ist abgelaufen oder wurde widerrufen. Bitte öffne eine gültige Einladung.",
+          "titleEn": "Invalid invitation",
+          "textEn": "This invitation has expired or been revoked. Please open a valid invitation.",
+          "icon": "invitation",
+          "style": "outlined",
+          "alignment": "center"
+        },
+        "emptyMenu": {
+          "title": "Keine passenden Produkte",
+          "text": "Probiere einen anderen Suchbegriff oder eine andere Kategorie.",
+          "titleEn": "No matching products",
+          "textEn": "Try another search or category.",
+          "icon": "menu",
+          "style": "minimal",
+          "alignment": "center"
+        },
+        "closed": {
+          "title": "Die Kaffeebar macht eine Pause.",
+          "text": "Du kannst dich umsehen. Bestellungen sind bald wieder möglich.",
+          "titleEn": "The café is taking a break.",
+          "textEn": "You can browse the menu. Ordering will be back soon.",
+          "icon": "clock",
+          "style": "soft",
+          "alignment": "left"
+        },
+        "closedCategory": {
+          "title": "Diese Kategorie macht gerade eine Pause.",
+          "text": "Du kannst dir die Produkte bereits ansehen. Zum Bestellen steht diese Kategorie nach der Öffnung bereit.",
+          "titleEn": "This section is taking a break.",
+          "textEn": "Browse the products below. You can order them when this section opens.",
+          "icon": "clock",
+          "style": "soft",
+          "alignment": "left"
+        }
+      },
+      "signature": {
+        "enabled": true,
+        "title": "Signature Picks",
+        "titleEn": "Signature Picks",
+        "text": "",
+        "textEn": "",
+        "color": "#e4ebd9",
+        "style": "soft",
+        "layout": "row",
+        "cardSize": "compact",
+        "maxItems": 12,
+        "showImages": true,
+        "showDescriptions": false,
+        "showHighlights": true,
+        "showIcon": true
+      },
+      "closedCategoryCountdown": true,
+      "copy": {
+        "menuTitle": "Such dir etwas Gutes aus",
+        "menuTitleEn": "Choose your favourites",
+        "greetingMorning": "Guten Morgen, {name}!",
+        "greetingMorningEn": "Good morning, {name}!",
+        "greetingAfternoon": "Guten Tag, {name}!",
+        "greetingAfternoonEn": "Good afternoon, {name}!",
+        "greetingEvening": "Guten Abend, {name}!",
+        "greetingEveningEn": "Good evening, {name}!",
+        "cartHint": "Dein Warenkorb wird auf diesem Gerät gespeichert.",
+        "cartHintEn": "Your cart is saved on this device.",
+        "reviewTitle": "Prüfe deine Bestellung",
+        "reviewTitleEn": "Check your order",
+        "reviewText": "Den Rest übernehmen wir.",
+        "reviewTextEn": "We’ll take it from here."
+      }
+    },
+    "pos": {
+      "columns": 4,
+      "density": "comfortable",
+      "textScale": 100,
+      "showImages": true,
+      "showDescriptions": true,
+      "showPrices": true,
+      "showSearch": true,
+      "showCategoryFilter": true,
+      "categoryColors": true,
+      "navigation": "expanded",
+      "showClock": false
+    },
+    "tracker": {
+      "keepPageText": "Behalte diese Seite, um deine Bestellung zu verfolgen.",
+      "keepPageTextEn": "Keep this page to follow your order.",
+      "detailsTitle": "Bestelldetails",
+      "detailsTitleEn": "Order details",
+      "receiptLabel": "Beleg öffnen",
+      "receiptLabelEn": "Open receipt",
+      "newOrderLabel": "Noch etwas bestellen",
+      "newOrderLabelEn": "Order again",
+      "editLabel": "Bestellung bearbeiten",
+      "editLabelEn": "Edit order",
+      "addLabel": "Mehr hinzufügen",
+      "addLabelEn": "Add more",
+      "showAnimation": true,
+      "showProgress": true,
+      "showEstimate": true,
+      "showTimeline": true,
+      "showDetails": true,
+      "showHistory": false,
+      "showOrderNumber": true,
+      "showReceipt": true,
+      "showNewOrder": true,
+      "cardStyle": "outlined",
+      "background": "warm",
+      "textScale": 100,
+      "animationSize": 156,
+      "copy": {
+        "pending": {
+          "title": "Wartet auf Annahme",
+          "titleEn": "Awaiting acceptance",
+          "text": "Wir warten darauf, dass dein Barista die Bestellung annimmt.",
+          "textEn": "We’re waiting for the barista to accept your order."
+        },
+        "accepted": {
+          "title": "Angenommen",
+          "titleEn": "Accepted",
+          "text": "Deine Bestellung steht in der Warteschlange.",
+          "textEn": "Your order has joined the queue."
+        },
+        "preparing": {
+          "title": "In Zubereitung",
+          "titleEn": "In preparation",
+          "text": "Wir bereiten deine Bestellung mit Sorgfalt zu.",
+          "textEn": "We’re making your order with care."
+        },
+        "ready": {
+          "title": "Abholbereit",
+          "titleEn": "Ready for pickup",
+          "text": "Komm vorbei. Deine Bestellung ist fertig!",
+          "textEn": "Come on over. Your order is ready!"
+        },
+        "completed": {
+          "title": "Abgeholt",
+          "titleEn": "Collected",
+          "text": "Lass es dir schmecken. Bis zum nächsten Mal.",
+          "textEn": "Enjoy, and see you next time."
+        },
+        "rejected": {
+          "title": "Abgelehnt",
+          "titleEn": "Declined",
+          "text": "Deine Bestellung konnte leider nicht angenommen werden.",
+          "textEn": "Unfortunately, your order could not be accepted."
+        },
+        "cancelled": {
+          "title": "Storniert",
+          "titleEn": "Cancelled",
+          "text": "Deine Bestellung wurde storniert.",
+          "textEn": "Your order has been cancelled."
+        }
+      },
+      "success": {
+        "enabled": true,
+        "variant": "coffee",
+        "durationSeconds": 3,
+        "background": "dark",
+        "showLogo": true,
+        "showPickupCode": true,
+        "title": "Da braut sich etwas Gutes.",
+        "titleEn": "Good things are brewing.",
+        "text": "Deine Bestellung ist auf dem Weg zum Team.",
+        "textEn": "Your order is on its way to the team.",
+        "continueLabel": "Weiter zum Live-Status",
+        "continueLabelEn": "Continue to live status"
+      }
+    }
+  },
+  "orderMethodsEnabled": false,
+  "discountsEnabled": false,
+  "takeawayDiscountEnabled": false,
+  "takeawayDiscountPercent": 1000,
+  "pickupDisplayEnabled": true,
+  "autoRejectAfterMinutes": 0
 }

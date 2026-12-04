@@ -33,6 +33,12 @@ const { app } = await createApp({
   logger: true,
   sourceUrl: process.env.SOURCE_URL ?? '/source.zip',
   trustProxy: process.env.TRUST_PROXY === '1' ? 1 : false,
+  updates: {
+    repository: process.env.UPDATE_REPOSITORY || process.env.DUCKLING_IMAGE_REPOSITORY,
+    channel: process.env.UPDATE_CHANNEL,
+    enabled: process.env.UPDATE_CHECKS_ENABLED !== 'false',
+    distribution: process.env.DUCKLING_DISTRIBUTION === 'docker' ? 'docker' : 'source',
+  },
 });
 for (const signal of ['SIGINT', 'SIGTERM'] as const)
   process.once(signal, () => {

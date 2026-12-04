@@ -1,7 +1,7 @@
 name: duckling_operations
 description: Touch-first POS, kitchen and pickup displays for Duckling POS.
 publish_to: none
-version: 1.0.0-rc.5+5
+version: 1.0.0+22
 environment:
   sdk: ^3.10.1
 dependencies:

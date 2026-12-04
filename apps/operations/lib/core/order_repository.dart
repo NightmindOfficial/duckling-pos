@@ -3,7 +3,12 @@ import 'api.dart';
 class SubmittedOrder {
   final String id;
   final int number;
-  const SubmittedOrder({required this.id, required this.number});
+  final String? pickupCode;
+  const SubmittedOrder({
+    required this.id,
+    required this.number,
+    this.pickupCode,
+  });
 }
 
 abstract interface class OrderSubmissionRepository {
@@ -19,6 +24,7 @@ class RemoteOrderRepository implements OrderSubmissionRepository {
     return SubmittedOrder(
       id: response['order']['id'] as String,
       number: response['order']['number'] as int,
+      pickupCode: response['order']['pickupCode'] as String?,
     );
   }
 }

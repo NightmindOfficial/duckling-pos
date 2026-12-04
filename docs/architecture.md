@@ -56,7 +56,7 @@ Both clients use API responses as their primary connectivity signal and probe he
 
 One role-scoped bootstrap response initializes the guest shop or operations application. Concurrent identical reads share only the in-flight request and mutations invalidate that sharing scope. Bootstrap/socket revisions avoid a redundant first refresh while detecting changes across subscription startup. The POS selects primitive appearance values and preserves its theme until the accent changes. See [performance measurements](performance.md) for the Firefox/Vite comparison and reproduction commands.
 
-Preparation duration is optional product metadata, snapshotted per order item and summed with quantity. The server records the actual preparation start; both clients derive countdowns from that absolute timestamp. No state transition is triggered by timer expiry. The administration archive uses an indexed order-number cursor, with a maximum page size of 100. Product grid reordering checks the complete product ID/version set before an atomic sort update.
+Preparation estimates are snapshotted per order. The server records the actual preparation start; both clients derive countdowns from that absolute timestamp. No preparation status transition is triggered by timer expiry. The archive supports both the legacy indexed order-number cursor and numbered pages with a maximum page size of 100. Numbered pages pin the newest visible order number until filters change or the user refreshes; counts and rows share a transaction. Text search normalizes Unicode, and date filters use venue-local day boundaries. Product grid reordering checks the complete product ID/version set before an atomic sort update.
 
 ## Deployment and maintenance
 
@@ -65,3 +65,7 @@ The application serves both built clients under one origin. Caddy terminates TLS
 SQLite files and images live on local storage in the data volume. WAL files are not copied as a backup strategy: backups use SQLite's online backup API, then package the snapshot and immutable uploaded image files. Restores validate paths, format, database integrity and migration compatibility while holding the same directory lock as the server. The previous database and images are preserved in a recovery directory before replacement.
 
 Future migrations must be added as new numbered SQL files. Never modify a released migration. A pre-migration database snapshot is created before subsequent migrations. Downgrades use a compatible backup, not automatic reverse migrations.
+
+## Release and deployment artifacts
+
+The `release` branch workflow validates version/history, runs application checks, then tests native amd64/arm64 images using one shared Flutter web artifact. Publication loads the exact tested image archives, publishes a draft with verified source/deployment assets, then promotes a stable or preview channel only after the matching GitHub Release exists. See [releasing](RELEASING.md). The optional host updater runs outside the application, uses the old image for an exclusive pre-migration backup and never mounts the Docker socket into the server.

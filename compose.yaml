@@ -1,13 +1,16 @@
 services:
   app:
-    build: .
-    image: duckling-pos:1.0.0-rc.5
+    # Release downloads contain the actual GHCR address automatically.
+    image: ghcr.io/owner/repository:preview
     restart: unless-stopped
     environment:
       PUBLIC_ORIGIN: https://${DOMAIN:?Set DOMAIN to your café hostname}
       COOKIE_SECURE: 'true'
       TRUST_PROXY: '1'
       SOURCE_URL: /source.zip
+      UPDATE_CHECKS_ENABLED: ${UPDATE_CHECKS_ENABLED:-true}
+      UPDATE_CHANNEL: ${UPDATE_CHANNEL:-}
+      UPDATE_REPOSITORY: ${UPDATE_REPOSITORY:-}
     volumes:
       - duckling-data:/data
     read_only: true
@@ -16,6 +19,8 @@ services:
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
+    stop_grace_period: 45s
+    pids_limit: 256
   proxy:
     image: caddy:2-alpine
     restart: unless-stopped

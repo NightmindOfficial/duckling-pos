@@ -1,6 +1,6 @@
 // Run after the React/server/Flutter builds and `npm run source`.
 // Always uses an isolated temporary database, never a deployment's data directory.
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +29,8 @@ try {
     '/operations/main.dart.js',
     '/operations/assets/assets/fonts/Roboto-Regular.ttf',
     '/source.zip',
+    '/license.txt',
+    '/notice.txt',
   ]) {
     const response = await fetch(`${address}${route}`);
     if (!response.ok) throw new Error(`${route}: HTTP ${response.status}`);
@@ -40,6 +42,12 @@ try {
         throw new Error('Unexpected public startup snapshot');
       if (snapshot.session || snapshot.catalog || snapshot.orders || snapshot.display)
         throw new Error('Public startup snapshot exposed private data');
+    } else if (route === '/license.txt' || route === '/notice.txt') {
+      const file = route === '/license.txt' ? 'LICENSE' : 'NOTICE';
+      if (!response.headers.get('content-type')?.startsWith('text/plain'))
+        throw new Error(`${route}: expected plain text`);
+      if ((await response.text()) !== (await readFile(path.join(root, file), 'utf8')))
+        throw new Error(`${route}: expected the complete ${file} file`);
     } else {
       await response.arrayBuffer();
     }

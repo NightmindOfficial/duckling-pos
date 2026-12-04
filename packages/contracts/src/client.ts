@@ -11,6 +11,7 @@ import type {
   Category,
   Bootstrap,
 } from './index.js';
+import type { HistoryQuery, HistoryPage } from './history.js';
 
 export class ApiError extends Error {
   constructor(
@@ -23,6 +24,7 @@ export class ApiError extends Error {
 }
 export class DucklingClient {
   private reads = new Map<string, Promise<unknown>>();
+  private redemptions = new Map<string, Promise<Session>>();
   private generation = 0;
   revision?: number;
   private startup?: Promise<Bootstrap>;
@@ -93,6 +95,14 @@ export class DucklingClient {
     this.request<{ items: Order[]; nextCursor: number | null }>(
       `/admin/order-history?limit=${limit}${before ? `&before=${before}` : ''}`,
     );
+  historyPage = (query: HistoryQuery, signal?: AbortSignal) => {
+    const params = new URLSearchParams(
+      Object.entries(query)
+        .filter(([, value]) => value !== undefined && value !== '')
+        .map(([key, value]) => [key, String(value)]),
+    );
+    return this.request<HistoryPage>(`/admin/order-history?${params}`, { signal });
+  };
   login = (username: string, password: string) =>
     this.request<Session>('/login', {
       method: 'POST',
@@ -101,11 +111,18 @@ export class DucklingClient {
   loginPin = (pin: string) =>
     this.request<Session>('/login/pin', { method: 'POST', body: JSON.stringify({ pin }) });
   logout = () => this.request<{ ok: boolean }>('/logout', { method: 'POST' });
-  redeem = (code: string) =>
-    this.request<Session>('/invitations/redeem', {
+  redeem = (code: string) => {
+    const existing = this.redemptions.get(code);
+    if (existing) return existing;
+    const pending = this.request<Session>('/invitations/redeem', {
       method: 'POST',
       body: JSON.stringify({ code }),
+    }).finally(() => {
+      if (this.redemptions.get(code) === pending) this.redemptions.delete(code);
     });
+    this.redemptions.set(code, pending);
+    return pending;
+  };
   orders = (history = false) => this.request<Order[]>(`/orders${history ? '?history=true' : ''}`);
   order = (id: string) => this.request<Order>(`/orders/${encodeURIComponent(id)}`);
   checkout = (body: Checkout, key: string) =>
@@ -122,7 +139,7 @@ export class DucklingClient {
   track = (token: string) =>
     this.request<Order>('/tracking', { headers: { 'x-order-token': token } });
   beginEdit = (token: string, version: number, lease?: string) =>
-    this.request<{ order: Order; lease: string }>('/tracking/edit', {
+    this.request<{ order: Order; lease: string; mode: 'edit' | 'add' }>('/tracking/edit', {
       method: 'POST',
       headers: { 'x-order-token': token },
       body: JSON.stringify({ version, lease }),

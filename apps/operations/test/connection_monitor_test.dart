@@ -46,7 +46,7 @@ void main() {
       monitor.failure();
       clock.elapse(const Duration(seconds: 1));
       expect(changes, isEmpty);
-      clock.elapse(const Duration(seconds: 1));
+      clock.elapse(const Duration(seconds: 2));
       expect(changes, [true]);
       monitor.success();
       expect(changes, [true, false]);

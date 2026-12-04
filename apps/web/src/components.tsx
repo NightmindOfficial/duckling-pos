@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { X, Globe, ArrowUpRight, Coffee } from 'lucide-react';
+import { X, Globe, Clock, Coffee } from 'lucide-react';
+import { lockBodyScroll } from './scroll-lock';
 import { Link } from 'react-router-dom';
+import { createPortal } from 'react-dom';
 import { useLocale } from './i18n';
 import { statusKeys } from './lib';
 import { VERSION } from '@duckling/contracts/version';
 import { useBranding } from './branding';
-import { daysLabel } from './schedule';
+import { daysLabel, sortedPeriods } from './schedule';
 
 export function Duck({ size = 34 }: { size?: number }) {
   return (
@@ -17,6 +19,36 @@ export function Duck({ size = 34 }: { size?: number }) {
       <path d="m25 12 9 4-9 3" fill="#dcb454" />
       <circle cx="21" cy="12" r="1.5" fill="#faf7ef" />
     </svg>
+  );
+}
+export function Copyright() {
+  return (
+    <a className="copyright" href="https://nightmind.dev" target="_blank" rel="noreferrer">
+      © {new Date().getFullYear()} nightmind.dev
+    </a>
+  );
+}
+export function Switch({
+  checked,
+  change,
+  label,
+  disabled = false,
+}: {
+  checked: boolean;
+  change: (value: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  return (
+    <input
+      type="checkbox"
+      role="switch"
+      className="switch-input"
+      aria-label={label}
+      checked={checked}
+      disabled={disabled}
+      onChange={(e) => change(e.target.checked)}
+    />
   );
 }
 export function Brand({ small = false }: { small?: boolean }) {
@@ -86,10 +118,12 @@ export function Modal({
   title,
   onClose,
   children,
+  className = '',
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  className?: string;
 }) {
   const close = useRef(onClose),
     panel = useRef<HTMLElement>(null);
@@ -101,11 +135,10 @@ export function Modal({
       if (event.key === 'Escape') close.current();
     };
     document.addEventListener('keydown', esc);
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockBodyScroll();
     return () => {
       document.removeEventListener('keydown', esc);
-      document.body.style.overflow = overflow;
+      unlock();
       before?.focus();
     };
   }, []);
@@ -117,7 +150,7 @@ export function Modal({
       }}
     >
       <section
-        className="modal"
+        className={`modal ${className}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -150,62 +183,44 @@ export function Modal({
     </div>
   );
 }
-export function DrinkArt({ name, color, image }: { name: string; color: string; image?: string }) {
-  if (image) return <img className="product-photo" src={image} alt="" />;
-  const pastry = /croissant/i.test(name),
-    matcha = /matcha/i.test(name),
-    espresso = /espresso|americano/i.test(name);
+const blendColour = (from: string, to: string, amount: number) =>
+  '#' +
+  [1, 3, 5]
+    .map((offset) =>
+      Math.round(
+        parseInt(from.slice(offset, offset + 2), 16) * (1 - amount) +
+          parseInt(to.slice(offset, offset + 2), 16) * amount,
+      )
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('');
+
+export function DrinkArt({
+  color,
+  categoryColor,
+  image,
+}: {
+  name: string;
+  color: string;
+  categoryColor?: string;
+  image?: string;
+}) {
+  const settings = useBranding();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [image]);
+  const category = categoryColor ?? color;
+  const from = blendColour(blendColour(category, settings.accentColor, 0.16), '#ffffff', 0.12);
+  const to = blendColour(blendColour(category, settings.accentColor, 0.48), '#ffffff', 0.22);
+  if (image && !failed)
+    return <img className="product-photo" src={image} alt="" onError={() => setFailed(true)} />;
   return (
-    <div className="drink-art" style={{ backgroundColor: color }} aria-hidden="true">
-      <svg viewBox="0 0 240 180">
-        <ellipse cx="123" cy="150" rx="66" ry="10" fill="#483326" opacity=".1" />
-        {pastry ? (
-          <g transform="translate(30 45) rotate(-8 90 50)">
-            <path
-              d="M15 60C10 25 48 9 90 12c43 2 80 30 75 58l-31-15c-21 15-44 19-69 1L35 76Z"
-              fill="#ae702c"
-            />
-            <path
-              d="m64 15 18 44m16-45 4 49m23-39-6 34M41 27l20 29m88-12-17 16"
-              stroke="#f4cc83"
-              strokeWidth="13"
-              strokeLinecap="round"
-            />
-          </g>
-        ) : (
-          <>
-            <ellipse cx="112" cy="141" rx="64" ry="11" fill="#ece9df" />
-            <path
-              d="M155 65h12c33 0 31 49-4 49h-12"
-              fill="none"
-              stroke="#f8f6ec"
-              strokeWidth="13"
-            />
-            <path d="m58 60 8 65c2 15 79 15 82 0l9-65Z" fill="#f8f6ec" />
-            <ellipse cx="107" cy="60" rx="50" ry="13" fill="#e9e4d9" />
-            <ellipse
-              cx="107"
-              cy="61"
-              rx="42"
-              ry="9"
-              fill={matcha ? '#748e51' : espresso ? '#553729' : '#b88252'}
-            />
-            {!espresso && (
-              <path
-                d="M92 59c-6-9 12-9 15-2 3-7 21-7 15 2l-15 7Z"
-                fill={matcha ? '#dce6bf' : '#fff0d7'}
-              />
-            )}
-            <path
-              d="M87 36c-10-13 12-14 4-27m28 27c-10-13 12-14 4-27"
-              stroke="#fff9ed"
-              strokeWidth="3"
-              strokeLinecap="round"
-              opacity=".5"
-            />
-          </>
-        )}
-      </svg>
+    <div
+      className="drink-art product-placeholder"
+      aria-hidden="true"
+      style={{ background: `linear-gradient(135deg, ${from}, ${to})` }}
+    >
+      {settings.smallLogo && <img src={settings.smallLogo} alt="" />}
     </div>
   );
 }
@@ -220,36 +235,120 @@ export function Empty({ title, description }: { title: string; description?: str
     </div>
   );
 }
-export function Footer({ sourceUrl }: { sourceUrl?: string }) {
-  const { t, locale } = useLocale();
-  const settings = useBranding(),
-    [opening, setOpening] = useState(false);
+export function LicenseButton({
+  className = 'text-button license-button',
+}: {
+  className?: string;
+}) {
+  const { t } = useLocale();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className={className} onClick={() => setOpen(true)}>
+        {t('License')}
+      </button>
+      {open && createPortal(<LicenseDialog close={() => setOpen(false)} />, document.body)}
+    </>
+  );
+}
+function LicenseDialog({ close }: { close: () => void }) {
+  const { t } = useLocale();
+  const [document, setDocument] = useState<'license' | 'notice'>('license');
+  const [content, setContent] = useState(''),
+    [failed, setFailed] = useState(false),
+    [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setContent('');
+    setFailed(false);
+    void fetch(`/${document}.txt`, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok || !response.headers.get('content-type')?.includes('text/plain'))
+          throw new Error('Invalid license response');
+        const text = await response.text();
+        if (!controller.signal.aborted) setContent(text);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [document, attempt]);
+  return (
+    <Modal title={t('License')} onClose={close} className="license-modal">
+      <div className="license-document-tabs">
+        <button
+          type="button"
+          className={document === 'license' ? 'active' : ''}
+          aria-pressed={document === 'license'}
+          onClick={() => setDocument('license')}
+        >
+          {t('Project license')}
+        </button>
+        <button
+          type="button"
+          className={document === 'notice' ? 'active' : ''}
+          aria-pressed={document === 'notice'}
+          onClick={() => setDocument('notice')}
+        >
+          {t('Third-party notices')}
+        </button>
+      </div>
+      {failed ? (
+        <div role="alert">
+          <p>{t('The license could not be loaded.')}</p>
+          <button className="secondary" onClick={() => setAttempt((n) => n + 1)}>
+            {t('Try again')}
+          </button>
+        </div>
+      ) : content ? (
+        <pre className="license-document" tabIndex={0}>
+          {content}
+        </pre>
+      ) : (
+        <p role="status">{t('Loading…')}</p>
+      )}
+    </Modal>
+  );
+}
+export function Footer() {
+  const { t } = useLocale();
   return (
     <>
       <footer className="footer">
-        <span>
-          {t('Made for little cafés.')} · v{VERSION}
-        </span>
-        {settings.acceptanceMode === 'schedule' ? (
-          <button className="opening-hours-link" onClick={() => setOpening(true)}>
-            {t('Opening hours')}
-          </button>
-        ) : (
-          <span />
-        )}
+        <span>v{VERSION}</span>
         <div className="footer-links">
-          <a href={sourceUrl || '/source.zip'} target="_blank" rel="noreferrer">
-            {t('Source code')} · AGPL-3.0 <ArrowUpRight size={14} />
-          </a>
-          <Link to="/login">{t('Staff sign in')}</Link>
+          <LicenseButton />
+          <Link to="/login">{t('Login')}</Link>
         </div>
       </footer>
+      <div className="footer-copyright">
+        <Copyright />
+      </div>
+    </>
+  );
+}
+export function OpeningHoursButton() {
+  const { t, locale } = useLocale();
+  const settings = useBranding(),
+    [opening, setOpening] = useState(false);
+  if (settings.acceptanceMode !== 'schedule' || !settings.acceptanceSchedule.length) return null;
+  return (
+    <>
+      <button
+        className="opening-hours-chip"
+        aria-label={t('Opening hours')}
+        title={t('Opening hours')}
+        onClick={() => setOpening(true)}
+      >
+        <Clock size={17} aria-hidden="true" />
+        <span>{t('Opening hours')}</span>
+      </button>
       {opening && (
         <Modal title={t('Opening hours')} onClose={() => setOpening(false)}>
           <p className="hint">
             {t('Timezone')}: {settings.timezone}
           </p>
-          {settings.acceptanceSchedule.map((slot, index) => (
+          {sortedPeriods(settings.acceptanceSchedule).map((slot, index) => (
             <div className="opening-hours-row" key={index}>
               <strong>{daysLabel(slot.days, locale)}</strong>
               <span>

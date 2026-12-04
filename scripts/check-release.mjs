@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises';
+import { version, notes } from './release/common.mjs';
 const read = (name) => readFile(new URL(`../${name}`, import.meta.url), 'utf8');
 const root = JSON.parse(await read('package.json'));
-if (!/^\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?$/.test(root.version))
-  throw new Error('Invalid semantic version');
+version(root.version);
+notes(await read('CHANGELOG.md'), root.version);
 for (const name of [
   'apps/server/package.json',
   'apps/web/package.json',
@@ -14,8 +15,7 @@ for (const name of [
 for (const [name, needle] of [
   ['apps/operations/pubspec.yaml', `version: ${root.version}+`],
   ['packages/contracts/src/version.ts', `'${root.version}'`],
-  ['compose.yaml', `duckling-pos:${root.version}`],
-  ['compose.local.yaml', `duckling-pos:${root.version}`],
+  ['compose.build.yaml', `duckling-pos:${root.version}`],
   ['CHANGELOG.md', `[${root.version}]`],
 ])
   if (!(await read(name)).includes(needle)) throw new Error(`Version mismatch: ${name}`);
@@ -29,6 +29,10 @@ for (const name of [
   'apps/operations/lib/core/generated/models.g.dart',
 ])
   await read(name);
+const lock = JSON.parse(await read('package-lock.json'));
+for (const name of ['', 'apps/server', 'apps/web', 'packages/contracts']) {
+  if (lock.packages[name].version !== root.version) throw new Error('Lockfile version mismatch.');
+}
 if (
   JSON.parse(await read('packages/contracts/generated/openapi.json')).info.version !== root.version
 )

@@ -1,3 +1,5 @@
+import { FeaturePackages } from './feature-packages';
+import { UpdateSettings, type AdminUpdates } from './updates';
 import { useState, type ReactNode } from 'react';
 import {
   Check,
@@ -10,18 +12,24 @@ import {
   Clock,
   Receipt,
   Settings as SettingsIcon,
+  Package,
 } from 'lucide-react';
 import { contrastText } from '@duckling/contracts/defaults';
-import type { Settings } from '@duckling/contracts';
+import { type Settings } from '@duckling/contracts';
 import { api, errorMessage } from './lib';
 import { ScheduleEditor } from './schedule';
+import { PickupSettings } from './pickup-settings';
 import { scheduleOverlaps } from '@duckling/contracts/schedule';
 import { applyBranding } from './branding';
-import { ErrorBox } from './components';
+import { ErrorBox, Switch } from './components';
 import { useLocale } from './i18n';
 import { ReceiptContent, sampleOrder } from './receipt';
+import { GuestCopySettings, TrackerAppearance } from './copy-settings';
+import { InterfaceAppearance } from './appearance-settings';
+import { GuestPlaceholderEditor } from './guest-placeholders';
 
 export function SettingsPanel({
+  updates,
   settings,
   busy,
   saveError = '',
@@ -29,6 +37,7 @@ export function SettingsPanel({
   pairing,
   revoke,
 }: {
+  updates: AdminUpdates;
   settings: Settings;
   busy: boolean;
   saveError?: string;
@@ -39,6 +48,7 @@ export function SettingsPanel({
   const { t, locale } = useLocale();
   const [value, setValue] = useState(settings),
     [section, setSection] = useState('Business details'),
+    [appearanceTab, setAppearanceTab] = useState('Theme'),
     [saved, setSaved] = useState(false),
     [error, setError] = useState(''),
     [uploading, setUploading] = useState(false);
@@ -80,7 +90,7 @@ export function SettingsPanel({
   const toggle = (label: string, checked: boolean, onChange: (value: boolean) => void) => (
     <label className="setting-toggle">
       <span>{t(label)}</span>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <Switch label={t(label)} checked={checked} change={onChange} />
     </label>
   );
   const select = (
@@ -151,8 +161,10 @@ export function SettingsPanel({
     ['Business details', Store],
     ['Appearance', Palette],
     ['Order acceptance', Clock],
-    ['Pickup display', Monitor],
+    ['Preparation estimates', Clock],
+    ['Pickup codes', Receipt],
     ['Receipts', Receipt],
+    ['Feature packages', Package],
     ['System', SettingsIcon],
   ] as const;
   let content: ReactNode;
@@ -184,39 +196,111 @@ export function SettingsPanel({
   else if (section === 'Appearance')
     content = (
       <>
-        <label>
-          {t('Theme colour')}
-          <input
-            type="color"
-            value={value.accentColor}
-            onChange={(e) => field('accentColor', e.target.value)}
-          />
-        </label>
-        <div className="accent-palette">
-          {['#204f40', '#694f78', '#315f7b', '#8a473c', '#70572d', '#343d69'].map((color) => (
+        <nav className="editor-tabs appearance-tabs" aria-label={t('Appearance sections')}>
+          {[
+            'Theme',
+            'Guest ordering interface',
+            'Placeholders',
+            'Order tracker',
+            'POS interface',
+          ].map((tab) => (
             <button
+              key={tab}
               type="button"
-              key={color}
-              aria-label={color}
-              aria-pressed={color === value.accentColor}
-              style={{ background: color }}
-              onClick={() => field('accentColor', color)}
-            />
+              className={appearanceTab === tab ? 'active' : ''}
+              aria-pressed={appearanceTab === tab}
+              onClick={() => setAppearanceTab(tab)}
+            >
+              {t(tab)}
+            </button>
           ))}
-        </div>
-        <div
-          className="theme-preview"
-          style={{ background: value.accentColor, color: contrastText(value.accentColor) }}
-        >
-          <strong>{value.name}</strong>
-          <span>{t('Your accent colour, with readable text.')}</span>
-        </div>
+        </nav>
+        {appearanceTab === 'Theme' && (
+          <>
+            <label>
+              {t('Theme colour')}
+              <input
+                type="color"
+                value={value.accentColor}
+                onChange={(e) => field('accentColor', e.target.value)}
+              />
+            </label>
+            <div className="accent-palette">
+              {['#204f40', '#694f78', '#315f7b', '#8a473c', '#70572d', '#343d69'].map((color) => (
+                <button
+                  type="button"
+                  key={color}
+                  aria-label={color}
+                  aria-pressed={color === value.accentColor}
+                  style={{ background: color }}
+                  onClick={() => field('accentColor', color)}
+                />
+              ))}
+            </div>
+            <div
+              className="theme-preview"
+              style={{ background: value.accentColor, color: contrastText(value.accentColor) }}
+            >
+              <strong>{value.name}</strong>
+              <span>{t('Your accent colour, with readable text.')}</span>
+            </div>
+          </>
+        )}
+        {['Guest ordering interface', 'POS interface'].includes(appearanceTab) && (
+          <InterfaceAppearance
+            area={appearanceTab === 'POS interface' ? 'pos' : 'guest'}
+            value={value.appearance}
+            change={(next) => field('appearance', next)}
+          />
+        )}
+        {appearanceTab === 'Order tracker' && (
+          <TrackerAppearance
+            settings={value}
+            change={(tracker) => field('appearance', { ...value.appearance, tracker })}
+          />
+        )}
+        {appearanceTab === 'Guest ordering interface' && (
+          <GuestCopySettings
+            value={value.appearance.guest.copy}
+            change={(copy) =>
+              field('appearance', {
+                ...value.appearance,
+                guest: { ...value.appearance.guest, copy },
+              })
+            }
+          />
+        )}
+        {appearanceTab === 'Placeholders' && (
+          <GuestPlaceholderEditor
+            countdown={value.appearance.guest.closedCategoryCountdown}
+            changeCountdown={(next) =>
+              field('appearance', {
+                ...value.appearance,
+                guest: { ...value.appearance.guest, closedCategoryCountdown: next },
+              })
+            }
+            value={value.appearance.guest.placeholders}
+            change={(next) =>
+              field('appearance', {
+                ...value.appearance,
+                guest: { ...value.appearance.guest, placeholders: next },
+              })
+            }
+          />
+        )}
       </>
     );
   else if (section === 'Order acceptance')
     content = (
       <>
-        {toggle('Accept new guest orders', value.isOpen, (v) => field('isOpen', v))}
+        <label className="setting-toggle">
+          <span>{t('Accept new guest orders')}</span>
+          <Switch
+            label={t('Accept new guest orders')}
+            checked={value.isOpen}
+            change={(enabled) => field('isOpen', enabled)}
+          />
+        </label>
         {select(
           'Acceptance mode',
           value.acceptanceMode,
@@ -250,6 +334,32 @@ export function SettingsPanel({
             )}
           </>
         )}
+        <label className="setting-toggle">
+          <span>{t('Automatically decline unanswered orders')}</span>
+          <Switch
+            label={t('Automatically decline unanswered orders')}
+            checked={value.autoRejectAfterMinutes > 0}
+            change={(enabled) => field('autoRejectAfterMinutes', enabled ? 10 : 0)}
+          />
+        </label>
+        {value.autoRejectAfterMinutes > 0 && (
+          <label>
+            {t('Decline after (minutes)')}
+            <input
+              type="number"
+              min={1}
+              max={1440}
+              required
+              value={value.autoRejectAfterMinutes}
+              onChange={(e) => field('autoRejectAfterMinutes', Number(e.target.value))}
+            />
+          </label>
+        )}
+        <p className="hint">
+          {t(
+            'Only requests still awaiting acceptance expire. Accepted orders continue normally; active guest edits finish first.',
+          )}
+        </p>
         {toggle('Separate queue and preparation', value.detailedPreparation, (v) =>
           field('detailedPreparation', v),
         )}
@@ -260,6 +370,34 @@ export function SettingsPanel({
         </p>
       </>
     );
+  else if (section === 'Preparation estimates')
+    content = (
+      <>
+        <label>
+          {t('Target service time (minutes)')}
+          <input
+            type="number"
+            min="0.1"
+            max="120"
+            step="0.1"
+            value={value.serviceTargetSeconds / 60}
+            onChange={(e) => field('serviceTargetSeconds', Math.round(Number(e.target.value) * 60))}
+          />
+        </label>
+        <p className="hint">
+          {t(
+            'The base time for a simple order. Estimates account for batch size, product variety, options, notes and other orders awaiting preparation. Repeated items share work.',
+          )}
+        </p>
+        <p className="muted">
+          {t(
+            'An estimate is not a deadline or a guarantee. It is refreshed when preparation starts and does not change as other orders progress.',
+          )}
+        </p>
+      </>
+    );
+  else if (section === 'Pickup codes')
+    content = <PickupSettings value={value.pickup} onChange={(next) => field('pickup', next)} />;
   else if (section === 'Pickup display')
     content = (
       <>
@@ -276,9 +414,11 @@ export function SettingsPanel({
                 value={value.display[key]}
                 onChange={(e) => display(key, e.target.value)}
                 placeholder={t(
-                  { title: 'Watch for your number.', subtitle: '', footer: 'Enjoy your coffee.' }[
-                    key
-                  ],
+                  {
+                    title: 'Watch for your pickup code.',
+                    subtitle: '',
+                    footer: 'Enjoy your coffee.',
+                  }[key],
                 )}
               />
             </label>
@@ -322,6 +462,107 @@ export function SettingsPanel({
         </div>
         {toggle('Show business logo', value.display.showLogo, (v) => display('showLogo', v))}
         {toggle('Show clock', value.display.showClock, (v) => display('showClock', v))}
+        <section className="appearance-section">
+          <h3>{t('Outside opening hours')}</h3>
+          {toggle(
+            'Show a notice when guest ordering is closed',
+            value.display.showClosedNotice,
+            (v) => display('showClosedNotice', v),
+          )}
+          <p className="hint">
+            {t(
+              'The notice fills the display when there are no active orders. Otherwise it appears above the order panels. It also follows manual ordering pauses.',
+            )}
+          </p>
+          {value.display.showClosedNotice && (
+            <div className="form-grid">
+              {(['closedTitle', 'closedTitleEn', 'closedText', 'closedTextEn'] as const).map(
+                (key) => (
+                  <label key={key}>
+                    {t(
+                      {
+                        closedTitle: 'Closed heading (German)',
+                        closedTitleEn: 'Closed heading (English)',
+                        closedText: 'Closed text (German)',
+                        closedTextEn: 'Closed text (English)',
+                      }[key],
+                    )}
+                    <textarea
+                      rows={key.includes('Title') ? 1 : 3}
+                      maxLength={key.includes('Title') ? 160 : 400}
+                      value={value.display[key]}
+                      onChange={(e) => display(key, e.target.value)}
+                      placeholder={t(
+                        key.includes('Title')
+                          ? 'The café is taking a break.'
+                          : 'We are not accepting new orders right now.',
+                      )}
+                    />
+                  </label>
+                ),
+              )}
+            </div>
+          )}
+        </section>
+        {toggle('Ambient display animation', value.display.ambientAnimation, (v) =>
+          display('ambientAnimation', v),
+        )}
+        <section className="appearance-section">
+          <h3>{t('Display languages')}</h3>
+          {toggle('Rotate display languages', value.display.rotateLanguages, (v) =>
+            display('rotateLanguages', v),
+          )}
+          <p className="hint">
+            {t(
+              'System text fades between the selected languages. Add English versions of your custom display text below; empty fields keep the original text.',
+            )}
+          </p>
+          <div className="display-language-choices">
+            {(['de', 'en'] as const).map((language) => (
+              <label className="checkbox-row" key={language}>
+                <input
+                  type="checkbox"
+                  checked={value.display.languages.includes(language)}
+                  onChange={(e) => {
+                    const next = e.target.checked
+                      ? [...value.display.languages, language]
+                      : value.display.languages.filter((item) => item !== language);
+                    if (next.length) display('languages', next);
+                  }}
+                />
+                {language === 'de' ? 'Deutsch' : 'English'}
+              </label>
+            ))}
+          </div>
+          <label>
+            {t('Language interval (seconds)')}
+            <input
+              type="number"
+              min={5}
+              max={120}
+              value={value.display.languageIntervalSeconds}
+              onChange={(e) => display('languageIntervalSeconds', Number(e.target.value))}
+            />
+          </label>
+          <div className="form-grid">
+            {(['titleEn', 'subtitleEn', 'footerEn'] as const).map((key) => (
+              <label key={key}>
+                {t(
+                  {
+                    titleEn: 'Display title (English)',
+                    subtitleEn: 'Display subtitle (English)',
+                    footerEn: 'Display footer (English)',
+                  }[key],
+                )}
+                <input
+                  maxLength={key === 'titleEn' ? 120 : 200}
+                  value={value.display[key]}
+                  onChange={(e) => display(key, e.target.value)}
+                />
+              </label>
+            ))}
+          </div>
+        </section>
         <div
           className="display-preview"
           style={{
@@ -330,7 +571,7 @@ export function SettingsPanel({
               value.display.background === 'accent' ? contrastText(value.accentColor) : '#213c33',
           }}
         >
-          <strong>{value.display.title || t('Watch for your number.')}</strong>
+          <strong>{value.display.title || t('Watch for your pickup code.')}</strong>
           <p>{value.display.subtitle}</p>
           <div>
             {value.display.layout === 'split' && (
@@ -446,6 +687,8 @@ export function SettingsPanel({
             showAddress: 'Show address',
             showContact: 'Show contact details',
             showDate: 'Show date and time',
+            showPickupCode: 'Show pickup code',
+            showOrderNumber: 'Show order number',
             showStatus: 'Show order status',
             showOptions: 'Show options',
             showItemNotes: 'Show item notes',
@@ -468,11 +711,18 @@ export function SettingsPanel({
         </aside>
       </div>
     );
+  else if (section === 'Feature packages')
+    content = (
+      <FeaturePackages
+        value={value}
+        change={field}
+        configureDisplay={() => setSection('Pickup display')}
+      />
+    );
   else
     content = (
       <>
         <div className="form-grid">
-          {text('Currency', 'currency', 3)}
           {text('Timezone', 'timezone', 80)}
           {select(
             'Default language',
@@ -484,7 +734,7 @@ export function SettingsPanel({
             (v) => field('locale', v as 'de' | 'en'),
           )}
         </div>
-        {toggle('Show prices', value.pricesEnabled, (v) => field('pricesEnabled', v))}
+        <UpdateSettings updates={updates} />
         <section className="backup-panel">
           <h3>
             <Download size={19} /> {t('Backup & recovery')}
@@ -518,12 +768,12 @@ export function SettingsPanel({
     <>
       <div className="page-title">
         <div>
-          <span className="eyebrow">{t('Make it yours')}</span>
           <h1>{t('Settings')}</h1>
         </div>
       </div>
       <div className="settings-layout">
         <nav className="settings-nav" aria-label={t('Settings')}>
+          <h3>{t('Core functions')}</h3>
           {tabs.map(([key, Icon]) => (
             <button
               type="button"
@@ -535,9 +785,24 @@ export function SettingsPanel({
               {t(key)}
             </button>
           ))}
+          {value.pickupDisplayEnabled && (
+            <>
+              <h3>{t('Feature packages')}</h3>
+              <button
+                type="button"
+                className={section === 'Pickup display' ? 'active' : ''}
+                onClick={() => setSection('Pickup display')}
+              >
+                <Monitor size={18} />
+                {t('Pickup display')}
+              </button>
+            </>
+          )}
         </nav>
         <form
-          className="panel settings-form"
+          key={section}
+          className={`panel settings-form ${section === 'Order acceptance' ? 'acceptance-settings' : ''}`}
+          id="venue-settings"
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
@@ -558,6 +823,15 @@ export function SettingsPanel({
               );
               return;
             }
+            if (
+              !Number.isInteger(value.serviceTargetSeconds) ||
+              value.serviceTargetSeconds < 5 ||
+              value.serviceTargetSeconds > 7200
+            ) {
+              setSection('Preparation estimates');
+              setError(t('Choose a service time between 0.1 and 120 minutes.'));
+              return;
+            }
             setError('');
             void save(value).then((ok) => {
               setSaved(ok);
@@ -568,22 +842,24 @@ export function SettingsPanel({
           <h2>{t(section)}</h2>
           <ErrorBox message={error} />
           {content}
-          <div className="settings-save">
-            <button className="primary" disabled={busy || uploading}>
-              {saved && <Check size={17} />} {t(saved ? 'Saved' : 'Save settings')}
-            </button>
-            <span role="status">
-              {uploading
-                ? t('Uploading logo…')
-                : busy
-                  ? t('Saving settings…')
-                  : saved
-                    ? t('Your settings are saved.')
-                    : t('Changes apply to all settings tabs.')}
-            </span>
-          </div>
-          <ErrorBox message={saveError} />
         </form>
+      </div>
+      <div className="settings-save" role="region" aria-label={t('Save settings')}>
+        <button form="venue-settings" className="primary" disabled={busy || uploading}>
+          {saved && <Check size={17} />} {t(saved ? 'Saved' : 'Save settings')}
+        </button>
+        <span role="status">
+          {uploading
+            ? t('Uploading logo…')
+            : busy
+              ? t('Saving settings…')
+              : saved
+                ? t('Your settings are saved.')
+                : t('Changes apply to all settings tabs.')}
+        </span>
+        <div className="settings-save-error">
+          <ErrorBox message={saveError || error} />
+        </div>
       </div>
     </>
   );

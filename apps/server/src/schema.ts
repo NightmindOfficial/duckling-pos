@@ -10,6 +10,7 @@ export const categories = sqliteTable('categories', {
   name: text('name').notNull(),
   sort: integer('sort').notNull(),
   color: text('color').notNull(),
+  availability: text('availability').notNull().default('[]'),
 });
 export const orders = sqliteTable('orders', {
   id: text('id').primaryKey(),

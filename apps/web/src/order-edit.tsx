@@ -1,10 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import type { Catalog, Order } from '@duckling/contracts';
-import { api, checkoutInput, errorMessage, validOptions, type CartLine } from './lib';
+import {
+  permitsServiceMode,
+  configurationServiceModes,
+  productOrderable,
+  type ServiceMode,
+  type Catalog,
+  type Order,
+} from '@duckling/contracts';
+import {
+  api,
+  checkoutInput,
+  errorMessage,
+  mergeCartLines,
+  cartQuantityViolations,
+  quantityLimitMessage,
+  validOptions,
+  type CartLine,
+} from './lib';
 import { ErrorBox, Modal } from './components';
 import { useLocale } from './i18n';
 import { ProductPicker } from './shop';
+import { OrderMethod, ServiceModeBadge } from './order-method';
 
 /** A renewable server lease prevents staff transitions throughout editing, not only on save. */
 export function OrderEditor({
@@ -18,7 +35,9 @@ export function OrderEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
+  const [adding, setAdding] = useState(false);
+  const [serviceMode, setServiceMode] = useState<ServiceMode | undefined>(order.serviceMode);
   const [catalog, setCatalog] = useState<Catalog>(),
     [lines, setLines] = useState<CartLine[]>([]),
     [note, setNote] = useState(order.note),
@@ -45,18 +64,26 @@ export function OrderEditor({
         }
         setLease(lock);
         setCatalog(c);
+        setServiceMode(lock.order.serviceMode);
+        const append = lock.mode === 'add';
+        setAdding(append);
+        if (append) setNote('');
         setLines(
-          lock.order.items.map((item) => {
-            const product = c.products.find((p) => p.id === item.productId);
-            if (!product) throw new Error(t('A product is no longer available.'));
-            return {
-              id: crypto.randomUUID(),
-              product,
-              quantity: item.quantity,
-              optionIds: item.options.map((o) => o.id),
-              note: item.note,
-            };
-          }),
+          append
+            ? []
+            : mergeCartLines(
+                lock.order.items.map((item) => {
+                  const product = c.products.find((p) => p.id === item.productId);
+                  if (!product) throw new Error(t('A product is no longer available.'));
+                  return {
+                    id: crypto.randomUUID(),
+                    product,
+                    quantity: item.quantity,
+                    optionIds: item.options.map((o) => o.id),
+                    note: item.note,
+                  };
+                }),
+              ),
         );
       } catch (e) {
         if (active) setError(errorMessage(e));
@@ -94,7 +121,7 @@ export function OrderEditor({
         token,
         lease.order.version,
         lease.lease,
-        checkoutInput({ lines, note, key: '' }),
+        checkoutInput({ lines, note, key: '', serviceMode }),
       );
       setLease(undefined);
       onSaved();
@@ -105,20 +132,38 @@ export function OrderEditor({
     }
   }
   const product = catalog?.products.find((p) => p.id === picker);
+  const existing = adding ? (lease?.order.items ?? order.items) : [];
+  const violations = catalog ? cartQuantityViolations(lines, catalog, serviceMode, existing) : [];
+  const canChangeMethod =
+    !!catalog?.settings.orderMethodsEnabled && !adding && lease?.order.status === 'pending';
+  const conflicts =
+    catalog?.settings.orderMethodsEnabled && serviceMode
+      ? lines.filter(
+          (line) => !configurationServiceModes(line.product, line.optionIds).includes(serviceMode),
+        )
+      : [];
   const invalid =
+    (canChangeMethod && !serviceMode) ||
+    conflicts.length > 0 ||
+    violations.length > 0 ||
     !lines.length ||
     lines.some(
       (line) =>
-        !line.product.available ||
+        !catalog ||
+        !productOrderable(line.product, catalog.categories, catalog.settings.timezone) ||
         !Number.isInteger(line.quantity) ||
         line.quantity < 1 ||
         line.quantity > 20 ||
-        !validOptions(line.product, line.optionIds),
+        !validOptions(
+          line.product,
+          line.optionIds,
+          catalog?.settings.orderMethodsEnabled ? serviceMode : undefined,
+        ),
     );
   return (
     <>
       <Modal
-        title={t('Edit order')}
+        title={t(adding ? 'Add more' : 'Edit order')}
         onClose={() => {
           if (!busy) onClose();
         }}
@@ -128,17 +173,58 @@ export function OrderEditor({
             starting
               ? 'Reserving your order…'
               : lease
-                ? 'Your order is reserved while you edit. Staff cannot accept it yet.'
+                ? adding
+                  ? 'Your original order stays unchanged. Additions need barista approval. Your order cannot be marked ready while you add items.'
+                  : 'Your order is reserved while you edit. Staff cannot accept it yet.'
                 : 'Editing is unavailable. Close this window and try again.',
           )}
         </p>
         <ErrorBox message={error} />
+        {violations.length > 0 && (
+          <p className="quantity-limit-notice note-callout" role="alert">
+            {quantityLimitMessage(violations, locale)}
+          </p>
+        )}
         {catalog && lease && (
           <>
+            {canChangeMethod && (
+              <OrderMethod value={serviceMode} change={setServiceMode} disabled={busy} />
+            )}
+            {conflicts.length > 0 && (
+              <div className="note-callout method-conflict-notice" role="alert">
+                <strong>{t('Some items are unavailable for this order method.')}</strong>
+                <p>
+                  {t(
+                    'Remove the marked items or choose another order method to save your changes.',
+                  )}
+                </p>
+              </div>
+            )}
+            {adding && (
+              <section className="original-order">
+                <h3>{t('Already ordered')}</h3>
+                {order.items.map((item, i) => (
+                  <p key={i}>
+                    {item.quantity} × {item.name}
+                    <small>
+                      {item.options.map((option) => option.name).join(' · ')} {item.note}
+                    </small>
+                  </p>
+                ))}
+              </section>
+            )}
             {lines.map((line, i) => (
-              <div className="edit-order-line" key={line.id}>
+              <div
+                className={`edit-order-line ${conflicts.includes(line) ? 'method-line-conflict' : ''}`}
+                key={line.id}
+              >
                 <div>
                   <strong>{line.product.name}</strong>
+                  {catalog.settings.orderMethodsEnabled && (
+                    <ServiceModeBadge
+                      modes={configurationServiceModes(line.product, line.optionIds)}
+                    />
+                  )}
                   <small>
                     {line.product.groups
                       .flatMap((g) => g.options)
@@ -187,7 +273,11 @@ export function OrderEditor({
               <select value="" onChange={(e) => setPicker(e.target.value)}>
                 <option value="">{t('Choose a product')}</option>
                 {catalog.products
-                  .filter((p) => p.available && !p.archived)
+                  .filter(
+                    (p) =>
+                      productOrderable(p, catalog.categories, catalog.settings.timezone) &&
+                      (!catalog.settings.orderMethodsEnabled || permitsServiceMode(p, serviceMode)),
+                  )
                   .map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -196,22 +286,39 @@ export function OrderEditor({
               </select>
             </label>
             <label>
-              {t('Order note')}
+              {t(adding ? 'Note for additions' : 'Order note')}
               <textarea maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
             </label>
             <button className="primary full" disabled={busy || invalid} onClick={() => void save()}>
-              {t(busy ? 'Loading…' : 'Save changes')}
+              {t(busy ? 'Loading…' : adding ? 'Request additions' : 'Save changes')}
             </button>
           </>
         )}
       </Modal>
       {product && catalog && (
         <ProductPicker
+          alreadyOrdered={[
+            ...existing.map((item) => ({ productId: item.productId, quantity: item.quantity })),
+            ...lines.map((l) => ({ productId: l.product.id, quantity: l.quantity })),
+          ]
+            .filter((item) => item.productId === product.id)
+            .reduce((sum, item) => sum + item.quantity, 0)}
+          serviceMode={catalog.settings.orderMethodsEnabled ? serviceMode : undefined}
           product={product}
           catalog={catalog}
           onClose={() => setPicker('')}
           onAdd={(line) => {
-            setLines((v) => [...v, line]);
+            const next = mergeCartLines([...lines, line]);
+            if (next.some((item) => item.quantity > 20))
+              setError(t('You can order up to 20 of each product configuration.'));
+            else if (cartQuantityViolations(next, catalog, serviceMode, existing).length)
+              setError(
+                quantityLimitMessage(
+                  cartQuantityViolations(next, catalog, serviceMode, existing),
+                  locale,
+                ),
+              );
+            else setLines(next);
             setPicker('');
           }}
         />

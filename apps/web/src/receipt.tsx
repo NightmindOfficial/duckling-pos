@@ -1,7 +1,8 @@
-import type { CSSProperties } from 'react';
+import { DiscountLines } from './discount-lines';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { Order, Settings } from '@duckling/contracts';
 import { useLocale } from './i18n';
-import { money } from './lib';
+import { money, productPrice, pickupLabel } from './lib';
 import { Status } from './components';
 
 export function ReceiptContent({
@@ -35,6 +36,11 @@ export function ReceiptContent({
       }
     >
       <header className="receipt-branding">
+        {order.serviceMode && (
+          <p className="receipt-method">
+            {t(order.serviceMode === 'dine-in' ? 'For here' : 'To take away')}
+          </p>
+        )}
         {logo && (
           <img src={logo} alt={settings.name} style={{ width: r.logoWidth, maxWidth: '100%' }} />
         )}
@@ -44,7 +50,14 @@ export function ReceiptContent({
         {r.showContact && settings.contact && <p className="preserve-lines">{settings.contact}</p>}
         {r.header && <p className="preserve-lines">{r.header}</p>}
         <p>{r.title || t('Order confirmation')}</p>
-        <h1>#{String(order.number).padStart(3, '0')}</h1>
+        {r.showPickupCode && (
+          <ReceiptPickupCode code={pickupLabel(order)} maximum={r.fontSize * 2.8} />
+        )}
+        {r.showOrderNumber && (
+          <p className="order-reference">
+            {t('Order number')}: {order.orderNumber ?? order.id}
+          </p>
+        )}
         {r.showDate && (
           <p>
             {new Intl.DateTimeFormat(locale, {
@@ -55,7 +68,17 @@ export function ReceiptContent({
           </p>
         )}
         {r.showSource && <p>{t(order.source === 'guest' ? 'Guest' : 'POS')}</p>}
-        {r.showStatus && <Status status={order.status} />}
+        {r.showStatus && (
+          <span
+            className={
+              ['completed', 'cancelled', 'rejected'].includes(order.status)
+                ? 'receipt-terminal-status'
+                : 'receipt-live-status'
+            }
+          >
+            <Status status={order.status} />
+          </span>
+        )}
       </header>
       <div className="receipt-items">
         {order.items.map((item, i) => (
@@ -70,12 +93,16 @@ export function ReceiptContent({
               </small>
             </span>
             {r.showPrices && order.pricesEnabled && (
-              <strong>{money(item.quantity * item.unitPrice, order.currency, locale)}</strong>
+              <strong>
+                {productPrice(item.quantity * item.unitPrice, order.currency, locale)}
+              </strong>
             )}
           </div>
         ))}
       </div>
       {r.showOrderNote && order.note && <p className="preserve-lines">{order.note}</p>}
+      {r.showPrices && order.pricesEnabled && <DiscountLines order={order} />}
+      {order.statusReason && <p className="status-reason">{order.statusReason}</p>}
       {r.showPrices && order.pricesEnabled && (
         <div className="basket-total">
           <strong>{t('Total')}</strong>
@@ -94,10 +121,51 @@ export function ReceiptContent({
     </article>
   );
 }
+function ReceiptPickupCode({ code, maximum }: { code: string; maximum: number }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [size, setSize] = useState(maximum);
+  useLayoutEffect(() => {
+    const fit = () => {
+      const node = heading.current;
+      if (!node) return;
+      const context = document.createElement('canvas').getContext('2d');
+      if (!context) return;
+      const style = getComputedStyle(node);
+      context.font = `${style.fontWeight} ${maximum}px ${style.fontFamily}`;
+      const width = context.measureText(code).width;
+      setSize(
+        Math.min(
+          maximum,
+          Math.floor((node.clientWidth / Math.max(1, width)) * maximum * 100) / 100,
+        ),
+      );
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    if (heading.current) observer.observe(heading.current);
+    window.addEventListener('beforeprint', fit);
+    void document.fonts.ready.then(fit);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('beforeprint', fit);
+    };
+  }, [code, maximum]);
+  return (
+    <h1 ref={heading} className="receipt-pickup-code" style={{ fontSize: size }}>
+      {code}
+    </h1>
+  );
+}
 export function sampleOrder(settings: Settings): Order {
+  const pickupCode =
+    settings.pickup.mode === 'phrases'
+      ? 'Berlin'
+      : `${settings.pickup.defaultPrefix}${'42'.padStart(settings.pickup.digits, '0').slice(-settings.pickup.digits)}`;
   return {
     id: 'preview',
     number: 42,
+    pickupCode,
+    orderNumber: `20261130123000-${pickupCode}`,
     status: 'accepted',
     version: 1,
     source: 'guest',

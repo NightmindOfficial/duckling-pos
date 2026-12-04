@@ -1,20 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
+import { useOwnerSession } from './helpers/owner';
 
 const headers = { 'x-duckling-request': '1' };
 async function owner(page: Page) {
   await page.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
-  const info = await (await page.request.get('/api/v1/info')).json();
-  await page.goto(info.setupRequired ? '/setup' : '/login');
-  if (info.setupRequired)
-    await page.getByLabel('Setup code').fill('e2e-setup-code-not-for-production');
-  await page.getByLabel('Username', { exact: true }).fill('owner');
-  await page.getByLabel('Password', { exact: true }).fill('duckling-e2e-password-123');
-  await page
-    .getByRole('button', {
-      name: info.setupRequired ? 'Create owner account' : 'Sign in',
-      exact: true,
-    })
-    .click();
+  await useOwnerSession(page);
+  await page.goto('/admin');
   await expect(page).toHaveURL(/\/admin/);
 }
 async function settings(page: Page, patch: object) {
@@ -73,15 +64,16 @@ test('tracking-only editing, queue locks, preparation ring and semantic colours'
     detailedPreparation: true,
     isOpen: true,
     accentColor: '#694f78',
+    serviceTargetSeconds: 90,
   });
-  const p = await product(page, { preparationSeconds: 90, groups: [], available: true });
+  const p = await product(page, { groups: [], available: true });
   const invitation = await (
     await page.request.post('/api/v1/admin/invitations', { headers, data: { label: 'V3 editing' } })
   ).json();
   const guestContext = await browser.newContext();
   const guest = await guestContext.newPage();
   await guest.goto(invitation.url);
-  await expect(guest.getByRole('button', { name: /^Espresso/ })).toBeVisible();
+  await expect(guest.getByRole('button', { name: 'Espresso', exact: true }).first()).toBeVisible();
   const created = await create(guest, p);
   const context = await browser.newContext();
   await context.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
@@ -98,10 +90,11 @@ test('tracking-only editing, queue locks, preparation ring and semantic colours'
   expect((await blocked.json()).code).toBe('ORDER_EDITING');
   await tracker.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(tracker.getByRole('dialog')).toHaveCount(0);
-  expect(
-    (await (await page.request.get(`/api/v1/orders/${created.order.id}`)).json())
-      .preparationSeconds,
-  ).toBe(180);
+  const editedEstimate = (
+    await (await page.request.get(`/api/v1/orders/${created.order.id}`)).json()
+  ).preparationSeconds;
+  expect(editedEstimate).toBeGreaterThan(created.order.preparationSeconds);
+  expect(editedEstimate).toBeLessThan(created.order.preparationSeconds * 2);
   await transition(page, created.order.id, 'accepted');
   await tracker.getByRole('button', { name: 'Edit order', exact: true }).click();
   await tracker.getByLabel('Order note', { exact: true }).fill('Auch wartend bearbeitbar');
@@ -110,33 +103,37 @@ test('tracking-only editing, queue locks, preparation ring and semantic colours'
   await transition(page, created.order.id, 'preparing');
   await expect(tracker.getByRole('progressbar')).toBeVisible();
   await expect(tracker.locator('.tracker-layer.visible')).toHaveCSS('opacity', '1');
-  await expect(tracker.getByRole('timer')).toContainText('Estimated remaining');
-  await expect(tracker.getByRole('button', { name: /Editing has ended/ })).toBeDisabled();
+  await expect(tracker.getByRole('timer')).toContainText(/~ \d+ min/);
+  await expect(tracker.getByRole('button', { name: 'Add more', exact: true })).toBeEnabled();
   await tracker.screenshot({ path: 'test-results/tracking-timer.png', fullPage: true });
   await transition(page, created.order.id, 'ready');
   await expect(tracker.locator('.tracker-art-ready')).toHaveCSS('color', 'rgb(36, 98, 66)');
   await expect(tracker.locator('.tracker-layer.visible')).toHaveCount(1);
   await transition(page, created.order.id, 'completed');
   await expect(tracker.locator('.tracking-card h2')).toHaveCSS('color', 'rgb(36, 98, 66)');
-  const noEstimate = await product(page, { preparationSeconds: 0 });
+  const noEstimate = await product(page, {});
   const second = await create(guest, noEstimate);
   await transition(page, second.order.id, 'accepted');
   await transition(page, second.order.id, 'preparing');
   await tracker.goto(`/track#${second.trackingToken}`);
   await expect(tracker.getByRole('heading', { name: 'In preparation', exact: true })).toBeVisible();
-  await expect(tracker.getByRole('progressbar')).toHaveCount(0);
+  await expect(tracker.getByRole('progressbar')).toBeVisible();
   await transition(page, second.order.id, 'cancelled');
   await expect(tracker.locator('.tracking-card h2')).toHaveCSS('color', 'rgb(150, 60, 52)');
   await context.close();
   await guestContext.close();
 });
 
-test('grid drag ordering, optional defaults and lazy archive pages', async ({ page }) => {
+test('grid drag ordering, optional defaults and numbered archive pages', async ({ page }) => {
   test.setTimeout(120000);
   await owner(page);
   await clear(page);
-  await settings(page, { acceptanceMode: 'manual', detailedPreparation: false });
-  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await settings(page, {
+    acceptanceMode: 'manual',
+    detailedPreparation: false,
+    serviceTargetSeconds: 8,
+  });
+  await page.getByRole('button', { name: 'Products', exact: true }).click();
   const first = page.locator('.admin-product').nth(0),
     second = page.locator('.admin-product').nth(1);
   const firstId = await first.getAttribute('data-product-id'),
@@ -157,7 +154,6 @@ test('grid drag ordering, optional defaults and lazy archive pages', async ({ pa
     })
     .toEqual([secondId, firstId]);
   const p = await product(page, {
-    preparationSeconds: 0,
     groups: [
       {
         id: 'extras-v3',
@@ -172,18 +168,22 @@ test('grid drag ordering, optional defaults and lazy archive pages', async ({ pa
     ],
   });
   await page.reload();
-  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Products', exact: true }).click();
   const espresso = page
     .locator('.admin-product')
     .filter({ has: page.getByRole('heading', { name: 'Espresso', exact: true }) });
   await espresso.getByRole('button', { name: 'Edit product' }).click();
-  await page.getByLabel('Preparation time (seconds, optional)').fill('75');
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^Options/ })
+    .click();
+  await expect(page.getByLabel('Preparation time (seconds, optional)')).toHaveCount(0);
   await expect(page.getByLabel('Default active')).toHaveCount(2);
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/admin-menu-v3.png', fullPage: true });
   // Use two checkout sessions so the intentional 20/minute checkout limit remains enforced.
-  const current = await product(page, { groups: [], preparationSeconds: 0 });
+  const current = await product(page, { groups: [] });
   const context = page.context();
   await page.close();
   for (let i = 0; i < 32; i++) {
@@ -198,9 +198,13 @@ test('grid drag ordering, optional defaults and lazy archive pages', async ({ pa
   const archive = await context.newPage();
   await archive.goto('/admin');
   await archive.getByRole('button', { name: 'History', exact: true }).click();
-  await expect(archive.locator('tbody tr')).toHaveCount(30);
-  await archive.locator('.history-loader').scrollIntoViewIfNeeded();
-  await expect.poll(() => archive.locator('tbody tr').count()).toBeGreaterThan(30);
+  await expect(archive.locator('tbody tr')).toHaveCount(25);
+  await archive.getByRole('combobox', { name: 'Entries per page', exact: true }).selectOption('10');
+  await expect(archive.locator('tbody tr')).toHaveCount(10);
+  const firstRow = await archive.locator('tbody tr').first().textContent();
+  await archive.getByRole('button', { name: 'Next page', exact: true }).click();
+  await expect(archive.locator('tbody tr')).toHaveCount(10);
+  await expect(archive.locator('tbody tr').first()).not.toHaveText(firstRow!);
   expect(p.groups[0].options.every((o: any) => o.defaultActive)).toBe(true);
 });
 
@@ -211,7 +215,11 @@ test('physical PIN autosubmit, distinct audio, countdown urgency, tracking link,
   test.setTimeout(120000);
   await owner(page);
   await clear(page);
-  await settings(page, { acceptanceMode: 'manual', detailedPreparation: false });
+  await settings(page, {
+    acceptanceMode: 'manual',
+    detailedPreparation: false,
+    serviceTargetSeconds: 8,
+  });
   const users = await (await page.request.get('/api/v1/admin/users')).json(),
     user = users.find((u: any) => u.username === 'owner');
   await page.request.put(`/api/v1/admin/users/${user.id}/pin`, {
@@ -235,11 +243,13 @@ test('physical PIN autosubmit, distinct audio, countdown urgency, tracking link,
   await ops
     .getByRole('radio', { name: 'PIN-Schnellanmeldung', exact: true })
     .click({ timeout: 45000 });
+  await expect(ops.getByRole('radio', { name: 'PIN-Schnellanmeldung', exact: true })).toBeChecked();
+  await expect(ops.getByRole('button', { name: '1', exact: true })).toBeVisible();
   await ops.keyboard.type('648392', { delay: 100 });
   await expect(ops.getByRole('button', { name: /^Konto owner/ })).toBeVisible();
   await expect(ops).toHaveTitle(/^Operations/);
   await ops.getByRole('button', { name: 'Bestellungen', exact: true }).click();
-  const p = await product(page, { preparationSeconds: 8, groups: [] });
+  const p = await product(page, { groups: [] });
   const result = await create(page, p);
   await expect(ops.getByRole('button', { name: 'Tracking öffnen', exact: true })).toBeVisible();
   const [tracking] = await Promise.all([
@@ -298,7 +308,7 @@ test('connection dialogs recover across admin, guest, tracking and Flutter witho
   await settings(page, { acceptanceMode: 'manual', isOpen: true });
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Subtitle', { exact: true }).fill('Noch nicht gespeichert');
-  const p = await product(page, { preparationSeconds: 0, groups: [] });
+  const p = await product(page, { groups: [] });
   const result = await create(page, p);
   const ops = await page.context().newPage();
   await ops.goto('/operations/');
@@ -307,22 +317,28 @@ test('connection dialogs recover across admin, guest, tracking and Flutter witho
   });
   const tracker = await page.context().newPage();
   await tracker.goto(`/track#${result.trackingToken}`);
+  await expect(tracker.locator('.tracking-card')).toBeVisible();
   await page.context().setOffline(true);
+  // Network emulation does not reliably notify background tabs. Exercise the real event handlers.
+  for (const screen of [page, tracker, ops])
+    await screen.evaluate(() => window.dispatchEvent(new Event('offline')));
   await expect(page.getByRole('dialog', { name: 'Connection interrupted' })).toBeVisible({
     timeout: 15000,
   });
   await expect(tracker.getByRole('dialog', { name: 'Connection interrupted' })).toBeVisible({
     timeout: 15000,
   });
-  await expect(ops.getByText('Verbindung unterbrochen', { exact: true })).toBeVisible({
+  await expect(ops.getByText(/^(Verbindung unterbrochen|Connection interrupted)/)).toBeVisible({
     timeout: 15000,
   });
   await page.screenshot({ path: 'test-results/connection-dialog.png', fullPage: true });
   await page.context().setOffline(false);
+  for (const screen of [page, tracker, ops])
+    await screen.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(page.getByRole('dialog', { name: 'Connection interrupted' })).not.toBeVisible({
     timeout: 20000,
   });
-  await expect(ops.getByText('Verbindung unterbrochen', { exact: true })).not.toBeVisible({
+  await expect(ops.getByText(/^(Verbindung unterbrochen|Connection interrupted)/)).not.toBeVisible({
     timeout: 20000,
   });
   await expect(page.getByLabel('Subtitle', { exact: true })).toHaveValue('Noch nicht gespeichert');
@@ -336,13 +352,15 @@ test('connection dialogs recover across admin, guest, tracking and Flutter witho
   await guestContext.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
   const guest = await guestContext.newPage();
   await guest.goto(invitation.url);
-  await guest.getByRole('button', { name: /^Espresso/ }).click();
+  await guest.getByRole('button', { name: 'Espresso', exact: true }).first().click();
   await guest.getByRole('dialog').getByRole('button', { name: 'Add to order' }).click();
   await guestContext.setOffline(true);
+  await guest.evaluate(() => window.dispatchEvent(new Event('offline')));
   await expect(guest.getByRole('dialog', { name: 'Connection interrupted' })).toBeVisible({
     timeout: 15000,
   });
   await guestContext.setOffline(false);
+  await guest.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(guest.getByRole('dialog', { name: 'Connection interrupted' })).not.toBeVisible({
     timeout: 20000,
   });

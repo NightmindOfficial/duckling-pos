@@ -1,35 +1,15 @@
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
-import path from 'node:path';
+import { useOwnerSession } from './helpers/owner';
 const protection = { 'x-duckling-request': '1' };
-// Reuse a valid owner session for non-login checks, respecting the production IP login limit.
-let ownerCookies: Awaited<ReturnType<BrowserContext['cookies']>> = [];
+test.use({ actionTimeout: 15000 });
 async function english(context: BrowserContext) {
   await context.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
 }
 async function owner(page: Page) {
   await english(page.context());
-  if (ownerCookies.length) {
-    await page.context().addCookies(ownerCookies);
-    const session = await page.request.get('/api/v1/session');
-    if (session.ok() && (await session.json()).role === 'admin') {
-      await page.goto('/admin');
-      return;
-    }
-  }
-  const info = await (await page.request.get('/api/v1/info')).json();
-  await page.goto(info.setupRequired ? '/setup' : '/login');
-  if (info.setupRequired)
-    await page.getByLabel('Setup code').fill('e2e-setup-code-not-for-production');
-  await page.getByLabel('Username', { exact: true }).fill('owner');
-  await page.getByLabel('Password', { exact: true }).fill('duckling-e2e-password-123');
-  await page
-    .getByRole('button', {
-      name: info.setupRequired ? 'Create owner account' : 'Sign in',
-      exact: true,
-    })
-    .click();
+  await useOwnerSession(page);
+  await page.goto('/admin');
   await expect(page).toHaveURL(/\/admin/);
-  ownerCookies = await page.context().cookies();
 }
 async function invite(page: Page) {
   return await (
@@ -56,6 +36,7 @@ async function order(page: Page) {
       items: [
         { productId: espresso.id, version: espresso.version, quantity: 1, optionIds: [], note: '' },
       ],
+      closedOrderingConfirmed: true,
       note: '',
     },
   });
@@ -71,13 +52,21 @@ test('business logos, theme, receipt preview, schedules and remembered tracking'
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Business name', { exact: true }).fill('Café Füchschen');
   await page.getByLabel('Subtitle', { exact: true }).fill('Kaffee & Gesellschaft');
-  await page
-    .getByLabel('Full logo', { exact: true })
-    .setInputFiles(path.resolve('docs/branding/duckling-coffee-and-company.svg'));
+  await page.getByLabel('Full logo', { exact: true }).setInputFiles({
+    name: 'test-cafe.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 48"><rect width="160" height="48" fill="#204f40"/><text x="12" y="30" fill="white" font-size="22">Test Café</text></svg>',
+    ),
+  });
   await expect(page.locator('.logo-stage img')).toHaveCount(1);
-  await page
-    .getByLabel('Small logo (optional)', { exact: true })
-    .setInputFiles(path.resolve('docs/branding/duckling-symbol.svg'));
+  await page.getByLabel('Small logo (optional)', { exact: true }).setInputFiles({
+    name: 'test-symbol.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" fill="#204f40"/></svg>',
+    ),
+  });
   await expect(page.getByRole('button', { name: 'Save settings', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Save settings', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
@@ -114,19 +103,19 @@ test('business logos, theme, receipt preview, schedules and remembered tracking'
   await english(guestContext);
   const guest = await guestContext.newPage();
   await guest.goto(invitation.url);
-  await expect(guest.getByRole('button', { name: /^Espresso/ })).toBeVisible();
+  await expect(guest.getByRole('button', { name: 'Espresso', exact: true }).first()).toBeVisible();
   await guest.getByRole('button', { name: 'Opening hours' }).click();
   await expect(guest.getByRole('dialog')).toContainText('09:00–18:00');
   await guest.getByRole('button', { name: 'Close', exact: true }).click();
   // Use manual acceptance for the edit/tracking flow regardless of the test's current weekday.
   await settings(page, { acceptanceMode: 'manual' });
-  await guest.getByRole('button', { name: /^Espresso/ }).click();
+  await guest.getByRole('button', { name: 'Espresso', exact: true }).first().click();
   await guest.getByRole('dialog').getByRole('button', { name: 'Add to order' }).click();
   await guest.locator('.desktop-basket').getByRole('button', { name: 'Review order' }).click();
   await guest.getByRole('dialog').getByRole('button', { name: 'Place order' }).click();
-  await expect(guest.getByRole('heading', { name: 'Waiting for acceptance' })).toBeVisible();
+  await expect(guest.getByRole('heading', { name: 'Awaiting acceptance' })).toBeVisible();
   const tracking = guest.url();
-  await expect(guest.getByRole('link', { name: 'Order again' })).toHaveAttribute(
+  await expect(guest.getByRole('link', { name: 'Order again' })).not.toHaveAttribute(
     'target',
     '_blank',
   );
@@ -170,7 +159,6 @@ test('Unicode team names, PIN login in admin and Flutter, avatar logout and POS 
   for (const [i, digit] of [...'581947'].entries())
     await page.getByLabel(`PIN digit ${i + 1}`, { exact: true }).fill(digit);
   await expect(page).toHaveURL(/\/admin/);
-  ownerCookies = await page.context().cookies();
   const staffContext = await browser.newContext({ viewport: { width: 1024, height: 768 } });
   const staff = await staffContext.newPage();
   await staff.goto('/operations/');
@@ -181,7 +169,7 @@ test('Unicode team names, PIN login in admin and Flutter, avatar logout and POS 
   for (const digit of '483726')
     await staff.getByRole('button', { name: digit, exact: true }).click();
   await expect(staff.getByRole('button', { name: /^Konto Mäx Müller/ })).toBeVisible();
-  await staff.getByLabel('Verfügbarkeit', { exact: true }).click();
+  await staff.getByRole('button', { name: 'Verfügbarkeit', exact: true }).click();
   await staff.getByRole('button', { name: 'Espresso', exact: true }).click();
   await expect
     .poll(async () => {
@@ -191,9 +179,11 @@ test('Unicode team names, PIN login in admin and Flutter, avatar logout and POS 
     .toBe(false);
   await staff.screenshot({ path: 'test-results/pos-availability.png', fullPage: true });
   await staff.getByRole('button', { name: 'Espresso', exact: true }).click();
-  await staff.getByLabel('Verfügbarkeit', { exact: true }).click();
-  await staff.getByRole('button', { name: /^Konto/ }).click();
-  await staff.getByRole('menuitem', { name: 'Abmelden', exact: true }).click();
+  await staff.getByRole('button', { name: 'Verfügbarkeit', exact: true }).click();
+  await staff.getByRole('button', { name: /^Konto/ }).hover();
+  const signOut = staff.getByRole('button', { name: 'Abmelden', exact: true });
+  await signOut.focus();
+  await signOut.press('Enter');
   await expect(staff.getByRole('radio', { name: 'Passwort', exact: true })).toBeVisible();
   await staffContext.close();
 });
@@ -215,7 +205,7 @@ test('pending guest edits lock staff actions, audio runs, visual alert appears a
   await english(guestContext);
   const guest = await guestContext.newPage();
   await guest.goto(invitation.url);
-  await expect(guest.getByRole('button', { name: /^Espresso/ })).toBeVisible();
+  await expect(guest.getByRole('button', { name: 'Espresso', exact: true }).first()).toBeVisible();
   const created = await order(guest);
   await guest.goto(`/track#${created.trackingToken}`);
   const operations = await page.context().newPage();
@@ -274,7 +264,7 @@ test('pending guest edits lock staff actions, audio runs, visual alert appears a
     .toBeGreaterThanOrEqual(initialChimes + 3);
   await expect(operations.getByRole('button', { name: 'Annehmen', exact: true })).toBeEnabled();
   await operations.getByRole('button', { name: 'Annehmen', exact: true }).click();
-  await expect(guest.getByRole('button', { name: /Editing has ended/ })).toBeDisabled();
+  await expect(guest.getByRole('button', { name: 'Add more', exact: true })).toBeEnabled();
   await expect(guest.getByRole('heading', { name: 'In preparation', exact: true })).toBeVisible();
   await operations.screenshot({ path: 'test-results/kitchen-alert.png', fullPage: true });
   await operations.getByRole('button', { name: 'Neue Bestellung', exact: true }).click();
@@ -350,25 +340,23 @@ test('day-group rules reject overlaps and pickup remains readable from phone to 
   const errors: string[] = [];
   display.on('pageerror', (error) => errors.push(error.message));
   await display.goto(pair.url);
-  await expect(display.getByText('Achte auf deine Nummer.', { exact: true })).toBeVisible({
+  await expect(display.getByText('Achte auf deinen Abholcode.', { exact: true })).toBeVisible({
     timeout: 45000,
   });
   await expect(display.getByText('Hier ist noch alles ruhig.', { exact: true })).toHaveCount(0);
   await expect(display.getByText('Nothing here yet.', { exact: true })).toHaveCount(0);
   await display.screenshot({ path: 'test-results/pickup-mobile.png', fullPage: true });
   const titleBefore = await display
-    .getByText('Achte auf deine Nummer.', { exact: true })
+    .getByText('Achte auf deinen Abholcode.', { exact: true })
     .boundingBox();
   const response = await page.request.post(`/api/v1/orders/${created.order.id}/status`, {
     headers: protection,
     data: { version: created.order.version, status: 'ready' },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
-  await expect(
-    display.getByText(String(created.order.number).padStart(3, '0'), { exact: true }),
-  ).toBeVisible();
+  await expect(display.getByText(created.order.pickupCode, { exact: true })).toBeVisible();
   expect(
-    (await display.getByText('Achte auf deine Nummer.', { exact: true }).boundingBox())!.y,
+    (await display.getByText('Achte auf deinen Abholcode.', { exact: true }).boundingBox())!.y,
   ).toBe(titleBefore!.y);
   await display.setViewportSize({ width: 3840, height: 2160 });
   await display.screenshot({ path: 'test-results/pickup-4k.png', fullPage: true });

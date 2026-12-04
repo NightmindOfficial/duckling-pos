@@ -26,7 +26,15 @@ class KitchenUpdated extends KitchenEvent {
 class TransitionOrder extends KitchenEvent {
   final Order order;
   final String status;
-  TransitionOrder(this.order, this.status);
+  final String? reason, reasonCode;
+  TransitionOrder(this.order, this.status, {this.reason, this.reasonCode});
+}
+
+class ReviewAddition extends KitchenEvent {
+  final Order order;
+  final String additionId;
+  final bool accept;
+  ReviewAddition(this.order, this.additionId, this.accept);
 }
 
 class KitchenBloc extends Bloc<KitchenEvent, KitchenState> {
@@ -58,7 +66,43 @@ class KitchenBloc extends Bloc<KitchenEvent, KitchenState> {
         ),
       );
       try {
-        await repository.transition(event.order, event.status);
+        await repository.transition(
+          event.order,
+          event.status,
+          reason: event.reason,
+          reasonCode: event.reasonCode,
+        );
+        emit(
+          KitchenState(
+            orders: repository.current.orders,
+            connected: repository.current.connected,
+          ),
+        );
+      } catch (error) {
+        await repository.refresh();
+        emit(
+          KitchenState(
+            orders: repository.current.orders,
+            connected: repository.current.connected,
+            error: error.toString(),
+          ),
+        );
+      }
+    }, transformer: sequential());
+    on<ReviewAddition>((event, emit) async {
+      emit(
+        KitchenState(
+          orders: state.orders,
+          connected: state.connected,
+          busy: true,
+        ),
+      );
+      try {
+        await repository.decideAddition(
+          event.order,
+          event.additionId,
+          event.accept,
+        );
         emit(
           KitchenState(
             orders: repository.current.orders,

@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest an improvement to a cafe workflow.
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Guest ordering / tracking
+        - POS / kitchen / pickup display
+        - Administration
+        - Hosting / updates
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and proposed behavior
+      description: Describe the cafe workflow and the result you need.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

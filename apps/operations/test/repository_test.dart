@@ -58,7 +58,15 @@ void main() {
             return http.Response(
               jsonEncode({
                 'revision': 0,
-                'info': {'settings': settings},
+                'info': {
+                  'settings': settings,
+                  'ordering': {
+                    'isOpen': true,
+                    'autoAccept': false,
+                    'inSchedule': false,
+                    'activeOrderCount': 1,
+                  },
+                },
                 if (!unauthorized)
                   'session': {
                     'kind': 'staff',
@@ -74,10 +82,19 @@ void main() {
                 'orders': [order('preparing')],
               }),
               200,
+              headers: const {
+                'content-type': 'application/json; charset=utf-8',
+              },
             );
           }
           if (request.url.path.endsWith('/info')) {
-            return http.Response(jsonEncode({'settings': settings}), 200);
+            return http.Response(
+              jsonEncode({'settings': settings}),
+              200,
+              headers: const {
+                'content-type': 'application/json; charset=utf-8',
+              },
+            );
           }
           if (request.url.path.endsWith('/session')) {
             return http.Response(
@@ -97,6 +114,9 @@ void main() {
                 'categories': [],
               }),
               200,
+              headers: const {
+                'content-type': 'application/json; charset=utf-8',
+              },
             );
           }
           return http.Response(
@@ -109,11 +129,12 @@ void main() {
       );
       final repository = OperationsRepository(api);
       await repository.refresh();
+      expect(repository.current.error, isNull);
       expect(repository.current.orders.single.status, 'preparing');
       offline = true;
       await repository.refresh();
       expect(repository.current.unreachable, isFalse);
-      await Future<void>.delayed(const Duration(milliseconds: 2100));
+      await Future<void>.delayed(const Duration(milliseconds: 4200));
       expect(repository.current.unreachable, isTrue);
       expect(repository.current.orders.single.status, 'preparing');
       expect(repository.current.session?.username, 'owner');
@@ -144,7 +165,15 @@ void main() {
           final dynamic data = switch (request.url.path) {
             '/api/v1/bootstrap' => {
               'revision': 0,
-              'info': {'settings': settings},
+              'info': {
+                'settings': settings,
+                'ordering': {
+                  'isOpen': true,
+                  'autoAccept': false,
+                  'inSchedule': false,
+                  'activeOrderCount': rows.length,
+                },
+              },
               'session': {
                 'kind': 'staff',
                 'username': 'owner',
@@ -171,7 +200,11 @@ void main() {
             '/api/v1/orders' => rows,
             _ => [],
           };
-          return http.Response(jsonEncode(data), 200);
+          return http.Response(
+            jsonEncode(data),
+            200,
+            headers: const {'content-type': 'application/json; charset=utf-8'},
+          );
         }),
       );
       final repository = OperationsRepository(api);

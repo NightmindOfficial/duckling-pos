@@ -41,12 +41,14 @@ export function pinLookup(store: Store, pin: string) {
   return digest(`${key.value}:${pin}`);
 }
 export interface Principal {
+  darkMode?: boolean;
   kind: 'staff' | 'guest' | 'display';
   sessionHash: string;
   userId?: string;
   username?: string;
   role?: Role;
   invitationId?: string;
+  displayName?: string;
 }
 declare module 'fastify' {
   interface FastifyRequest {
@@ -57,17 +59,32 @@ export function sessionFor(store: Store, token?: string): Principal | null {
   if (!token) return null;
   const row = store.sqlite
     .prepare(
-      `SELECT s.*, u.username, u.role, i.revoked FROM sessions s LEFT JOIN users u ON u.id=s.user_id LEFT JOIN invitations i ON i.id=s.invitation_id WHERE s.token_hash=? AND s.expires_at>?`,
+      `SELECT s.*, u.username, u.role, u.dark_mode, i.revoked, i.display_name FROM sessions s LEFT JOIN users u ON u.id=s.user_id LEFT JOIN invitations i ON i.id=s.invitation_id WHERE s.token_hash=? AND s.expires_at>?`,
     )
     .get(digest(token), new Date().toISOString()) as any;
-  if (!row || row.revoked || (row.kind === 'staff' && !row.user_id)) return null;
+  if (
+    !row ||
+    row.revoked ||
+    (row.kind === 'staff' && !row.user_id) ||
+    (row.kind === 'display' && !store.settings.pickupDisplayEnabled)
+  )
+    return null;
+  if (
+    row.kind === 'guest' &&
+    (!row.last_active_at || Date.parse(row.last_active_at) <= Date.now() - 10 * 60000)
+  ) {
+    store.sqlite.prepare('DELETE FROM sessions WHERE token_hash=?').run(row.token_hash);
+    return null;
+  }
   return {
     kind: row.kind,
     sessionHash: row.token_hash,
     userId: row.user_id,
     username: row.username,
     role: row.role,
+    ...(row.kind === 'staff' ? { darkMode: row.dark_mode === 1 } : {}),
     invitationId: row.invitation_id,
+    displayName: row.kind === 'guest' ? row.display_name : undefined,
   };
 }
 export function createSession(
@@ -82,13 +99,16 @@ export function createSession(
   const days = kind === 'staff' ? 1 : kind === 'guest' ? 7 : 30;
   store.sqlite.prepare('DELETE FROM sessions WHERE expires_at<?').run(new Date().toISOString());
   store.sqlite
-    .prepare('INSERT INTO sessions VALUES (?,?,?,?,?)')
+    .prepare(
+      'INSERT INTO sessions(token_hash,kind,user_id,invitation_id,expires_at,last_active_at) VALUES (?,?,?,?,?,?)',
+    )
     .run(
       digest(token),
       kind,
       userId,
       invitationId,
       new Date(Date.now() + days * 86400000).toISOString(),
+      new Date().toISOString(),
     );
   reply.setCookie('duckling_session', token, {
     path: '/',

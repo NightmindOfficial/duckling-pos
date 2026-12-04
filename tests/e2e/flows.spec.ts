@@ -2,6 +2,16 @@ import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 const origin = 'http://127.0.0.1:4173';
 const owner = { username: 'owner', password: 'duckling-e2e-password-123' };
 const protection = { 'x-duckling-request': '1' };
+test.use({ actionTimeout: 15000 });
+let originalSettings: any;
+test.afterEach(async ({ page }) => {
+  if (originalSettings)
+    await page.request.put('/api/v1/admin/settings', {
+      headers: protection,
+      data: originalSettings,
+    });
+  originalSettings = undefined;
+});
 async function english(context: BrowserContext) {
   await context.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
 }
@@ -20,6 +30,19 @@ async function signIn(page: Page) {
     })
     .click();
   await expect(page).toHaveURL(/\/admin/);
+  const settings = await (await page.request.get('/api/v1/admin/settings')).json();
+  originalSettings = settings;
+  await page.request.put('/api/v1/admin/settings', {
+    headers: protection,
+    data: {
+      ...settings,
+      locale: 'en',
+      acceptanceMode: 'manual',
+      isOpen: true,
+      detailedPreparation: false,
+      orderMethodsEnabled: false,
+    },
+  });
 }
 async function invite(page: Page) {
   const response = await page.request.post('/api/v1/admin/invitations', {
@@ -62,7 +85,7 @@ test('invitation → checkout → Flutter preparation → pickup → printable r
   await guest.screenshot({ path: 'test-results/shop-desktop.png', fullPage: true });
   await guest.locator('.desktop-basket').getByRole('button', { name: 'Review order' }).click();
   await guest.getByRole('dialog').getByRole('button', { name: 'Place order' }).click();
-  await expect(guest.getByRole('heading', { name: 'Waiting for acceptance' })).toBeVisible();
+  await expect(guest.getByRole('heading', { name: 'Awaiting acceptance' })).toBeVisible();
   const token = new URL(guest.url()).hash.slice(1);
   const order = await (
     await guest.request.get('/api/v1/tracking', { headers: { 'x-order-token': token } })
@@ -70,13 +93,11 @@ test('invitation → checkout → Flutter preparation → pickup → printable r
   const operations = await page.context().newPage();
   operations.on('pageerror', (error) => errors.push(error.message));
   await operations.goto('/operations/');
-  await operations
-    .getByRole('button', { name: 'Bestellungen', exact: true })
-    .click({ timeout: 45000 });
-  await operations.getByRole('button', { name: 'Annehmen', exact: true }).click();
-  await operations.getByRole('button', { name: 'Küche', exact: true }).click();
+  await operations.getByRole('button', { name: /^Orders(?:,|$)/ }).click({ timeout: 45000 });
+  await operations.getByRole('button', { name: 'Accept', exact: true }).last().click();
+  await operations.getByRole('button', { name: /^Kitchen(?:,|$)/ }).click();
   await expect(guest.getByRole('heading', { name: 'In preparation' })).toBeVisible();
-  await operations.getByRole('button', { name: 'Abholbereit', exact: true }).click();
+  await operations.getByRole('button', { name: 'Mark ready', exact: true }).last().click();
   await expect(guest.getByRole('heading', { name: 'Ready for pickup' })).toBeVisible();
   await operations.screenshot({ path: 'test-results/kitchen-desktop.png', fullPage: true });
   const pair = await (
@@ -85,16 +106,14 @@ test('invitation → checkout → Flutter preparation → pickup → printable r
   const displayContext = await browser.newContext();
   const display = await displayContext.newPage();
   await display.goto(pair.url);
-  await expect(
-    display.getByText(String(order.number).padStart(3, '0'), { exact: true }),
-  ).toBeVisible({ timeout: 45000 });
+  await expect(display.getByText(order.pickupCode, { exact: true })).toBeVisible({
+    timeout: 45000,
+  });
   await expect(display.getByText('Flat White', { exact: true })).toHaveCount(0);
   await display.screenshot({ path: 'test-results/pickup-desktop.png', fullPage: true });
-  await operations.getByRole('button', { name: 'Abgeholt', exact: true }).click();
+  await operations.getByRole('button', { name: 'Collected', exact: true }).last().click();
   await expect(guest.getByRole('heading', { name: 'Collected' })).toBeVisible();
-  await expect(
-    display.getByText(String(order.number).padStart(3, '0'), { exact: true }),
-  ).toHaveCount(0);
+  await expect(display.getByText(order.pickupCode, { exact: true })).toHaveCount(0);
   await guest.getByRole('link', { name: 'Open receipt' }).click();
   await expect(guest.getByText('Order confirmation', { exact: true })).toBeVisible();
   await expect(guest.getByText('Extra lovely please', { exact: false })).toBeVisible();
@@ -162,7 +181,7 @@ test('mobile shop stays within 360px and supports the complete cart', async ({ p
   await mobile.locator('.mobile-basket-button').click();
   await mobile.getByRole('dialog').getByRole('button', { name: 'Review order' }).click();
   await mobile.getByRole('dialog').last().getByRole('button', { name: 'Place order' }).click();
-  await expect(mobile.getByRole('heading', { name: 'Waiting for acceptance' })).toBeVisible();
+  await expect(mobile.getByRole('heading', { name: 'Awaiting acceptance' })).toBeVisible();
   expect(
     await mobile.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
   ).toBe(true);
@@ -171,7 +190,7 @@ test('mobile shop stays within 360px and supports the complete cart', async ({ p
 
 test('admin edits the catalog and a barista creates a POS order', async ({ page, browser }) => {
   await signIn(page);
-  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Products', exact: true }).click();
   await page.getByRole('button', { name: 'New category', exact: true }).click();
   await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Seasonal');
   await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).click();
@@ -184,12 +203,13 @@ test('admin edits the catalog and a barista creates a POS order', async ({ page,
     .getByRole('combobox', { name: 'Category', exact: true })
     .selectOption({ label: 'Seasonal' });
   await editor.getByLabel(/^Price/).fill('4.20');
+  await editor.getByRole('button', { name: /^Options/ }).click();
   await editor.getByRole('button', { name: 'Add group', exact: true }).click();
   await editor.getByLabel('Option group', { exact: true }).fill('Milk');
   await editor.getByLabel('Minimum', { exact: true }).fill('1');
   await editor.getByRole('button', { name: 'Add option', exact: true }).click();
-  await editor.getByRole('textbox', { name: 'Name', exact: true }).last().fill('Oat milk');
-  await editor.getByLabel('Extra price', { exact: true }).fill('0.30');
+  await editor.getByRole('textbox', { name: 'Option name', exact: true }).last().fill('Oat milk');
+  await editor.getByLabel(/^Extra price/).fill('0.30');
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor).toHaveCount(0);
   const row = page
@@ -197,8 +217,8 @@ test('admin edits the catalog and a barista creates a POS order', async ({ page,
     .filter({ has: page.getByRole('heading', { name: 'Cortado', exact: true }) });
   await expect(row).toContainText('€4.20');
   await row.getByLabel('Available', { exact: true }).uncheck();
-  await expect(row.getByLabel('Not available', { exact: true })).not.toBeChecked();
-  await row.getByLabel('Not available', { exact: true }).check();
+  await expect(row.getByRole('switch', { name: 'Available', exact: true })).not.toBeChecked();
+  await row.getByRole('switch', { name: 'Available', exact: true }).check();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: 'test-results/admin-menu.png', fullPage: true });
   await page.getByRole('button', { name: 'Team', exact: true }).click();
@@ -213,18 +233,18 @@ test('admin edits the catalog and a barista creates a POS order', async ({ page,
   await staff.getByLabel('Username', { exact: true }).fill('e2e-barista');
   await staff.getByLabel('Password', { exact: true }).fill('barista-e2e-password-123');
   await staff.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(staff.getByRole('button', { name: 'Neue Bestellung', exact: true })).toBeVisible({
+  await expect(staff.getByRole('button', { name: 'New order', exact: true })).toBeVisible({
     timeout: 45000,
   });
   await staff
     .getByRole('button', { name: /^Espresso/ })
     .first()
     .click({ timeout: 45000 });
-  await expect(staff.getByRole('button', { name: 'Hinzufügen', exact: true })).toBeVisible();
+  await expect(staff.getByRole('button', { name: 'Add to order', exact: true })).toBeVisible();
   await staff.screenshot({ path: 'test-results/pos-product-dialog.png', fullPage: true });
-  await staff.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
-  await staff.getByRole('button', { name: 'An die Bar senden', exact: true }).click();
-  await expect(staff.getByText(/Bestellung gesendet/)).toBeVisible();
+  await staff.getByRole('button', { name: 'Add to order', exact: true }).click();
+  await staff.getByRole('button', { name: 'Submit order', exact: true }).click();
+  await expect(staff.getByRole('button', { name: 'Open receipt', exact: true })).toBeVisible();
   await staff.screenshot({ path: 'test-results/pos-tablet.png', fullPage: true });
   const denied = await staff.request.get('/api/v1/admin/users');
   expect(denied.status()).toBe(403);

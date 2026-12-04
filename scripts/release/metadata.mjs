@@ -1,0 +1,55 @@
+import { appendFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { compare, git, notes, productVersion, read, ships, version } from './common.mjs';
+
+export function policy(current, previous, changed) {
+  if (compare(current, previous) < 0) throw new Error('Product versions cannot go backwards.');
+  if (changed.some(ships) && compare(current, previous) <= 0)
+    throw new Error(
+      'Shipped code/configuration changed: increase the version and update CHANGELOG.md.',
+    );
+}
+export async function metadata() {
+  const current = await productVersion();
+  notes(await read('CHANGELOG.md'), current);
+  const base = process.env.CI_BASE_SHA;
+  if (base && /^[a-f0-9]{40}$/.test(base) && !/^0+$/.test(base)) {
+    if (git('ls-tree', '--name-only', base, 'package.json')) {
+      const previous = JSON.parse(git('show', `${base}:package.json`)).version;
+      policy(current, previous, git('diff', '--name-only', base, 'HEAD').split('\n'));
+    }
+  }
+  const tags = git('tag', '--list', 'v*').split('\n').filter(Boolean);
+  const ancestors = new Set(git('tag', '--merged', 'HEAD', '--list', 'v*').split('\n'));
+  for (const tag of tags.filter((tag) => ancestors.has(tag))) {
+    try {
+      version(tag.slice(1));
+    } catch {
+      continue;
+    }
+    if (compare(current, tag.slice(1)) < 0) throw new Error(`Version is older than ${tag}.`);
+  }
+  const tag = `v${current}`;
+  let release = true;
+  if (tags.includes(tag)) {
+    const commit = git('rev-list', '-n', '1', tag);
+    if (!ancestors.has(tag))
+      throw new Error('Version tag belongs to another history. Use a new version.');
+    if (commit !== git('rev-parse', 'HEAD')) {
+      policy(current, current, git('diff', '--name-only', commit, 'HEAD').split('\n'));
+      release = false; // Documentation/tooling after an existing release needs no new publication.
+    }
+  }
+  return { version: current, tag, release, prerelease: version(current).prerelease.length > 0 };
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const data = await metadata();
+  console.info(data);
+  if (process.env.GITHUB_OUTPUT)
+    await appendFile(
+      process.env.GITHUB_OUTPUT,
+      Object.entries(data)
+        .map(([key, value]) => `${key}=${value}\n`)
+        .join(''),
+    );
+}

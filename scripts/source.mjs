@@ -20,10 +20,12 @@ const excluded = new Set([
   '.vscode',
 ]);
 const dirs = new Set(['apps', 'packages', 'scripts', 'tests', 'docs', 'deploy', '.github']);
+const excludedPaths = new Set(['docs/branding', 'docs/GITHUB_SETUP.md']);
 const roots = new Set([
   'package.json',
   'package-lock.json',
   'tsconfig.base.json',
+  'tsconfig.e2e.json',
   'README.md',
   'LICENSE',
   'CHANGELOG.md',
@@ -38,6 +40,8 @@ const roots = new Set([
   'Dockerfile',
   'compose.yaml',
   'compose.local.yaml',
+  'compose.build.yaml',
+  'CODE_OF_CONDUCT.md',
   'playwright.config.ts',
   '.prettierrc.json',
   '.prettierignore',
@@ -61,6 +65,7 @@ async function add(dir, relative = '') {
     )
       continue;
     const name = relative ? `${relative}/${item.name}` : item.name;
+    if (excludedPaths.has(name)) continue;
     if (!relative && !roots.has(item.name) && !dirs.has(item.name)) continue;
     if (item.name.startsWith('.env') && item.name !== '.env.example') continue;
     if (

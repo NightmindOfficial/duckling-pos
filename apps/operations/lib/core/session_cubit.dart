@@ -15,6 +15,11 @@ class SessionCubit extends Cubit<OperationsSnapshot> {
   Future<void> loginPin(String pin) => repository.loginPin(pin);
   Future<void> availability(Product product, bool available) =>
       repository.availability(product, available);
+  Future<void> optionAvailability(
+    Product product,
+    String optionId,
+    bool available,
+  ) => repository.optionAvailability(product, optionId, available);
   Future<void> logout() async {
     await repository.api.logout();
     await repository.refresh();

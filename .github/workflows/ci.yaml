@@ -1,62 +1,163 @@
-name: Checks
+name: CI and Release
 on:
   pull_request:
+    branches: [release, dev, development]
   push:
-    branches: [main]
-  workflow_call:
+    branches: [release, dev, development]
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
 jobs:
-  container:
-    runs-on: ubuntu-latest
+  metadata:
+    name: Release metadata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      release: ${{ steps.release.outputs.release }}
     steps:
-      - uses: actions/checkout@v7.0.1
-      - name: Build the self-hosted image
-        run: docker build -t duckling-ci .
-      - name: Start and check the image
-        shell: bash
-        run: |
-          docker run -d --name duckling-ci --read-only --tmpfs /tmp -v duckling-ci-data:/data -p 127.0.0.1:8080:3000 -e NODE_ENV=development -e COOKIE_SECURE=false -e PUBLIC_ORIGIN=http://127.0.0.1:8080 duckling-ci
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:8080/health; then break; fi
-            sleep 2
-          done
-          curl --fail http://127.0.0.1:8080/health
-          curl --fail --output /tmp/duckling-source.zip http://127.0.0.1:8080/source.zip
-          curl --fail http://127.0.0.1:8080/operations/
-      - name: Container logs
-        if: always()
-        run: docker logs duckling-ci || true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - id: release
+        name: Validate version, history and notes
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.ref == 'release' && github.event.pull_request.base.sha) || (github.ref == 'refs/heads/release' && github.event.before) || '' }}
+        run: npm run release:metadata
+      - name: Validate workflow definitions
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
   verify:
-    runs-on: ubuntu-latest
+    name: Application checks
+    needs: metadata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
           cache: npm
-      - uses: subosito/flutter-action@v2.23.0
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           flutter-version: 3.38.3
           channel: stable
           cache: true
       - run: npm ci
-      - run: npm run contracts
-      - run: dart format apps/operations/lib/core/generated
+      - run: npm run release:test
+      - run: npm run contracts && dart format apps/operations/lib/core/generated
       - run: git diff --exit-code -- packages/contracts/generated apps/operations/lib/core/generated
-      - run: npm run check && npm test
+      - run: npm run release:check && npm run check && npm test && npx prettier --check .
       - run: flutter pub get && flutter analyze && flutter test
+        working-directory: apps/operations
+      - run: dart format --output=none --set-exit-if-changed lib test
         working-directory: apps/operations
       - run: flutter build web --release --base-href /operations/ --no-web-resources-cdn --pwa-strategy=none
         working-directory: apps/operations
-      - run: npm run build && npm run source && npm run release:check
-      - run: npx playwright install --with-deps chromium
+      - run: npm run build && npm run source && node scripts/smoke.mjs
+      - run: npx playwright install --with-deps chromium firefox
       - run: npm run test:e2e
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
+      - name: Firefox development and responsiveness regressions
+        env:
+          PLAYWRIGHT_BROWSER: firefox
+        run: npx playwright test tests/e2e/dev-proxy.spec.ts tests/e2e/responsiveness.spec.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: operations-web
+          path: apps/operations/build/web/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Package verified deployment and source
+        if: github.ref == 'refs/heads/release' && github.event_name != 'pull_request' && needs.metadata.outputs.release == 'true'
+        run: npm run release:package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref == 'refs/heads/release' && github.event_name != 'pull_request' && needs.metadata.outputs.release == 'true'
+        with:
+          name: release-package
+          path: dist/releases/${{ needs.metadata.outputs.version }}/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
         with:
           name: browser-results
           path: |
             test-results
             playwright-report
           retention-days: 7
+  container:
+    name: Docker (${{ matrix.arch }})
+    needs: [metadata, verify]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: operations-web
+          path: apps/operations/build/web
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the release candidate locally
+        env:
+          PRODUCT_VERSION: ${{ needs.metadata.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: docker build --build-arg OPERATIONS_BUILD=prebuilt --build-arg "PRODUCT_VERSION=$PRODUCT_VERSION" --build-arg "VCS_REF=$GITHUB_SHA" --build-arg "SOURCE_REPOSITORY=https://github.com/$GITHUB_REPOSITORY" --tag "duckling-ci:$ARCH" .
+      - name: Test startup, backup, restore and persistent restart
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: node scripts/docker-smoke.mjs "duckling-ci:$ARCH"
+      - name: Save the exact tested image
+        if: github.ref == 'refs/heads/release' && github.event_name != 'pull_request' && needs.metadata.outputs.release == 'true'
+        env:
+          ARCH: ${{ matrix.arch }}
+        shell: bash
+        run: docker save "duckling-ci:$ARCH" | gzip -1 > tested-image.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref == 'refs/heads/release' && github.event_name != 'pull_request' && needs.metadata.outputs.release == 'true'
+        with:
+          name: tested-image-${{ matrix.arch }}
+          path: tested-image.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+  gate:
+    name: CI gate
+    if: always()
+    needs: [metadata, verify, container]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all checks
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: node -e 'const jobs=JSON.parse(process.env.RESULTS); console.log(Object.fromEntries(Object.entries(jobs).map(([k,v])=>[k,v.result]))); if(Object.values(jobs).some(v=>v.result!=="success"))process.exit(1)'
+  release:
+    name: Publish release
+    if: github.ref == 'refs/heads/release' && github.event_name != 'pull_request' && needs.metadata.outputs.release == 'true'
+    needs: [gate, metadata]
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/release.yaml

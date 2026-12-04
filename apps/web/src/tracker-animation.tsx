@@ -2,7 +2,21 @@ import { useEffect, useState } from 'react';
 import type { Order } from '@duckling/contracts';
 import { useLocale } from './i18n';
 
-export function TrackerAnimation({ status, order }: { status: string; order: Order }) {
+export function TrackerAnimation({
+  status,
+  order,
+  showAnimation = true,
+  showProgress = true,
+  showEstimate = true,
+  size = 180,
+}: {
+  status: string;
+  order: Order;
+  showAnimation?: boolean;
+  showProgress?: boolean;
+  showEstimate?: boolean;
+  size?: number;
+}) {
   const { t } = useLocale();
   const [now, setNow] = useState(Date.now());
   const seconds = order.preparationSeconds ?? 0;
@@ -15,26 +29,37 @@ export function TrackerAnimation({ status, order }: { status: string; order: Ord
     return () => clearInterval(timer);
   }, [timed, started]);
   const remaining = seconds - Math.max(0, Math.floor((now - Date.parse(started ?? '')) / 1000));
-  const progress = Math.max(0, Math.min(1, remaining / seconds));
+  const elapsed = Math.max(0, seconds - remaining);
+  const progress = 0.1 + 0.9 * Math.exp((-3 * elapsed) / Math.max(1, seconds));
+  const approximate =
+    remaining > 0
+      ? `~ ${Math.max(1, Math.ceil(remaining / 60))} ${t('min')}`
+      : t('Preparation is continuing. Thank you for your patience.');
+  if (!showAnimation && !(timed && (showProgress || showEstimate))) return null;
   return (
     <div className={`tracker-visual tracker-semantic-${status}`}>
-      <div className="tracker-stage">
+      <div
+        className="tracker-stage"
+        style={{ width: size, height: size }}
+        hidden={!showAnimation && !(timed && showProgress)}
+      >
         {['pending', 'accepted', 'preparing', 'ready', 'completed', 'cancelled', 'rejected'].map(
           (s) => (
             <div key={s} className={`tracker-layer ${s === status ? 'visible' : ''}`}>
-              <StatusArt status={s} />
+              {showAnimation && <StatusArt status={s} />}
             </div>
           ),
         )}
-        {timed && (
+        {timed && showProgress && (
           <svg
-            className="preparation-ring"
+            className={`preparation-ring ${remaining <= 0 ? 'ring-lingering' : ''}`}
             viewBox="0 0 140 140"
             role="progressbar"
             aria-label={t('Estimated preparation time')}
             aria-valuemin={0}
-            aria-valuemax={seconds}
-            aria-valuenow={Math.min(seconds, Math.max(0, seconds - remaining))}
+            aria-valuemax={100}
+            aria-valuenow={Math.round((1 - progress) * 100)}
+            aria-valuetext={approximate}
           >
             <circle cx="70" cy="70" r="66" className="ring-track" />
             <circle
@@ -48,13 +73,9 @@ export function TrackerAnimation({ status, order }: { status: string; order: Ord
           </svg>
         )}
       </div>
-      {timed && (
+      {timed && showEstimate && (
         <p className="preparation-countdown" role="timer">
-          {remaining > 0
-            ? `${t('Estimated remaining')}: ${Math.floor(remaining / 60)
-                .toString()
-                .padStart(2, '0')}:${(remaining % 60).toString().padStart(2, '0')}`
-            : t('Taking a little longer — your barista is on it.')}
+          {approximate}
         </p>
       )}
     </div>

@@ -1,5 +1,6 @@
+import { rejectExpiredOrders } from './acceptance-expiry.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, rm, readdir } from 'node:fs/promises';
+import { mkdtemp, rm, readdir, writeFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
@@ -7,10 +8,15 @@ import { WebSocket } from 'ws';
 import { createApp } from './app.js';
 import { backup } from './backup.js';
 import { restore } from './restore.js';
+import { beforeUpdate } from './maintenance.js';
+import { Store } from './db.js';
 import { acceptance, scheduleOverlaps } from './acceptance.js';
 import { defaultSettings } from './db.js';
 import { sanitizeLogo } from './media.js';
 import { createOrder } from './orders.js';
+import { availableAt, validAvailability } from '@duckling/contracts';
+import { nextAvailableAt } from '@duckling/contracts';
+import sharp from 'sharp';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -67,6 +73,1384 @@ async function fixture() {
   const guest = `duckling_session=${redeemed.cookies[0].value}`;
   return { app, store, dir, request, owner, guest, input, product, invite };
 }
+
+describe('discounts, methods and reasons', () => {
+  it('changes only pending order methods, validates quantities and options, and updates takeaway discounts atomically', async () => {
+    const f = await fixture();
+    f.store.settings = {
+      ...f.store.settings,
+      orderMethodsEnabled: true,
+      acceptanceMode: 'manual',
+      pricesEnabled: true,
+      detailedPreparation: true,
+      takeawayDiscountEnabled: true,
+      takeawayDiscountPercent: 1000,
+    };
+    const { id, version, orderable, ...data } = f.product;
+    const product = (
+      await f.request(
+        'PUT',
+        `/admin/products/${id}`,
+        {
+          ...data,
+          price: 500,
+          quantityLimits: { maximum: null, perServiceMode: true, dineIn: 4, takeaway: 1 },
+          groups: [
+            {
+              id: 'cup',
+              name: 'Cup',
+              min: 0,
+              max: 1,
+              options: [{ id: 'china', name: 'China', price: 0, serviceModes: ['dine-in'] }],
+            },
+          ],
+        },
+        f.owner,
+      )
+    ).json();
+    const input = {
+      ...f.input,
+      serviceMode: 'dine-in',
+      items: [{ ...f.input.items[0], version: product.version }],
+    };
+    const created = (
+      await f.request('POST', '/orders', input, f.guest, { 'idempotency-key': randomUUID() })
+    ).json();
+    const extra = { 'x-order-token': created.trackingToken };
+    const begin = async () =>
+      (
+        await f.request(
+          'POST',
+          '/tracking/edit',
+          { version: f.store.order(created.order.id)!.version },
+          undefined,
+          extra,
+        )
+      ).json();
+    const edit = (lock: any, serviceMode: string, quantity = 1, optionIds: string[] = []) =>
+      f.request(
+        'PUT',
+        '/tracking/edit',
+        {
+          ...input,
+          serviceMode,
+          items: [{ ...input.items[0], quantity, optionIds }],
+          version: lock.order.version,
+          lease: lock.lease,
+        },
+        undefined,
+        extra,
+      );
+    let lock = await begin();
+    expect((await edit(lock, 'takeaway', 2)).json().code).toBe('PRODUCT_QUANTITY_LIMIT');
+    expect((await edit(lock, 'takeaway', 1, ['china'])).json().code).toBe(
+      'SERVICE_MODE_UNAVAILABLE',
+    );
+    expect(f.store.order(created.order.id)!.serviceMode).toBe('dine-in');
+    expect(
+      (
+        await f.request(
+          'POST',
+          `/orders/${created.order.id}/status`,
+          { status: 'accepted', version: lock.order.version },
+          f.owner,
+        )
+      ).json().code,
+    ).toBe('ORDER_EDITING');
+    let saved = await edit(lock, 'takeaway');
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json()).toMatchObject({
+      serviceMode: 'takeaway',
+      total: 450,
+      takeawayDiscountPercent: 1000,
+    });
+    lock = await begin();
+    saved = await edit(lock, 'dine-in');
+    expect(saved.json()).toMatchObject({ serviceMode: 'dine-in', total: 500 });
+    expect(saved.json().takeawayDiscountPercent).toBeUndefined();
+    expect(
+      (
+        await f.request(
+          'POST',
+          `/orders/${created.order.id}/status`,
+          { status: 'accepted', version: saved.json().version },
+          f.owner,
+        )
+      ).statusCode,
+    ).toBe(200);
+    lock = await begin();
+    saved = await edit(lock, 'takeaway');
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json()).toMatchObject({ serviceMode: 'dine-in', total: 500 });
+  });
+  it('stores one active limit for a single method and allows an empty catalog without an implicit category', async () => {
+    const f = await fixture();
+    f.store.settings = { ...f.store.settings, orderMethodsEnabled: true };
+    const { id, version, orderable, ...data } = f.product;
+    const response = await f.request(
+      'PUT',
+      `/admin/products/${id}`,
+      {
+        ...data,
+        serviceModes: ['takeaway'],
+        quantityLimits: { maximum: 3, perServiceMode: true, dineIn: 2, takeaway: 4 },
+      },
+      f.owner,
+    );
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json().quantityLimits).toEqual({
+      maximum: 4,
+      perServiceMode: false,
+      dineIn: 2,
+      takeaway: 4,
+    });
+    for (const category of f.store.categories()) {
+      const products = f.store
+        .products()
+        .filter((p) => p.categoryId === category.id)
+        .map((p) => ({ id: p.id, version: p.version }));
+      const deleted = await f.request(
+        'DELETE',
+        `/admin/categories/${category.id}`,
+        { products },
+        f.owner,
+      );
+      expect(deleted.statusCode, deleted.body).toBe(200);
+    }
+    expect(f.store.categories()).toEqual([]);
+    const catalog = (await f.request('GET', '/catalog', undefined, f.guest)).json();
+    expect(catalog.categories).toEqual([]);
+    expect(catalog.products).toEqual([]);
+    const missing = await f.request(
+      'POST',
+      '/admin/products',
+      { ...data, categoryId: '' },
+      f.owner,
+    );
+    expect(missing.statusCode).toBe(400);
+    expect(missing.json().code).toBe('INVALID_CATEGORY');
+    const category = await f.request(
+      'POST',
+      '/admin/categories',
+      { name: 'New menu', sort: 0, color: '#e4ebd9' },
+      f.owner,
+    );
+    expect(category.statusCode, category.body).toBe(200);
+    const created = await f.request(
+      'POST',
+      '/admin/products',
+      { ...data, categoryId: category.json().id },
+      f.owner,
+    );
+    expect(created.statusCode, created.body).toBe(200);
+  });
+  it(
+    'enforces product totals across configurations for guests and POS, with independent method limits',
+    { timeout: 15000 },
+    async () => {
+      const f = await fixture();
+      const { id, version, orderable, ...data } = f.product;
+      const limits = { maximum: 3, perServiceMode: true, dineIn: 2, takeaway: null };
+      const save = await f.request(
+        'PUT',
+        `/admin/products/${id}`,
+        {
+          ...data,
+          quantityLimits: limits,
+          groups: [
+            {
+              id: 'milk-limit',
+              name: 'Milk',
+              min: 0,
+              max: 1,
+              options: [{ id: 'oat-limit', name: 'Oat', price: 0 }],
+            },
+          ],
+        },
+        f.owner,
+      );
+      expect(save.statusCode, save.body).toBe(200);
+      expect(
+        (await f.request('GET', '/catalog', undefined, f.guest))
+          .json()
+          .products.find((p: any) => p.id === id).quantityLimits,
+      ).toEqual(limits);
+      const items = [
+        { ...f.input.items[0], version: save.json().version, quantity: 2, optionIds: [], note: '' },
+        {
+          ...f.input.items[0],
+          version: save.json().version,
+          quantity: 2,
+          optionIds: ['oat-limit'],
+          note: 'Different configuration',
+        },
+      ];
+      const send = (payload: any, cookie = f.guest, key = randomUUID()) =>
+        f.request('POST', '/orders', payload, cookie, { 'idempotency-key': key });
+      // Methods disabled: neither a supplied method nor multiple positions bypasses the general cap.
+      for (const cookie of [f.owner, f.guest]) {
+        const result = await send({ items, note: '', serviceMode: 'takeaway' }, cookie);
+        expect(result.statusCode, result.body).toBe(409);
+        expect(result.json().code).toBe('PRODUCT_QUANTITY_LIMIT');
+      }
+      f.store.settings = { ...f.store.settings, orderMethodsEnabled: true };
+      expect((await send({ items, note: '', serviceMode: 'dine-in' })).json().code).toBe(
+        'PRODUCT_QUANTITY_LIMIT',
+      );
+      const key = randomUUID();
+      const takeaway = await send({ items, note: '', serviceMode: 'takeaway' }, f.guest, key);
+      expect(takeaway.statusCode, takeaway.body).toBe(201);
+      expect(
+        (await send({ items, note: '', serviceMode: 'takeaway' }, f.guest, key)).json().order.id,
+      ).toBe(takeaway.json().order.id);
+      // Exactly the limit is valid. Disabling the package restores the general limit.
+      expect((await send({ items: [items[0]], note: '', serviceMode: 'dine-in' })).statusCode).toBe(
+        201,
+      );
+      f.store.settings = { ...f.store.settings, orderMethodsEnabled: false };
+      expect((await send({ items, note: '' })).json().code).toBe('PRODUCT_QUANTITY_LIMIT');
+      for (const invalid of [0, -1, 1.5, 1001]) {
+        expect(
+          (
+            await f.request(
+              'PUT',
+              `/admin/products/${id}`,
+              { ...data, quantityLimits: { ...limits, maximum: invalid } },
+              f.owner,
+            )
+          ).statusCode,
+        ).toBe(400);
+      }
+    },
+  );
+
+  it('includes existing and accepted additions in limits, while declined additions consume no allowance', async () => {
+    const f = await fixture();
+    f.store.settings = {
+      ...f.store.settings,
+      acceptanceMode: 'always',
+      detailedPreparation: false,
+    };
+    const { id, version, orderable, ...data } = f.product;
+    const saved = await f.request(
+      'PUT',
+      `/admin/products/${id}`,
+      {
+        ...data,
+        quantityLimits: { maximum: 3, perServiceMode: false, dineIn: null, takeaway: null },
+      },
+      f.owner,
+    );
+    const input = {
+      ...f.input,
+      items: [{ ...f.input.items[0], version: saved.json().version, quantity: 2 }],
+    };
+    const created = (
+      await f.request('POST', '/orders', input, f.guest, { 'idempotency-key': randomUUID() })
+    ).json();
+    const extra = { 'x-order-token': created.trackingToken };
+    async function add(quantity: number) {
+      const current = f.store.order(created.order.id)!;
+      const lock = (
+        await f.request('POST', '/tracking/edit', { version: current.version }, undefined, extra)
+      ).json();
+      const response = await f.request(
+        'PUT',
+        '/tracking/edit',
+        {
+          ...input,
+          items: [{ ...input.items[0], quantity }],
+          version: lock.order.version,
+          lease: lock.lease,
+        },
+        undefined,
+        extra,
+      );
+      if (response.statusCode !== 200)
+        await f.request('DELETE', '/tracking/edit', { lease: lock.lease }, undefined, extra);
+      return response;
+    }
+    expect((await add(2)).json().code).toBe('PRODUCT_QUANTITY_LIMIT');
+    for (const decision of ['rejected', 'accepted']) {
+      const response = await add(1);
+      expect(response.statusCode, response.body).toBe(200);
+      const order = response.json();
+      const addition = order.additions.find((a: any) => a.status === 'pending');
+      const result = await f.request(
+        'POST',
+        `/orders/${order.id}/additions/${addition.id}`,
+        { version: order.version, decision },
+        f.owner,
+      );
+      expect(result.statusCode, result.body).toBe(200);
+    }
+    expect(
+      f.store.order(created.order.id)!.items.reduce((sum, item) => sum + item.quantity, 0),
+    ).toBe(3);
+    expect((await add(1)).json().code).toBe('PRODUCT_QUANTITY_LIMIT');
+  });
+
+  it('applies quantity limits to replacement edits without losing the saved order or edit lease', async () => {
+    const f = await fixture();
+    const { id, version, orderable, ...data } = f.product;
+    const saved = await f.request(
+      'PUT',
+      `/admin/products/${id}`,
+      {
+        ...data,
+        quantityLimits: { maximum: 2, perServiceMode: false, dineIn: null, takeaway: null },
+      },
+      f.owner,
+    );
+    const input = {
+      ...f.input,
+      items: [{ ...f.input.items[0], version: saved.json().version, quantity: 1 }],
+    };
+    const created = (
+      await f.request('POST', '/orders', input, f.guest, { 'idempotency-key': randomUUID() })
+    ).json();
+    const extra = { 'x-order-token': created.trackingToken };
+    const lock = (
+      await f.request(
+        'POST',
+        '/tracking/edit',
+        { version: created.order.version },
+        undefined,
+        extra,
+      )
+    ).json();
+    const edit = (quantity: number) =>
+      f.request(
+        'PUT',
+        '/tracking/edit',
+        {
+          ...input,
+          items: [{ ...input.items[0], quantity }],
+          version: lock.order.version,
+          lease: lock.lease,
+        },
+        undefined,
+        extra,
+      );
+    expect((await edit(3)).json().code).toBe('PRODUCT_QUANTITY_LIMIT');
+    expect(f.store.order(created.order.id)!.items[0].quantity).toBe(1);
+    expect((await edit(2)).statusCode).toBe(200);
+    expect(f.store.order(created.order.id)!.items[0].quantity).toBe(2);
+  });
+  it('restricts update metadata and checks to administrators', async () => {
+    const f = await fixture();
+    expect((await f.request('GET', '/admin/updates')).statusCode).toBe(401);
+    expect((await f.request('GET', '/admin/updates', undefined, f.guest)).statusCode).toBe(403);
+    expect((await f.request('POST', '/admin/updates/check', undefined, f.guest)).statusCode).toBe(
+      403,
+    );
+    await f.request(
+      'POST',
+      '/admin/users',
+      { username: 'update-barista', password: 'barista-password-123', role: 'barista' },
+      f.owner,
+    );
+    const login = await f.request('POST', '/login', {
+      username: 'update-barista',
+      password: 'barista-password-123',
+    });
+    const barista = `duckling_session=${login.cookies[0].value}`;
+    expect((await f.request('GET', '/admin/updates', undefined, barista)).statusCode).toBe(403);
+    expect((await f.request('POST', '/admin/updates/check', undefined, barista)).statusCode).toBe(
+      403,
+    );
+    for (const method of ['GET', 'POST']) {
+      const result = await f.request(
+        method,
+        `/admin/updates${method === 'POST' ? '/check' : ''}`,
+        undefined,
+        f.owner,
+      );
+      expect(result.statusCode, result.body).toBe(200);
+      expect(result.json()).toMatchObject({
+        state: 'unconfigured',
+        enabled: false,
+        updateAvailable: false,
+      });
+    }
+  });
+  it('lets baristas pause guest ordering without changing other policies and denies kitchen/guest access', async () => {
+    const f = await fixture();
+    const original = f.store.settings;
+    await f.request(
+      'POST',
+      '/admin/users',
+      { username: 'operator', password: 'operator-password-123', role: 'barista' },
+      f.owner,
+    );
+    await f.request(
+      'POST',
+      '/admin/users',
+      { username: 'chef-control', password: 'chef-password-123', role: 'kitchen' },
+      f.owner,
+    );
+    const login = await f.request('POST', '/login', {
+      username: 'operator',
+      password: 'operator-password-123',
+    });
+    const staffCookie = `duckling_session=${login.cookies[0].value}`;
+    const pending = (
+      await f.request('POST', '/orders', f.input, f.guest, { 'idempotency-key': randomUUID() })
+    ).json().order;
+    const paused = await f.request(
+      'PUT',
+      '/operations/guest-ordering',
+      { isOpen: false },
+      staffCookie,
+    );
+    expect(paused.statusCode, paused.body).toBe(200);
+    expect(f.store.settings).toEqual({ ...original, isOpen: false });
+    expect(f.store.order(pending.id)?.status).toBe('pending');
+    expect(
+      (
+        await f.request('POST', '/orders', f.input, f.guest, { 'idempotency-key': randomUUID() })
+      ).json().code,
+    ).toBe('SHOP_CLOSED');
+    expect(
+      (
+        await f.request(
+          'PUT',
+          '/operations/guest-ordering',
+          { isOpen: false, pricesEnabled: true },
+          staffCookie,
+        )
+      ).statusCode,
+    ).toBe(200);
+    expect(f.store.settings).toEqual({ ...original, isOpen: false });
+    expect(
+      (await f.request('PUT', '/operations/guest-ordering', { isOpen: true }, f.guest)).statusCode,
+    ).toBe(403);
+    const chef = await f.request('POST', '/login', {
+      username: 'chef-control',
+      password: 'chef-password-123',
+    });
+    expect(
+      (
+        await f.request(
+          'PUT',
+          '/operations/guest-ordering',
+          { isOpen: true },
+          `duckling_session=${chef.cookies[0].value}`,
+        )
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (await f.request('PUT', '/operations/guest-ordering', { isOpen: true }, staffCookie))
+        .statusCode,
+    ).toBe(200);
+    expect(f.store.settings).toEqual(original);
+  });
+  it('enforces option restrictions when both product methods are allowed', async () => {
+    const f = await fixture();
+    f.store.settings = { ...f.store.settings, orderMethodsEnabled: true };
+    const { id, version, orderable, ...data } = f.product;
+    const saved = await f.request(
+      'PUT',
+      `/admin/products/${id}`,
+      {
+        ...data,
+        groups: [
+          {
+            id: 'cup',
+            name: 'Cup',
+            min: 0,
+            max: 1,
+            options: [{ id: 'china', name: 'China', price: 0, serviceModes: ['dine-in'] }],
+          },
+        ],
+      },
+      f.owner,
+    );
+    const body = {
+      ...f.input,
+      serviceMode: 'takeaway',
+      items: [{ ...f.input.items[0], version: saved.json().version, optionIds: ['china'] }],
+    };
+    expect(
+      (
+        await f.request('POST', '/orders', body, f.owner, { 'idempotency-key': randomUUID() })
+      ).json().code,
+    ).toBe('SERVICE_MODE_UNAVAILABLE');
+    expect(
+      (
+        await f.request('POST', '/orders', { ...body, serviceMode: 'dine-in' }, f.owner, {
+          'idempotency-key': randomUUID(),
+        })
+      ).statusCode,
+    ).toBe(201);
+  });
+
+  it('calculates signed option prices and staff discounts once, caps deductions, and blocks guest discounts', async () => {
+    const f = await fixture();
+    f.store.settings = {
+      ...f.store.settings,
+      pricesEnabled: true,
+      discountsEnabled: true,
+      orderMethodsEnabled: true,
+      takeawayDiscountEnabled: true,
+      takeawayDiscountPercent: 1000,
+    };
+    const { id, version, orderable, ...data } = f.product;
+    const saved = await f.request(
+      'PUT',
+      `/admin/products/${id}`,
+      {
+        ...data,
+        price: 500,
+        groups: [
+          {
+            id: 'cup',
+            name: 'Cup',
+            min: 0,
+            max: 1,
+            options: [{ id: 'own', name: 'Own cup', price: -100 }],
+          },
+        ],
+      },
+      f.owner,
+    );
+    expect(saved.statusCode, saved.body).toBe(200);
+    const input = {
+      ...f.input,
+      serviceMode: 'takeaway',
+      discount: { type: 'amount', value: 50, description: 'Thank you' },
+      items: [
+        {
+          ...f.input.items[0],
+          version: saved.json().version,
+          optionIds: ['own'],
+          discount: { type: 'percent', value: 1000, description: 'Friend' },
+        },
+      ],
+    };
+    const key = randomUUID();
+    const result = await f.request('POST', '/orders', input, f.owner, { 'idempotency-key': key });
+    expect(result.statusCode, result.body).toBe(201);
+    expect(result.json().order).toMatchObject({
+      total: 598,
+      items: [{ unitPrice: 400, discount: { amount: 80 } }],
+      discounts: [
+        { source: 'takeaway', amount: 72 },
+        { source: 'manual', amount: 50 },
+      ],
+    });
+    f.store.settings = { ...f.store.settings, takeawayDiscountPercent: 5000 };
+    expect(
+      (await f.request('POST', '/orders', input, f.owner, { 'idempotency-key': key })).json().order
+        .total,
+    ).toBe(598);
+    expect(
+      (await f.request('POST', '/orders', input, f.guest, { 'idempotency-key': randomUUID() }))
+        .statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await f.request(
+          'POST',
+          '/orders',
+          { ...input, discount: { type: 'percent', value: 10001, description: '' } },
+          f.owner,
+          { 'idempotency-key': randomUUID() },
+        )
+      ).json().code,
+    ).toBe('INVALID_DISCOUNT');
+    const capped = await f.request(
+      'POST',
+      '/orders',
+      { ...input, discount: { type: 'amount', value: 100000, description: '' } },
+      f.owner,
+      { 'idempotency-key': randomUUID() },
+    );
+    expect(capped.json().order.total).toBe(0);
+    f.store.settings = { ...f.store.settings, discountsEnabled: false };
+    expect(
+      (await f.request('POST', '/orders', input, f.owner, { 'idempotency-key': randomUUID() }))
+        .statusCode,
+    ).toBe(403);
+    const negative = await f.request(
+      'PUT',
+      `/admin/products/${id}`,
+      {
+        ...data,
+        price: 50,
+        groups: [
+          {
+            id: 'cup',
+            name: 'Cup',
+            min: 0,
+            max: 1,
+            options: [{ id: 'own', name: 'Own cup', price: -100 }],
+          },
+        ],
+      },
+      f.owner,
+    );
+    const free = await f.request(
+      'POST',
+      '/orders',
+      {
+        ...f.input,
+        serviceMode: 'dine-in',
+        items: [{ ...f.input.items[0], version: negative.json().version, optionIds: ['own'] }],
+      },
+      f.owner,
+      { 'idempotency-key': randomUUID() },
+    );
+    expect(free.json().order.total).toBe(0);
+  });
+  it('enforces product and option method restrictions when editing pending orders', async () => {
+    const f = await fixture();
+    f.store.settings = {
+      ...f.store.settings,
+      orderMethodsEnabled: true,
+      pricesEnabled: true,
+      takeawayDiscountEnabled: true,
+      takeawayDiscountPercent: 1000,
+    };
+    const { id, version, orderable, ...data } = f.product;
+    const saved = await f.request(
+      'PUT',
+      `/admin/products/${id}`,
+      {
+        ...data,
+        price: 500,
+        serviceModes: ['takeaway'],
+        groups: [
+          {
+            id: 'cup',
+            name: 'Cup',
+            min: 0,
+            max: 1,
+            options: [{ id: 'china', name: 'China', price: 0, serviceModes: ['dine-in'] }],
+          },
+        ],
+      },
+      f.owner,
+    );
+    const input = {
+      ...f.input,
+      serviceMode: 'takeaway',
+      items: [{ ...f.input.items[0], version: saved.json().version }],
+    };
+    expect(
+      (
+        await f.request('POST', '/orders', { ...input, serviceMode: 'dine-in' }, f.owner, {
+          'idempotency-key': randomUUID(),
+        })
+      ).json().code,
+    ).toBe('SERVICE_MODE_UNAVAILABLE');
+    expect(saved.json().groups[0].options[0].serviceModes).toBeUndefined();
+    const inherited = await f.request(
+      'POST',
+      '/orders',
+      { ...input, items: [{ ...input.items[0], optionIds: ['china'] }] },
+      f.owner,
+      { 'idempotency-key': randomUUID() },
+    );
+    expect(inherited.statusCode, inherited.body).toBe(201);
+    const created = (
+      await f.request('POST', '/orders', input, f.guest, { 'idempotency-key': randomUUID() })
+    ).json();
+    const headers = { 'x-order-token': created.trackingToken };
+    const lease = (
+      await f.request(
+        'POST',
+        '/tracking/edit',
+        { version: created.order.version },
+        undefined,
+        headers,
+      )
+    ).json();
+    const incompatible = await f.request(
+      'PUT',
+      '/tracking/edit',
+      {
+        ...input,
+        serviceMode: 'dine-in',
+        items: [{ ...input.items[0], quantity: 3 }],
+        version: lease.order.version,
+        lease: lease.lease,
+      },
+      undefined,
+      headers,
+    );
+    expect(incompatible.json().code).toBe('SERVICE_MODE_UNAVAILABLE');
+    const updated = await f.request(
+      'PUT',
+      '/tracking/edit',
+      {
+        ...input,
+        items: [{ ...input.items[0], quantity: 3 }],
+        version: lease.order.version,
+        lease: lease.lease,
+      },
+      undefined,
+      headers,
+    );
+    expect(updated.statusCode, updated.body).toBe(200);
+    expect(updated.json()).toMatchObject({ serviceMode: 'takeaway', total: 1350 });
+    const nextLease = (
+      await f.request(
+        'POST',
+        '/tracking/edit',
+        { version: updated.json().version },
+        undefined,
+        headers,
+      )
+    ).json();
+    expect(
+      (
+        await f.request(
+          'PUT',
+          '/tracking/edit',
+          {
+            ...input,
+            discount: { type: 'amount', value: 100, description: '' },
+            version: nextLease.order.version,
+            lease: nextLease.lease,
+          },
+          undefined,
+          headers,
+        )
+      ).statusCode,
+    ).toBe(403);
+  });
+  it('stores optional cancellation and rejection reasons and guards the uncollected preset', async () => {
+    const f = await fixture();
+    const create = async (guest = false) =>
+      (
+        await f.request('POST', '/orders', f.input, guest ? f.guest : f.owner, {
+          'idempotency-key': randomUUID(),
+        })
+      ).json().order;
+    const order = await create();
+    expect(
+      (
+        await f.request(
+          'POST',
+          `/orders/${order.id}/status`,
+          { version: order.version, status: 'cancelled', reasonCode: 'not-collected' },
+          f.owner,
+        )
+      ).json().code,
+    ).toBe('INVALID_REASON');
+    const cancelled = await f.request(
+      'POST',
+      `/orders/${order.id}/status`,
+      {
+        version: order.version,
+        status: 'cancelled',
+        reasonCode: 'cannot-prepare',
+        reason: '  Machine offline  ',
+      },
+      f.owner,
+    );
+    expect(cancelled.statusCode, cancelled.body).toBe(200);
+    expect(cancelled.json().statusReason).toBe(
+      'Produkt kann nicht zubereitet werden · Machine offline',
+    );
+    expect(cancelled.json().history.at(-1).reason).toBe(cancelled.json().statusReason);
+    const pending = await create(true);
+    const rejected = await f.request(
+      'POST',
+      `/orders/${pending.id}/status`,
+      { version: pending.version, status: 'rejected', reason: '  ' },
+      f.owner,
+    );
+    expect(rejected.statusCode, rejected.body).toBe(200);
+    expect(rejected.json().statusReason).toBeUndefined();
+    const preparing = await create();
+    const ready = (
+      await f.request(
+        'POST',
+        `/orders/${preparing.id}/status`,
+        { version: preparing.version, status: 'ready' },
+        f.owner,
+      )
+    ).json();
+    const uncollected = await f.request(
+      'POST',
+      `/orders/${ready.id}/status`,
+      { version: ready.version, status: 'cancelled', reasonCode: 'not-collected' },
+      f.owner,
+    );
+    expect(uncollected.statusCode, uncollected.body).toBe(200);
+    expect(uncollected.json().statusReason).toBe('Bestellung wurde nicht abgeholt');
+  });
+});
+
+describe('ordering windows and menu declarations', () => {
+  it('stores personal dark mode on the user and requires a method only when its package is enabled', async () => {
+    const f = await fixture();
+    expect(
+      (await f.request('PUT', '/account/preferences', { darkMode: true }, f.guest)).statusCode,
+    ).toBe(403);
+    expect(
+      (await f.request('PUT', '/account/preferences', { darkMode: true }, f.owner)).statusCode,
+    ).toBe(200);
+    expect((await f.request('GET', '/bootstrap', undefined, f.owner)).json().session.darkMode).toBe(
+      true,
+    );
+    await f.request(
+      'POST',
+      '/admin/users',
+      { username: 'Another barista', password: 'barista-password-123', role: 'barista' },
+      f.owner,
+    );
+    const login = await f.request('POST', '/login', {
+      username: 'Another barista',
+      password: 'barista-password-123',
+    });
+    const cookie = `duckling_session=${login.cookies[0].value}`;
+    expect((await f.request('GET', '/account', undefined, cookie)).json().darkMode).toBe(false);
+    const relogin = await f.request('POST', '/login', {
+      username: 'owner',
+      password: 'a-long-test-password',
+    });
+    expect(
+      (
+        await f.request(
+          'GET',
+          '/bootstrap',
+          undefined,
+          `duckling_session=${relogin.cookies[0].value}`,
+        )
+      ).json().session.darkMode,
+    ).toBe(true);
+    f.store.settings = { ...f.store.settings, orderMethodsEnabled: true };
+    expect(
+      (
+        await f.request('POST', '/orders', f.input, f.guest, { 'idempotency-key': randomUUID() })
+      ).json().code,
+    ).toBe('ORDER_METHOD_REQUIRED');
+    const key = randomUUID(),
+      input = { ...f.input, serviceMode: 'takeaway' };
+    const order = await f.request('POST', '/orders', input, f.guest, { 'idempotency-key': key });
+    expect(order.statusCode, order.body).toBe(201);
+    expect(order.json().order.serviceMode).toBe('takeaway');
+    expect(
+      (await f.request('POST', '/orders', input, f.guest, { 'idempotency-key': key })).json().order
+        .id,
+    ).toBe(order.json().order.id);
+    expect(
+      (
+        await f.request('POST', '/orders', { ...f.input, serviceMode: 'invalid' }, f.owner, {
+          'idempotency-key': randomUUID(),
+        })
+      ).statusCode,
+    ).toBe(400);
+    f.store.settings = { ...f.store.settings, orderMethodsEnabled: false };
+    const disabled = await f.request('POST', '/orders', input, f.owner, {
+      'idempotency-key': randomUUID(),
+    });
+    expect(disabled.statusCode, disabled.body).toBe(201);
+    expect(disabled.json().order.serviceMode).toBeUndefined();
+    expect(f.store.order(order.json().order.id)!.serviceMode).toBe('takeaway');
+  });
+  it('deletes products and categories atomically, guards stale confirmations and preserves historical order snapshots', async () => {
+    const f = await fixture();
+    const category = (
+      await f.request(
+        'POST',
+        '/admin/categories',
+        { name: 'Temporary', color: '#e4ebd9', sort: 50, availability: [] },
+        f.owner,
+      )
+    ).json();
+    const { id: _, version: __, ...base } = f.product;
+    const first = (
+      await f.request(
+        'POST',
+        '/admin/products',
+        { ...base, categoryId: category.id, name: 'Temporary coffee' },
+        f.owner,
+      )
+    ).json();
+    const order = await f.request(
+      'POST',
+      '/orders',
+      { ...f.input, items: [{ ...f.input.items[0], productId: first.id, version: first.version }] },
+      f.owner,
+      { 'idempotency-key': randomUUID() },
+    );
+    expect(order.statusCode, order.body).toBe(201);
+    expect(
+      (
+        await f.request(
+          'DELETE',
+          `/admin/products/${first.id}`,
+          { version: first.version },
+          f.guest,
+        )
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await f.request(
+          'DELETE',
+          `/admin/products/${first.id}`,
+          { version: first.version + 1 },
+          f.owner,
+        )
+      ).statusCode,
+    ).toBe(409);
+    expect(
+      (await f.request('DELETE', `/admin/categories/${category.id}`, {}, f.owner)).json().code,
+    ).toBe('CATEGORY_NOT_EMPTY');
+    const second = (
+      await f.request(
+        'POST',
+        '/admin/products',
+        { ...base, categoryId: category.id, name: 'Another temporary coffee' },
+        f.owner,
+      )
+    ).json();
+    expect(
+      (
+        await f.request(
+          'DELETE',
+          `/admin/categories/${category.id}`,
+          { products: [{ id: first.id, version: first.version }] },
+          f.owner,
+        )
+      ).statusCode,
+    ).toBe(409);
+    expect(f.store.products().filter((p) => p.categoryId === category.id)).toHaveLength(2);
+    expect(
+      (
+        await f.request(
+          'DELETE',
+          `/admin/products/${second.id}`,
+          { version: second.version },
+          f.owner,
+        )
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await f.request(
+          'DELETE',
+          `/admin/categories/${category.id}`,
+          { products: [{ id: first.id, version: first.version }] },
+          f.owner,
+        )
+      ).statusCode,
+    ).toBe(200);
+    expect(f.store.products().some((p) => p.categoryId === category.id)).toBe(false);
+    expect(f.store.categories().some((c) => c.id === category.id)).toBe(false);
+    expect(f.store.order(order.json().order.id)!.items[0]!.name).toBe('Temporary coffee');
+    const empty = (
+      await f.request(
+        'POST',
+        '/admin/categories',
+        { name: 'Empty', color: '#e4ebd9', sort: 50, availability: [] },
+        f.owner,
+      )
+    ).json();
+    expect(
+      (await f.request('DELETE', `/admin/categories/${empty.id}`, {}, f.owner)).statusCode,
+    ).toBe(200);
+  });
+  it('finds the next intersecting opening period and handles repeated hours and DST gaps', () => {
+    expect(
+      nextAvailableAt(
+        [{ days: [1], start: '18:00', end: '23:00' }],
+        'Europe/Berlin',
+        new Date('2026-11-30T10:00:00Z'),
+        [{ days: [1], start: '20:00', end: '02:00' }],
+      )?.toISOString(),
+    ).toBe('2026-11-30T19:00:00.000Z');
+    expect(
+      nextAvailableAt(
+        [{ days: [0], start: '02:30', end: '04:00' }],
+        'Europe/Berlin',
+        new Date('2026-03-29T00:00:00Z'),
+      )?.toISOString(),
+    ).toBe('2026-03-29T01:00:00.000Z');
+    expect(
+      nextAvailableAt(
+        [{ days: [0], start: '02:30', end: '02:45' }],
+        'Europe/Berlin',
+        new Date('2026-10-25T00:50:00Z'),
+      )?.toISOString(),
+    ).toBe('2026-10-25T01:30:00.000Z');
+    expect(
+      nextAvailableAt(
+        [{ days: [1], start: '18:00', end: '19:00' }],
+        'Europe/Berlin',
+        new Date('2026-11-30T10:00:00Z'),
+        [{ days: [1], start: '20:00', end: '22:00' }],
+      ),
+    ).toBeUndefined();
+  });
+  it('keeps self-service account changes scoped, verifies the current password and preserves this session', async () => {
+    const f = await fixture();
+    expect((await f.request('GET', '/account', undefined, f.owner)).json()).toMatchObject({
+      username: 'owner',
+      pinEnabled: 0,
+    });
+    expect(
+      (
+        await f.request(
+          'PUT',
+          '/account/password',
+          { currentPassword: 'wrong', newPassword: 'new-owner-password-123' },
+          f.owner,
+        )
+      ).json().code,
+    ).toBe('CURRENT_PASSWORD_INVALID');
+    await f.request(
+      'POST',
+      '/admin/users',
+      { username: 'Barista', password: 'barista-password-123', role: 'barista' },
+      f.owner,
+    );
+    const login = await f.request('POST', '/login', {
+      username: 'Barista',
+      password: 'barista-password-123',
+    });
+    const barista = `duckling_session=${login.cookies[0].value}`;
+    const second = await f.request('POST', '/login', {
+      username: 'Barista',
+      password: 'barista-password-123',
+    });
+    const pin = await f.request(
+      'PUT',
+      '/account/pin',
+      { currentPassword: 'barista-password-123', pin: '384729' },
+      barista,
+    );
+    expect(pin.statusCode, pin.body).toBe(200);
+    expect(
+      (
+        await f.request(
+          'PUT',
+          '/account/pin',
+          { currentPassword: 'a-long-test-password', pin: '384729' },
+          f.owner,
+        )
+      ).json().code,
+    ).toBe('PIN_IN_USE');
+    const change = await f.request(
+      'PUT',
+      '/account/password',
+      { currentPassword: 'barista-password-123', newPassword: 'changed-barista-password-123' },
+      barista,
+    );
+    expect(change.statusCode, change.body).toBe(200);
+    expect((await f.request('GET', '/account', undefined, barista)).statusCode).toBe(200);
+    expect(
+      (await f.request('GET', '/account', undefined, `duckling_session=${second.cookies[0].value}`))
+        .statusCode,
+    ).toBe(401);
+    expect(
+      (
+        await f.request(
+          'PUT',
+          '/account/pin',
+          { currentPassword: 'changed-barista-password-123', pin: null },
+          barista,
+        )
+      ).statusCode,
+    ).toBe(200);
+    expect((await f.request('GET', '/account', undefined, barista)).json().pinEnabled).toBe(0);
+    expect(
+      (
+        await f.request(
+          'PUT',
+          '/account/pin',
+          { currentPassword: 'anything', pin: '111111' },
+          f.guest,
+        )
+      ).statusCode,
+    ).toBe(403);
+  });
+  it('crops large product uploads using the original and keeps logo limits separate', async () => {
+    const f = await fixture();
+    const bytes = await sharp({
+      create: { width: 1600, height: 1200, channels: 3, background: { r: 220, g: 80, b: 40 } },
+    })
+      .png({ compressionLevel: 0 })
+      .toBuffer();
+    expect(bytes.length).toBeGreaterThan(2 * 1024 * 1024);
+    const boundary = 'duckling-image-test';
+    const payload = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="crop"\r\n\r\n${JSON.stringify({ x: 25, y: 25, width: 50, height: 50 })}\r\n--${boundary}\r\nContent-Disposition: form-data; name="image"; filename="photo.png"\r\nContent-Type: image/png\r\n\r\n`,
+      ),
+      bytes,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const uploaded = await f.request('POST', '/admin/media', payload, f.owner, {
+      'content-type': `multipart/form-data; boundary=${boundary}`,
+    });
+    expect(uploaded.statusCode, uploaded.body).toBe(200);
+    const result = uploaded.json();
+    expect(result.image).toMatch(/\.webp$/);
+    expect(
+      (
+        await sharp(
+          await readFile(path.join(f.dir, 'media', path.basename(result.image))),
+        ).metadata()
+      ).width,
+    ).toBe(800);
+    const crop = await f.request(
+      'POST',
+      '/admin/media/crop',
+      { image: result.imageSource, crop: { x: 0, y: 0, width: 25, height: 25 } },
+      f.owner,
+    );
+    expect(crop.statusCode, crop.body).toBe(200);
+    expect(
+      (
+        await sharp(
+          await readFile(path.join(f.dir, 'media', path.basename(crop.json().image))),
+        ).metadata()
+      ).width,
+    ).toBe(400);
+    expect(
+      (
+        await f.request(
+          'POST',
+          '/admin/media/crop',
+          { image: result.imageSource, crop: { x: 90, y: 0, width: 50, height: 50 } },
+          f.owner,
+        )
+      ).statusCode,
+    ).toBe(400);
+  });
+  it('aggregates dashboard metrics over venue days and excludes cancelled orders from popular products', async () => {
+    const f = await fixture();
+    const first = (
+      await f.request('POST', '/orders', f.input, f.owner, { 'idempotency-key': randomUUID() })
+    ).json().order;
+    const second = (
+      await f.request('POST', '/orders', f.input, f.guest, { 'idempotency-key': randomUUID() })
+    ).json().order;
+    await f.request(
+      'POST',
+      `/orders/${second.id}/status`,
+      { version: second.version, status: 'rejected' },
+      f.owner,
+    );
+    const result = await f.request('GET', '/admin/dashboard', undefined, f.owner);
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.json().today).toMatchObject({ orders: 2, guests: 1, pos: 1, rejected: 1 });
+    expect(result.json().active).toMatchObject({ pending: 0, preparing: 1, ready: 0 });
+    expect(result.json().popular).toEqual([{ name: 'Espresso', quantity: 2 }]);
+    expect(result.json().trend).toHaveLength(7);
+    expect(result.json().trend[6].orders).toBe(2);
+    expect((await f.request('GET', '/admin/dashboard', undefined, f.guest)).statusCode).toBe(403);
+    expect(first.source).toBe('pos');
+  });
+  it('uses the business timezone, exclusive ends and overnight week boundaries', () => {
+    const slots = [{ days: [0], start: '22:00', end: '02:00' }];
+    expect(availableAt([], 'Europe/Berlin')).toBe(true);
+    expect(availableAt(slots, 'Europe/Berlin', new Date('2026-11-29T20:59:00Z'))).toBe(false);
+    expect(availableAt(slots, 'Europe/Berlin', new Date('2026-11-29T21:00:00Z'))).toBe(true);
+    expect(availableAt(slots, 'Europe/Berlin', new Date('2026-11-30T00:59:00Z'))).toBe(true);
+    expect(availableAt(slots, 'Europe/Berlin', new Date('2026-11-30T01:00:00Z'))).toBe(false);
+    expect(validAvailability([...slots, { days: [1], start: '01:00', end: '03:00' }])).toBe(false);
+    expect(validAvailability([...slots, { days: [1], start: '02:00', end: '03:00' }])).toBe(true);
+    expect(validAvailability([{ days: [1], start: '12:00', end: '12:00' }])).toBe(false);
+    const dst = [{ days: [0], start: '02:00', end: '03:00' }];
+    expect(availableAt(dst, 'Europe/Berlin', new Date('2026-10-25T00:30:00Z'))).toBe(true);
+    expect(availableAt(dst, 'Europe/Berlin', new Date('2026-10-25T01:30:00Z'))).toBe(true);
+  });
+  it('requires explicit POS confirmation during a pause, keeps retries idempotent and still blocks guests', async () => {
+    const f = await fixture();
+    f.store.settings = { ...f.store.settings, isOpen: false };
+    const key = randomUUID();
+    const rejected = await f.request('POST', '/orders', f.input, f.owner, {
+      'idempotency-key': key,
+    });
+    expect(rejected.statusCode).toBe(409);
+    expect(rejected.json().code).toBe('CLOSED_CONFIRMATION_REQUIRED');
+    const body = { ...f.input, closedOrderingConfirmed: true };
+    const sent = await f.request('POST', '/orders', body, f.owner, { 'idempotency-key': key });
+    expect(sent.statusCode, sent.body).toBe(201);
+    expect(sent.json().order.status).toBe('accepted');
+    const retry = await f.request('POST', '/orders', body, f.owner, { 'idempotency-key': key });
+    expect(retry.json().order.id).toBe(sent.json().order.id);
+    expect(f.store.orders()).toHaveLength(1);
+    const guest = await f.request('POST', '/orders', body, f.guest, {
+      'idempotency-key': randomUUID(),
+    });
+    expect(guest.json().code).toBe('SHOP_CLOSED');
+    expect(
+      (await f.request('GET', '/bootstrap', undefined, f.owner)).json().info.ordering,
+    ).toMatchObject({ isOpen: false, activeOrderCount: 1 });
+  });
+  it('intersects category and product periods and rejects a stale cart after the time window ends', async () => {
+    const f = await fixture();
+    const category = f.store.categories().find((c) => c.id === f.product.categoryId)!;
+    const categoryResult = await f.request(
+      'PUT',
+      `/admin/categories/${category.id}`,
+      { ...category, availability: [{ days: [1], start: '18:00', end: '23:00' }] },
+      f.owner,
+    );
+    expect(categoryResult.statusCode, categoryResult.body).toBe(200);
+    const {
+      id,
+      version: _,
+      orderable: __,
+      ...product
+    } = f.store.products().find((p) => p.id === f.product.id)!;
+    const updated = await f.request(
+      'PUT',
+      `/admin/products/${id}`,
+      { ...product, availability: [{ days: [1], start: '20:00', end: '02:00' }] },
+      f.owner,
+    );
+    expect(updated.statusCode, updated.body).toBe(200);
+    const input = {
+      ...f.input,
+      items: [{ ...f.input.items[0]!, version: updated.json().version }],
+    };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-11-30T20:00:00Z'));
+      const catalog = (await f.request('GET', '/catalog', undefined, f.owner)).json();
+      expect(catalog.products.find((p: any) => p.id === id).orderable).toBe(true);
+      expect(
+        (await f.request('POST', '/orders', input, f.owner, { 'idempotency-key': randomUUID() }))
+          .statusCode,
+      ).toBe(201);
+      vi.setSystemTime(new Date('2026-11-30T23:30:00Z'));
+      expect(
+        (await f.request('GET', '/catalog', undefined, f.owner))
+          .json()
+          .products.find((p: any) => p.id === id).orderable,
+      ).toBe(false);
+      const blocked = await f.request('POST', '/orders', input, f.owner, {
+        'idempotency-key': randomUUID(),
+      });
+      expect(blocked.json().code).toBe('PRODUCT_HOURS_CONFIRMATION_REQUIRED');
+      const override = { ...input, productHoursConfirmed: true };
+      const key = randomUUID();
+      const allowed = await f.request('POST', '/orders', override, f.owner, {
+        'idempotency-key': key,
+      });
+      expect(allowed.statusCode, allowed.body).toBe(201);
+      expect(
+        (await f.request('POST', '/orders', override, f.owner, { 'idempotency-key': key })).json()
+          .order.id,
+      ).toBe(allowed.json().order.id);
+      const guest = await f.request('POST', '/orders', override, f.guest, {
+        'idempotency-key': randomUUID(),
+      });
+      expect(guest.json().code).toBe('PRODUCT_UNAVAILABLE');
+      const unavailable = await f.request(
+        'POST',
+        `/products/${id}/availability`,
+        { version: updated.json().version, available: false },
+        f.owner,
+      );
+      expect(unavailable.statusCode, unavailable.body).toBe(200);
+      const manual = await f.request(
+        'POST',
+        '/orders',
+        { ...override, items: [{ ...input.items[0], version: unavailable.json().version }] },
+        f.owner,
+        { 'idempotency-key': randomUUID() },
+      );
+      expect(manual.json().code).toBe('PRODUCT_UNAVAILABLE');
+    } finally {
+      vi.useRealTimers();
+    }
+    const overlap = await f.request(
+      'PUT',
+      `/admin/categories/${category.id}`,
+      {
+        ...category,
+        availability: [
+          { days: [0], start: '22:00', end: '02:00' },
+          { days: [1], start: '01:00', end: '03:00' },
+        ],
+      },
+      f.owner,
+    );
+    expect(overlap.json().code).toBe('INVALID_AVAILABILITY');
+  });
+  it('combines only selected option declarations and snapshots them with the order', async () => {
+    const f = await fixture();
+    const { id, version: _, orderable: __, ...product } = f.product;
+    const updated = await f.request(
+      'PUT',
+      `/admin/products/${id}`,
+      {
+        ...product,
+        allergens: ['wheat'],
+        additives: ['colour'],
+        groups: [
+          {
+            id: 'milk',
+            name: 'Milk',
+            min: 0,
+            max: 1,
+            options: [
+              { id: 'cow', name: 'Cow milk', price: 0, allergens: ['milk'], additives: ['colour'] },
+              { id: 'nut', name: 'Nut milk', price: 0, allergens: ['hazelnuts'] },
+            ],
+          },
+        ],
+      },
+      f.owner,
+    );
+    expect(updated.statusCode, updated.body).toBe(200);
+    const sent = await f.request(
+      'POST',
+      '/orders',
+      {
+        ...f.input,
+        items: [{ ...f.input.items[0], version: updated.json().version, optionIds: ['cow'] }],
+      },
+      f.guest,
+      { 'idempotency-key': randomUUID() },
+    );
+    expect(sent.statusCode, sent.body).toBe(201);
+    expect(sent.json().order.items[0]).toMatchObject({
+      allergens: ['wheat', 'milk'],
+      additives: ['colour'],
+    });
+    await f.request(
+      'PUT',
+      `/admin/products/${id}`,
+      { ...product, allergens: [], additives: [], groups: [] },
+      f.owner,
+    );
+    const tracked = await f.request('GET', '/tracking', undefined, undefined, {
+      'x-order-token': sent.json().trackingToken,
+    });
+    expect(tracked.json().items[0].allergens).toEqual(['wheat', 'milk']);
+  });
+  it('normalizes existing settings without losing configured placeholder text', async () => {
+    const f = await fixture();
+    const saved = {
+      ...f.store.settings,
+      appearance: {
+        guest: { heroTitle: 'Original', placeholders: { emptyCart: { title: 'Bring your cup' } } },
+      },
+    };
+    f.store.sqlite
+      .prepare('UPDATE settings SET value=? WHERE key=?')
+      .run(JSON.stringify(saved), 'venue');
+    const result = (await f.request('GET', '/bootstrap')).json().info.settings;
+    expect(result.appearance.guest.heroTitle).toBe('Original');
+    expect(result.appearance.guest.placeholders.emptyCart.title).toBe('Bring your cup');
+    expect(result.appearance.guest.placeholders.emptyCart.icon).toBe('bag');
+    expect(result.appearance.guest.signature).toMatchObject({ enabled: true, cardSize: 'compact' });
+    expect(result.appearance.guest.placeholders.closedCategory.icon).toBe('clock');
+    expect(result.display.showClosedNotice).toBe(false);
+    expect(result.pricesEnabled).toBe(false);
+  });
+});
 describe('installation and access', () => {
   it('returns a scoped startup snapshot and a revision for the socket handshake', async () => {
     const f = await fixture();
@@ -266,7 +1650,13 @@ describe('order correctness', () => {
     ).json();
     expect(result.order.status).toBe('accepted');
     const display = (await f.request('GET', '/display', undefined, f.owner)).json()[0];
-    expect(Object.keys(display).sort()).toEqual(['createdAt', 'id', 'number', 'status']);
+    expect(Object.keys(display).sort()).toEqual([
+      'createdAt',
+      'id',
+      'number',
+      'pickupCode',
+      'status',
+    ]);
     await f.request('PUT', '/admin/settings', { ...f.store.settings, isOpen: false }, f.owner);
     expect(
       (
@@ -291,6 +1681,9 @@ describe('order correctness', () => {
 });
 it('exports a consistent backup and restores the full order history', async () => {
   const f = await fixture();
+  const logo = `${randomUUID()}.svg`,
+    bytes = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>';
+  await writeFile(path.join(f.dir, 'media', logo), bytes);
   await f.request('POST', '/orders', f.input, f.owner, { 'idempotency-key': randomUUID() });
   const zip = await backup(f.store);
   await expect(restore(zip, f.dir)).rejects.toThrow('Stop the Duckling server');
@@ -305,6 +1698,23 @@ it('exports a consistent backup and restores the full order history', async () =
   cleanup.push(() => restored.app.close());
   expect(restored.store.orders()).toEqual(f.store.orders());
   expect(restored.store.products()).toHaveLength(8);
+  expect(await readFile(path.join(target, 'media', logo), 'utf8')).toBe(bytes);
+});
+
+it('requires exclusive access and a quiet queue before making a pre-update backup', async () => {
+  const f = await fixture();
+  await expect(beforeUpdate(f.dir)).rejects.toThrow('Another Duckling process');
+  await f.request('POST', '/orders', f.input, f.owner, { 'idempotency-key': randomUUID() });
+  await f.app.close();
+  await expect(beforeUpdate(f.dir)).rejects.toThrow('unfinished order');
+  const old = new Store(f.dir);
+  old.sqlite.prepare("UPDATE orders SET data=json_set(data,'$.status','completed')").run();
+  const migrations = old.sqlite.prepare('SELECT * FROM migrations').all();
+  old.sqlite.close();
+  expect(await beforeUpdate(f.dir)).toMatch(/\.zip$/);
+  const after = new Store(f.dir);
+  expect(after.sqlite.prepare('SELECT * FROM migrations').all()).toEqual(migrations);
+  after.sqlite.close();
 });
 
 it('pairs read-only displays once and revokes their sessions', async () => {
@@ -514,7 +1924,7 @@ describe('customization and order editing', () => {
           headers,
         )
       ).statusCode,
-    ).toBe(409);
+    ).toBe(200);
   });
   it('expires abandoned edit leases and protects against stale staff requests', async () => {
     const f = await fixture();
@@ -697,22 +2107,18 @@ it('offers stable copyable invitation links to admins and preserves revocation',
   ).toBe(404);
 });
 
-it('snapshots duration, allows tracking-only and staff editing in the queue, and locks all transitions', async () => {
+it('snapshots service estimates, allows tracking-only and staff editing in the queue, and locks all transitions', async () => {
   const f = await fixture();
   f.store.settings = { ...f.store.settings, detailedPreparation: true, acceptanceMode: 'always' };
   const { id, version, ...product } = f.product;
-  const updated = await f.request(
-    'PUT',
-    `/admin/products/${id}`,
-    { ...product, preparationSeconds: 45 },
-    f.owner,
-  );
+  const updated = await f.request('PUT', `/admin/products/${id}`, { ...product }, f.owner);
   expect(updated.statusCode, updated.body).toBe(200);
   const input = { ...f.input, items: [{ ...f.input.items[0], version: updated.json().version }] };
   const created = (
     await f.request('POST', '/orders', input, f.guest, { 'idempotency-key': randomUUID() })
   ).json();
-  expect(created.order).toMatchObject({ status: 'accepted', preparationSeconds: 90 });
+  expect(created.order.status).toBe('accepted');
+  expect(created.order.preparationSeconds).toBeGreaterThan(0);
   expect(created.order.preparationStartedAt).toBeUndefined();
   const headers = { 'x-order-token': created.trackingToken };
   expect(
@@ -752,7 +2158,7 @@ it('snapshots duration, allows tracking-only and staff editing in the queue, and
     headers,
   );
   expect(edited.statusCode, edited.body).toBe(200);
-  expect(edited.json().preparationSeconds).toBe(135);
+  expect(edited.json().preparationSeconds).toBeGreaterThan(created.order.preparationSeconds);
   const second = (
     await f.request('POST', '/tracking/edit', { version: edited.json().version }, f.owner, headers)
   ).json();
@@ -772,9 +2178,9 @@ it('snapshots duration, allows tracking-only and staff editing in the queue, and
   expect(
     (await f.request('POST', '/tracking/edit', { version: preparing.version }, undefined, headers))
       .statusCode,
-  ).toBe(409);
-  await f.request('PUT', `/admin/products/${id}`, { ...product, preparationSeconds: 120 }, f.owner);
-  expect(f.store.order(created.order.id)!.preparationSeconds).toBe(135);
+  ).toBe(200);
+  f.store.settings = { ...f.store.settings, serviceTargetSeconds: 600 };
+  expect(f.store.order(created.order.id)!.preparationSeconds).toBe(preparing.preparationSeconds);
   const link = await f.request('GET', `/orders/${created.order.id}/tracking`, undefined, f.owner);
   expect(link.json().token).toBe(created.trackingToken);
   expect(
@@ -818,6 +2224,124 @@ it('validates optional defaults, atomically reorders products and rejects stale 
   expect(ordered()).toEqual(products.map((p) => p.id));
   expect(
     (await f.request('POST', '/admin/products/reorder', { products }, f.guest)).statusCode,
+  ).toBe(403);
+});
+
+it('reorders categories atomically, rejects stale snapshots and preserves product versions', async () => {
+  const f = await fixture();
+  const categories = [...f.store.categories()].reverse();
+  const versions = f.store.products().map((product) => [product.id, product.version]);
+  const reorder = await f.request('POST', '/admin/categories/reorder', { categories }, f.owner);
+  expect(reorder.statusCode, reorder.body).toBe(200);
+  expect(f.store.categories().map((category) => category.id)).toEqual(
+    categories.map((category) => category.id),
+  );
+  expect(f.store.products().map((product) => [product.id, product.version])).toEqual(versions);
+  const current = f.store.categories();
+  const edited = { ...current[0]!, name: 'Changed by another administrator' };
+  expect(
+    (await f.request('PUT', `/admin/categories/${edited.id}`, edited, f.owner)).statusCode,
+  ).toBe(200);
+  const stale = await f.request(
+    'POST',
+    '/admin/categories/reorder',
+    { categories: current.reverse() },
+    f.owner,
+  );
+  expect(stale.statusCode, stale.body).toBe(409);
+  expect(f.store.categories().map((category) => category.id)).toEqual(
+    categories.map((category) => category.id),
+  );
+  expect(f.store.categories()[0]!.name).toBe(edited.name);
+  const duplicate = await f.request(
+    'POST',
+    '/admin/categories/reorder',
+    { categories: [edited, edited] },
+    f.owner,
+  );
+  expect(duplicate.statusCode, duplicate.body).toBe(409);
+  expect(
+    (
+      await f.request(
+        'POST',
+        '/admin/categories/reorder',
+        { categories: f.store.categories() },
+        f.guest,
+      )
+    ).statusCode,
+  ).toBe(403);
+});
+
+it('filters and paginates history with stable page snapshots, Unicode search and venue-local date boundaries', async () => {
+  const f = await fixture();
+  f.store.settings = { ...f.store.settings, timezone: 'Europe/Berlin' };
+  const principal = {
+    kind: 'staff' as const,
+    role: 'admin' as const,
+    userId: 'history-test',
+    username: 'owner',
+    sessionHash: 'history-test',
+  };
+  const dates = [
+    '2026-03-28T22:59:59.000Z',
+    '2026-03-28T23:00:00.000Z',
+    '2026-03-29T21:59:59.000Z',
+    '2026-03-29T22:00:00.000Z',
+  ];
+  for (let i = 0; i < 22; i++) {
+    const { order } = createOrder(f.store, f.input, randomUUID(), principal);
+    order.source = i % 2 ? 'guest' : 'pos';
+    order.serviceMode = i % 2 ? 'takeaway' : 'dine-in';
+    order.status = i % 3 ? 'completed' : 'cancelled';
+    if (dates[i]) order.createdAt = dates[i]!;
+    if (i === 1) order.items[0].name = 'Crème Brûlée';
+    f.store.saveOrder(order);
+  }
+  const first = (
+    await f.request('GET', '/admin/order-history?page=1&limit=10', undefined, f.owner)
+  ).json();
+  expect(first).toMatchObject({ page: 1, total: 22, pageCount: 3, limit: 10 });
+  createOrder(f.store, f.input, randomUUID(), principal);
+  const second = (
+    await f.request(
+      'GET',
+      `/admin/order-history?page=2&limit=10&through=${first.through}`,
+      undefined,
+      f.owner,
+    )
+  ).json();
+  expect(second.total).toBe(22);
+  expect(new Set([...first.items, ...second.items].map((o: any) => o.id)).size).toBe(20);
+  const last = (
+    await f.request(
+      'GET',
+      `/admin/order-history?page=99&limit=10&through=${first.through}`,
+      undefined,
+      f.owner,
+    )
+  ).json();
+  expect(last).toMatchObject({ page: 3, total: 22 });
+  expect(last.items).toHaveLength(2);
+  const query = async (filters: string) =>
+    (
+      await f.request('GET', `/admin/order-history?page=1&limit=10&${filters}`, undefined, f.owner)
+    ).json();
+  expect((await query(`q=${encodeURIComponent('CRÈME')}`)).total).toBe(1);
+  const filtered = await query('source=guest&status=completed&serviceMode=takeaway');
+  expect(filtered.total).toBeGreaterThan(0);
+  expect(
+    filtered.items.every(
+      (o: any) => o.source === 'guest' && o.status === 'completed' && o.serviceMode === 'takeaway',
+    ),
+  ).toBe(true);
+  expect((await query('from=2026-03-29&to=2026-03-29')).total).toBe(2);
+  expect((await query('from=2026-03-30&to=2026-03-29')).code).toBe('INVALID_DATE_RANGE');
+  expect(
+    (await f.request('GET', '/admin/order-history?page=1&from=2026-02-31', undefined, f.owner))
+      .statusCode,
+  ).toBe(400);
+  expect(
+    (await f.request('GET', '/admin/order-history?page=1', undefined, f.guest)).statusCode,
   ).toBe(403);
 });
 
@@ -910,4 +2434,449 @@ it('keeps connection health available when a session exhausts its API request bu
     expect(health.json()).toEqual({ ok: true });
     expect((await f.app.inject({ url })).json()).toEqual({ ok: true });
   }
+});
+
+it('updates invitation greetings and prefixes, counts idempotent orders once and protects option availability', async () => {
+  const f = await fixture();
+  const changed = await f.request(
+    'PUT',
+    `/admin/invitations/${f.invite.id}`,
+    { label: 'Friends', displayName: '  Jörg  ', pickupPrefix: 'VIP-' },
+    f.owner,
+  );
+  expect(changed.statusCode).toBe(200);
+  expect((await f.request('GET', '/session', undefined, f.guest)).json().displayName).toBe('Jörg');
+  const key = randomUUID(),
+    first = await f.request('POST', '/orders', f.input, f.guest, { 'idempotency-key': key });
+  expect(first.json().order.pickupCode).toBe('VIP-000');
+  await f.request('POST', '/orders', f.input, f.guest, { 'idempotency-key': key });
+  expect(
+    (await f.request('GET', '/admin/invitations', undefined, f.owner)).json()[0],
+  ).toMatchObject({ displayName: 'Jörg', pickupPrefix: 'VIP-', orderCount: 1 });
+  const { id, version, ...product } = f.product;
+  const saved = await f.request(
+    'PUT',
+    `/admin/products/${id}`,
+    {
+      ...product,
+      groups: [
+        {
+          id: 'milk',
+          name: 'Milk',
+          min: 0,
+          max: 1,
+          options: [{ id: 'oat', name: 'Oat', price: 0, defaultActive: true, available: true }],
+        },
+      ],
+    },
+    f.owner,
+  );
+  const off = await f.request(
+    'POST',
+    `/products/${id}/options/oat/availability`,
+    { available: false, version: saved.json().version },
+    f.owner,
+  );
+  expect(off.statusCode).toBe(200);
+  expect(
+    (await f.request('GET', '/catalog', undefined, f.guest))
+      .json()
+      .products.find((p: any) => p.id === id).groups[0].options[0].available,
+  ).toBe(false);
+  const unavailable = await f.request(
+    'POST',
+    '/orders',
+    {
+      ...f.input,
+      items: [{ ...f.input.items[0], version: off.json().version, optionIds: ['oat'] }],
+    },
+    f.guest,
+    { 'idempotency-key': randomUUID() },
+  );
+  expect(unavailable.json().code).toBe('OPTION_UNAVAILABLE');
+  expect(
+    (
+      await f.request(
+        'POST',
+        `/products/${id}/options/oat/availability`,
+        { available: true, version: off.json().version },
+        f.guest,
+      )
+    ).statusCode,
+  ).toBe(403);
+  expect(
+    (
+      await f.request(
+        'POST',
+        `/products/${id}/options/oat/availability`,
+        { available: true, version: saved.json().version },
+        f.owner,
+      )
+    ).statusCode,
+  ).toBe(409);
+});
+
+it('requires manual approval for append-only preparation additions and keeps originals intact on rejection', async () => {
+  const f = await fixture();
+  f.store.settings = {
+    ...f.store.settings,
+    acceptanceMode: 'always',
+    detailedPreparation: false,
+    pricesEnabled: true,
+  };
+  const created = (
+    await f.request('POST', '/orders', f.input, f.guest, { 'idempotency-key': randomUUID() })
+  ).json();
+  const original = created.order;
+  const headers = { 'x-order-token': created.trackingToken };
+  f.store.settings = { ...f.store.settings, detailedPreparation: true, pricesEnabled: false };
+  const editCatalog = (
+    await f.request('GET', '/tracking/catalog', undefined, undefined, headers)
+  ).json();
+  expect(editCatalog.settings.pricesEnabled).toBe(true);
+  expect(
+    editCatalog.products.find((product: any) => product.id === f.product.id).price,
+  ).toBeGreaterThan(0);
+  const ready = (order: any) =>
+    f.request(
+      'POST',
+      `/orders/${order.id}/status`,
+      { version: order.version, status: 'ready' },
+      f.owner,
+    );
+  async function propose(order: any) {
+    const lock = (
+      await f.request('POST', '/tracking/edit', { version: order.version }, undefined, headers)
+    ).json();
+    expect(lock.mode).toBe('add');
+    expect((await ready(lock.order)).json().code).toBe('ORDER_EDITING');
+    const saved = await f.request(
+      'PUT',
+      '/tracking/edit',
+      {
+        ...f.input,
+        items: [{ ...f.input.items[0], quantity: 1, note: 'Additional only' }],
+        note: 'Extra please',
+        version: lock.order.version,
+        lease: lock.lease,
+      },
+      undefined,
+      headers,
+    );
+    expect(saved.statusCode, saved.body).toBe(200);
+    return saved.json();
+  }
+  const first = await propose(original);
+  expect(first.items).toEqual(original.items);
+  expect(first.total).toBe(original.total);
+  expect(first.additions[0].status).toBe('pending');
+  expect((await ready(first)).json().code).toBe('ADDITION_PENDING');
+  expect(
+    (await f.request('POST', '/tracking/edit', { version: first.version }, undefined, headers))
+      .statusCode,
+  ).toBe(409);
+  const decisionUrl = (order: any) => `/orders/${order.id}/additions/${order.additions.at(-1).id}`;
+  expect(
+    (
+      await f.request(
+        'POST',
+        decisionUrl(first),
+        { version: first.version, decision: 'accepted' },
+        f.guest,
+      )
+    ).statusCode,
+  ).toBe(403);
+  const declined = (
+    await f.request(
+      'POST',
+      decisionUrl(first),
+      { version: first.version, decision: 'rejected' },
+      f.owner,
+    )
+  ).json();
+  expect(declined.items).toEqual(original.items);
+  expect(declined.note).toBe(original.note);
+  expect(declined.total).toBe(original.total);
+  expect(declined.preparationSeconds).toBe(original.preparationSeconds);
+  expect(declined.status).toBe('accepted');
+  const next = await propose(declined);
+  const accepted = await f.request(
+    'POST',
+    decisionUrl(next),
+    { version: next.version, decision: 'accepted' },
+    f.owner,
+  );
+  expect(accepted.statusCode, accepted.body).toBe(200);
+  const merged = accepted.json();
+  expect(merged.items[0]).toEqual(original.items[0]);
+  expect(merged.items).toHaveLength(2);
+  expect(merged.total).toBe(original.total + next.additions.at(-1).total);
+  expect(merged.preparationSeconds).toBeGreaterThan(original.preparationSeconds);
+  expect(merged.note).toBe(`${original.note}\nExtra please`);
+  expect(
+    (
+      await f.request(
+        'POST',
+        decisionUrl(next),
+        { version: next.version, decision: 'accepted' },
+        f.owner,
+      )
+    ).statusCode,
+  ).toBe(409);
+  expect((await ready(merged)).statusCode).toBe(200);
+});
+
+it('expires idle guest sessions without extending them through background reads, and renews on interaction', async () => {
+  const f = await fixture();
+  const old = new Date(Date.now() - 9 * 60000).toISOString();
+  f.store.sqlite.prepare("UPDATE sessions SET last_active_at=? WHERE kind='guest'").run(old);
+  expect((await f.request('GET', '/bootstrap', undefined, f.guest)).json().session.kind).toBe(
+    'guest',
+  );
+  expect(
+    (f.store.sqlite.prepare("SELECT last_active_at FROM sessions WHERE kind='guest'").get() as any)
+      .last_active_at,
+  ).toBe(old);
+  expect((await f.request('POST', '/session/activity', undefined, f.guest)).statusCode).toBe(200);
+  expect(
+    (f.store.sqlite.prepare("SELECT last_active_at FROM sessions WHERE kind='guest'").get() as any)
+      .last_active_at,
+  ).not.toBe(old);
+  f.store.sqlite
+    .prepare("UPDATE sessions SET last_active_at=? WHERE kind='guest'")
+    .run(new Date(Date.now() - 10 * 60000 - 1).toISOString());
+  expect((await f.request('GET', '/catalog', undefined, f.guest)).statusCode).toBe(401);
+  expect((await f.request('POST', '/session/activity', undefined, f.guest)).statusCode).toBe(401);
+  expect((await f.request('GET', '/session', undefined, f.owner)).statusCode).toBe(200);
+  expect((await f.request('POST', '/invitations/redeem', { code: f.invite.code })).statusCode).toBe(
+    200,
+  );
+});
+
+it('preserves null prefix inheritance and explicit empty prefixes across HTTP validation', async () => {
+  const f = await fixture();
+  const config = {
+    ...f.store.settings,
+    pickup: { ...f.store.settings.pickup, defaultPrefix: '#', posPrefix: null, guestPrefix: null },
+  };
+  const saved = await f.request('PUT', '/admin/settings', config, f.owner);
+  expect(saved.statusCode, saved.body).toBe(200);
+  expect(saved.json().pickup.posPrefix).toBeNull();
+  expect(saved.json().pickup.guestPrefix).toBeNull();
+  const invitation = await f.request(
+    'PUT',
+    `/admin/invitations/${f.invite.id}`,
+    { label: 'Friends', pickupPrefix: null },
+    f.owner,
+  );
+  expect(invitation.statusCode, invitation.body).toBe(200);
+  expect(
+    (
+      f.store.sqlite
+        .prepare('SELECT pickup_prefix FROM invitations WHERE id=?')
+        .get(f.invite.id) as any
+    ).pickup_prefix,
+  ).toBeNull();
+  expect(
+    (
+      await f.request('POST', '/orders', f.input, f.guest, { 'idempotency-key': randomUUID() })
+    ).json().order.pickupCode,
+  ).toBe('#000');
+  const empty = await f.request(
+    'PUT',
+    '/admin/settings',
+    { ...config, pickup: { ...config.pickup, posPrefix: '' } },
+    f.owner,
+  );
+  expect(empty.json().pickup.posPrefix).toBe('');
+  expect(
+    (
+      await f.request('POST', '/orders', f.input, f.owner, { 'idempotency-key': randomUUID() })
+    ).json().order.pickupCode,
+  ).toBe('000');
+});
+
+it('pins the editing mode so settings changes cannot turn a queued replacement into appended items', async () => {
+  const f = await fixture();
+  f.store.settings = { ...f.store.settings, acceptanceMode: 'always', detailedPreparation: true };
+  const created = (
+    await f.request('POST', '/orders', f.input, f.guest, { 'idempotency-key': randomUUID() })
+  ).json();
+  const headers = { 'x-order-token': created.trackingToken };
+  const lock = (
+    await f.request(
+      'POST',
+      '/tracking/edit',
+      { version: created.order.version },
+      undefined,
+      headers,
+    )
+  ).json();
+  expect(lock.mode).toBe('edit');
+  f.store.settings = { ...f.store.settings, detailedPreparation: false };
+  const save = await f.request(
+    'PUT',
+    '/tracking/edit',
+    { ...f.input, version: lock.order.version, lease: lock.lease },
+    undefined,
+    headers,
+  );
+  expect(save.statusCode, save.body).toBe(409);
+  expect(f.store.order(created.order.id)!.items).toEqual(created.order.items);
+  expect(f.store.order(created.order.id)!.additions).toBeUndefined();
+  expect(
+    (await f.request('DELETE', '/tracking/edit', { lease: lock.lease }, undefined, headers))
+      .statusCode,
+  ).toBe(200);
+  const staffExpiry = await f.request('POST', '/session/guest/expire', undefined, f.owner);
+  expect(staffExpiry.cookies).toHaveLength(0);
+  expect((await f.request('GET', '/session', undefined, f.owner)).statusCode).toBe(200);
+});
+
+describe('display package and unanswered request deadlines', () => {
+  it('revokes paired screens and unused pairing links permanently when disabling the display', async () => {
+    const f = await fixture();
+    const first = (await f.request('POST', '/admin/displays', {}, f.owner)).json();
+    const second = (await f.request('POST', '/admin/displays', {}, f.owner)).json();
+    const redeemed = await f.request('POST', '/displays/redeem', { code: first.code });
+    expect(redeemed.statusCode).toBe(200);
+    const display = `duckling_session=${redeemed.cookies[0].value}`;
+    expect((await f.request('GET', '/display', undefined, display)).statusCode).toBe(200);
+    const disabled = { ...f.store.settings, pickupDisplayEnabled: false };
+    expect((await f.request('PUT', '/admin/settings', disabled, f.owner)).statusCode).toBe(200);
+    expect(
+      (await f.request('GET', '/bootstrap', undefined, display)).json().session,
+    ).toBeUndefined();
+    expect((await f.request('GET', '/display', undefined, f.owner)).json().code).toBe(
+      'FEATURE_DISABLED',
+    );
+    expect((await f.request('POST', '/admin/displays', {}, f.owner)).statusCode).toBe(403);
+    await f.request('PUT', '/admin/settings', { ...disabled, pickupDisplayEnabled: true }, f.owner);
+    expect((await f.request('GET', '/display', undefined, display)).statusCode).toBe(401);
+    expect((await f.request('POST', '/displays/redeem', { code: second.code })).statusCode).toBe(
+      403,
+    );
+    const third = (await f.request('POST', '/admin/displays', {}, f.owner)).json();
+    expect((await f.request('POST', '/displays/redeem', { code: third.code })).statusCode).toBe(
+      200,
+    );
+  });
+
+  it('expires only unanswered requests, respects active edits, and records the automatic reason once', async () => {
+    const f = await fixture();
+    const submit = async (staff = false) =>
+      (
+        await f.request('POST', '/orders', f.input, staff ? f.owner : f.guest, {
+          'idempotency-key': randomUUID(),
+        })
+      ).json().order;
+    const expired = await submit(),
+      fresh = await submit(),
+      accepted = await submit(true),
+      edited = await submit();
+    const now = Date.now();
+    for (const order of [expired, accepted, edited]) {
+      f.store.saveOrder({ ...order, createdAt: new Date(now - 6 * 60000).toISOString() });
+    }
+    f.store.sqlite
+      .prepare('INSERT INTO order_edits(order_id,lease_hash,expires_at,mode) VALUES (?,?,?,?)')
+      .run(edited.id, 'lease', new Date(now + 60000).toISOString(), 'replace');
+    expect(rejectExpiredOrders(f.store, now)).toEqual([]);
+    f.store.settings = { ...f.store.settings, autoRejectAfterMinutes: 5 };
+    expect(rejectExpiredOrders(f.store, now)).toEqual([expired.id]);
+    expect(f.store.order(expired.id)).toMatchObject({
+      status: 'rejected',
+      statusReason: expect.stringContaining('5 Minuten'),
+    });
+    expect(f.store.order(expired.id)!.history.at(-1)).toMatchObject({
+      actor: 'system',
+      status: 'rejected',
+    });
+    expect(f.store.order(fresh.id)!.status).toBe('pending');
+    expect(f.store.order(accepted.id)!.status).toBe('accepted');
+    expect(f.store.order(edited.id)!.status).toBe('pending');
+    expect(rejectExpiredOrders(f.store, now)).toEqual([]);
+    f.store.sqlite.prepare('DELETE FROM order_edits WHERE order_id=?').run(edited.id);
+    expect(rejectExpiredOrders(f.store, now)).toEqual([edited.id]);
+  });
+
+  it('fills new settings for existing installations without losing customized tracker copy', async () => {
+    const f = await fixture();
+    const legacy = JSON.parse(JSON.stringify(f.store.settings));
+    delete legacy.pickupDisplayEnabled;
+    delete legacy.autoRejectAfterMinutes;
+    delete legacy.appearance.tracker.success;
+    legacy.appearance.tracker.copy.pending.title = 'Please wait';
+    f.store.sqlite
+      .prepare("UPDATE settings SET value=? WHERE key='venue'")
+      .run(JSON.stringify(legacy));
+    expect(f.store.settings).toMatchObject({
+      pickupDisplayEnabled: true,
+      autoRejectAfterMinutes: 0,
+      appearance: {
+        tracker: {
+          success: { enabled: true, variant: 'coffee' },
+          copy: { pending: { title: 'Please wait' } },
+        },
+      },
+    });
+  });
+});
+
+it('retires alcohol-free only from the live menu, preserves order snapshots and accepts the distinct alcohol tag', async () => {
+  const f = await fixture();
+  const result = (
+    await f.request('POST', '/orders', f.input, f.guest, { 'idempotency-key': randomUUID() })
+  ).json();
+  const historical = f.store.order(result.order.id)!;
+  historical.items[0]!.tags = ['alcohol-free'];
+  f.store.saveOrder(historical);
+  const { id, version, orderable, ...input } = f.product;
+  const legacy = {
+    ...input,
+    description: 'alcohol-free',
+    tags: ['vegan', 'alcohol-free', 'organic'],
+    groups: [
+      {
+        id: 'extras',
+        name: 'Extras',
+        min: 0,
+        max: 1,
+        options: [
+          { id: 'one', name: 'One', price: 0, tags: ['alcohol-free', 'gluten-free'] },
+          { id: 'two', name: 'Two', price: 0, tags: ['organic'] },
+        ],
+      },
+    ],
+  };
+  f.store.sqlite.prepare('UPDATE products SET data=? WHERE id=?').run(JSON.stringify(legacy), id);
+  f.store.sqlite.prepare('DELETE FROM migrations WHERE name=?').run('0010_retire_alcohol_free.sql');
+  await f.store.migrate();
+  const migrated = f.store.products().find((p) => p.id === id)!;
+  expect(migrated.tags).toEqual(['vegan', 'organic']);
+  expect(migrated.groups[0]!.options[0]!.tags).toEqual(['gluten-free']);
+  expect(migrated.groups[0]!.options[1]!.tags).toEqual(['organic']);
+  expect(migrated.description).toBe('alcohol-free');
+  expect(migrated.version).toBe(version + 1);
+  await f.store.migrate();
+  expect(f.store.products().find((p) => p.id === id)!.version).toBe(version + 1);
+  expect(
+    (
+      await f.request('GET', '/tracking', undefined, undefined, {
+        'x-order-token': result.trackingToken,
+      })
+    ).json().items[0].tags,
+  ).toEqual(['alcohol-free']);
+  expect(
+    (await f.request('PUT', `/admin/products/${id}`, { ...input, tags: ['alcohol-free'] }, f.owner))
+      .statusCode,
+  ).toBe(400);
+  const updated = await f.request(
+    'PUT',
+    `/admin/products/${id}`,
+    { ...input, tags: ['contains-alcohol'] },
+    f.owner,
+  );
+  expect(updated.statusCode, updated.body).toBe(200);
+  expect(updated.json().tags).toEqual(['contains-alcohol']);
 });

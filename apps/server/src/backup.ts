@@ -23,7 +23,7 @@ export async function backup(store: Store) {
       archive.outputStream.on('error', reject).pipe(output);
       archive.addFile(dbPath, 'duckling.db');
       for (const file of media)
-        if (file.isFile() && /^[a-f0-9-]+\.(png|jpg|webp)$/.test(file.name))
+        if (file.isFile() && /^[a-f0-9-]+\.(png|jpg|webp|svg)$/.test(file.name))
           archive.addFile(path.join(store.dir, 'media', file.name), `media/${file.name}`);
       archive.addBuffer(
         Buffer.from(JSON.stringify({ format: 1, createdAt: new Date().toISOString() })),

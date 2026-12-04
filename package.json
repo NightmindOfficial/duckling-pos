@@ -1,9 +1,9 @@
 {
   "name": "duckling-pos",
-  "version": "1.0.0-rc.5",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "license": "AGPL-3.0-only",
+  "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": ">=22.20.0"
   },
@@ -18,11 +18,16 @@
     "build": "npm run build -w @duckling/contracts && npm run build -w @duckling/web && npm run build -w @duckling/server",
     "pretest": "npm run build -w @duckling/contracts",
     "test": "npm run test -w @duckling/server && npm run test -w @duckling/web",
-    "check": "npm run check --workspaces --if-present",
+    "check": "npm run check --workspaces --if-present && npm run check:e2e",
+    "check:e2e": "tsc --project tsconfig.e2e.json",
     "contracts": "npm run build -w @duckling/contracts && tsx scripts/generate-contracts.ts",
     "start": "npm run start -w @duckling/server",
     "test:e2e": "playwright test",
     "release:check": "node scripts/check-release.mjs",
+    "release:metadata": "node scripts/release/metadata.mjs",
+    "release:package": "node scripts/release/package.mjs",
+    "release:test": "node --test scripts/release/tests/release.test.mjs scripts/release/tests/update.test.mjs",
+    "version:set": "node scripts/version.mjs",
     "source": "node scripts/source.mjs"
   },
   "devDependencies": {
