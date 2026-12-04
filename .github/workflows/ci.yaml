@@ -3,13 +3,13 @@ on:
   pull_request:
     branches: [release, dev, development]
   push:
-    branches: [release, dev, development]
+    branches: [release]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   metadata:
     name: Release metadata
@@ -29,7 +29,8 @@ jobs:
       - id: release
         name: Validate version, history and notes
         env:
-          CI_BASE_SHA: ${{ (github.event.pull_request.base.ref == 'release' && github.event.pull_request.base.sha) || (github.ref == 'refs/heads/release' && github.event.before) || '' }}
+          CI_TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || (github.ref == 'refs/heads/release' && github.event.before) || '' }}
         run: npm run release:metadata
       - name: Validate workflow definitions
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12

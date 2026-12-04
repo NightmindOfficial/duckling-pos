@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { compare, notes, version } from '../common.mjs';
-import { policy } from '../metadata.mjs';
+import { compare, notes, productVersion, version } from '../common.mjs';
+import { metadata, policy } from '../metadata.mjs';
 import { digest } from '../package.mjs';
 import { publishDraft, publishImages, main } from '../publish.mjs';
 import { GitHub } from '../github.mjs';
@@ -45,6 +45,75 @@ test('shipped changes require a bump, while docs and test changes can follow a r
   assert.doesNotThrow(() => policy('1.0.1', '1.0.0', ['apps/web/src/shop.tsx']));
   assert.throws(() => policy('1.0.0', '1.1.0', []));
 });
+test('integration PRs can collect dependency updates; release targets still require a version bump', async () => {
+  const current = await productVersion(),
+    base = 'a'.repeat(40);
+  const fixture =
+    (changed, previous = current, tagged = true, ancestor = true) =>
+    (...args) => {
+      switch (args[0]) {
+        case 'ls-tree':
+          return 'package.json';
+        case 'show':
+          return JSON.stringify({ version: previous });
+        case 'tag':
+          return tagged && (ancestor || !args.includes('--merged')) ? `v${current}` : '';
+        case 'rev-list':
+          return base;
+        case 'rev-parse':
+          return 'b'.repeat(40);
+        case 'diff':
+          return changed.join('\n');
+        default:
+          throw new Error(`Unexpected git command: ${args.join(' ')}`);
+      }
+    };
+  const command = fixture(['package-lock.json', 'apps/operations/pubspec.lock', 'Dockerfile']);
+  for (const target of ['dev', 'development']) {
+    const result = await metadata({ target, base, command });
+    assert.equal(result.version, current);
+    assert.equal(result.release, false);
+    const pending = await metadata({
+      target,
+      base,
+      command: fixture(['Dockerfile'], current, false),
+    });
+    assert.equal(pending.release, false);
+    // A release merge tag need not be an ancestor of the integration branch.
+    const unmergedTag = await metadata({
+      target,
+      base,
+      command: fixture(['Dockerfile'], current, true, false),
+    });
+    assert.equal(unmergedTag.release, false);
+    const newer = `${version(current).numbers[0] + 1}.0.0`;
+    await assert.rejects(
+      metadata({ target, base, command: fixture(['package-lock.json'], newer) }),
+      /cannot go backwards/,
+    );
+  }
+  for (const target of ['release', '']) {
+    // Both the PR-base and published-tag guards must remain strict.
+    for (const comparedBase of [base, ''])
+      await assert.rejects(
+        metadata({ target, base: comparedBase, command }),
+        /increase the version/,
+      );
+  }
+  const docs = await metadata({ target: 'release', base, command: fixture(['README.md']) });
+  assert.equal(docs.release, false);
+  const firstRelease = await metadata({
+    target: 'release',
+    base: '',
+    command: fixture([], current, false),
+  });
+  assert.equal(firstRelease.release, true);
+  await assert.rejects(
+    metadata({ target: 'release', base: '', command: fixture([], current, true, false) }),
+    /another history/,
+  );
+});
+
 test('release notes must be complete and unambiguous', () => {
   assert.equal(
     notes('## [1.0.0]\n\n- A useful fix.\n\n## [0.9.0]\n\n- Older.', '1.0.0'),
@@ -132,26 +201,34 @@ function imageFixture({
   existing = false,
   wrongLabel = false,
   nativeArchitecture = 'amd64',
+  store = 'containerd',
+  platformError,
+  wrongArchitecture = false,
+  existingArchitectures = [],
 } = {}) {
   const calls = [];
+  const pulled = new Map();
   const command = (...args) => {
     calls.push(args);
+    if (args[0] === 'pull') pulled.set(args.at(-1), args[2].split('/')[1]);
     if (args[0] === 'image') {
       const target = args.at(-1),
         platformIndex = args.indexOf('--platform'),
         requested = platformIndex >= 0 ? args[platformIndex + 1].split('/')[1] : undefined,
-        source = target.startsWith('duckling-ci:') || target.startsWith('index-'),
+        source = /^(duckling-ci:|index-|tested-)/.test(target),
         // Modern Docker retains both pulled variants and otherwise prefers the native platform.
         cpu = target.startsWith('duckling-ci:')
           ? target.split(':')[1]
-          : target.startsWith('index-')
-            ? target.slice('index-'.length)
-            : (requested ?? nativeArchitecture);
+          : source
+            ? target.split('-').at(-1)
+            : (requested ?? (store === 'classic' ? pulled.get(target) : nativeArchitecture));
+      if (platformIndex >= 0 && platformError)
+        throw Object.assign(new Error(platformError), { stderr: platformError });
       return JSON.stringify([
         {
-          Id: `${source && platformIndex < 0 ? 'index' : different && !source ? 'other' : 'tested'}-${cpu}`,
+          Id: `${source && store === 'containerd' && platformIndex < 0 ? 'index' : different && !source ? 'other' : 'tested'}-${cpu}`,
           Os: 'linux',
-          Architecture: cpu,
+          Architecture: wrongArchitecture ? '386' : cpu,
           Config: {
             Labels: {
               'org.opencontainers.image.version': manifest.version,
@@ -167,8 +244,8 @@ function imageFixture({
   return {
     calls,
     command,
-    lookup: async () =>
-      existing
+    lookup: async (_api, ref) =>
+      existing || existingArchitectures.some((architecture) => ref.endsWith(`-${architecture}`))
         ? {
             manifests: ['amd64', 'arm64'].map((architecture) => ({
               platform: { os: 'linux', architecture },
@@ -212,6 +289,73 @@ test('only matching tested images publish and an obsolete run cannot push', asyn
   await publishImages({ current: async () => true }, manifest, fresh);
   assert.equal(fresh.calls.filter(([command]) => command === 'push').length, 2);
   assert.equal(fresh.calls.at(-1)[0], 'buildx');
+});
+test('Docker 28 CLI/API fallback publishes and reuses classic-store images without overwriting conflicts', async () => {
+  const api = { current: async () => true };
+  for (const platformError of [
+    'unknown flag: --platform',
+    '--platform requires API version 1.49, but the Docker daemon API version is 1.48',
+  ]) {
+    const options = { store: 'classic', platformError };
+    const fresh = imageFixture(options);
+    await publishImages(api, manifest, fresh);
+    assert.deepEqual(
+      fresh.calls.filter(([command]) => command === 'tag').map(([, image]) => image),
+      ['tested-amd64', 'tested-arm64'],
+    );
+    for (const nativeArchitecture of ['amd64', 'arm64']) {
+      const same = imageFixture({ ...options, existing: true, nativeArchitecture });
+      await publishImages(api, manifest, same);
+      assert.equal(
+        same.calls.some(([command]) => ['tag', 'push', 'buildx'].includes(command)),
+        false,
+      );
+    }
+    const conflicting = imageFixture({ ...options, existing: true, different: true });
+    await assert.rejects(publishImages(api, manifest, conflicting), /Never overwrite/);
+    assert.equal(
+      conflicting.calls.some(([command]) => ['tag', 'push', 'buildx'].includes(command)),
+      false,
+    );
+    const partial = imageFixture({ ...options, existingArchitectures: ['amd64'] });
+    await publishImages(api, manifest, partial);
+    assert.deepEqual(
+      partial.calls.filter(([command]) => command === 'tag').map(([, image]) => image),
+      ['tested-arm64'],
+    );
+    const partialConflict = imageFixture({
+      ...options,
+      existingArchitectures: ['amd64'],
+      different: true,
+    });
+    await assert.rejects(
+      publishImages(api, manifest, partialConflict),
+      /already has different content/,
+    );
+    assert.equal(
+      partialConflict.calls.some(([command]) => ['tag', 'push', 'buildx'].includes(command)),
+      false,
+    );
+    for (const mismatch of [{ wrongLabel: true }, { wrongArchitecture: true }]) {
+      const invalid = imageFixture({ ...options, ...mismatch });
+      await assert.rejects(publishImages(api, manifest, invalid), /tested release|platform/);
+      assert.equal(
+        invalid.calls.some(([command]) => ['tag', 'push', 'buildx'].includes(command)),
+        false,
+      );
+    }
+  }
+});
+test('platform inspection errors other than unsupported CLI/API options stop publication', async () => {
+  const broken = imageFixture({ platformError: 'Cannot connect to the Docker daemon' });
+  await assert.rejects(
+    publishImages({ current: async () => true }, manifest, broken),
+    /Cannot connect/,
+  );
+  assert.equal(
+    broken.calls.some(([command]) => ['tag', 'push', 'buildx'].includes(command)),
+    false,
+  );
 });
 test('freshness checks read the release branch head', async () => {
   const api = new GitHub('example/duckling-pos', 'local-test-token');

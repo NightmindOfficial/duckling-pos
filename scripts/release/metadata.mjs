@@ -2,25 +2,31 @@ import { appendFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { compare, git, notes, productVersion, read, ships, version } from './common.mjs';
 
-export function policy(current, previous, changed) {
+export function policy(current, previous, changed, { integration = false } = {}) {
   if (compare(current, previous) < 0) throw new Error('Product versions cannot go backwards.');
-  if (changed.some(ships) && compare(current, previous) <= 0)
+  if (!integration && changed.some(ships) && compare(current, previous) <= 0)
     throw new Error(
       'Shipped code/configuration changed: increase the version and update CHANGELOG.md.',
     );
 }
-export async function metadata() {
+export async function metadata({
+  target = process.env.CI_TARGET_BRANCH,
+  base = process.env.CI_BASE_SHA,
+  command = git,
+} = {}) {
   const current = await productVersion();
+  const integration = ['dev', 'development'].includes(target);
   notes(await read('CHANGELOG.md'), current);
-  const base = process.env.CI_BASE_SHA;
   if (base && /^[a-f0-9]{40}$/.test(base) && !/^0+$/.test(base)) {
-    if (git('ls-tree', '--name-only', base, 'package.json')) {
-      const previous = JSON.parse(git('show', `${base}:package.json`)).version;
-      policy(current, previous, git('diff', '--name-only', base, 'HEAD').split('\n'));
+    if (command('ls-tree', '--name-only', base, 'package.json')) {
+      const previous = JSON.parse(command('show', `${base}:package.json`)).version;
+      policy(current, previous, command('diff', '--name-only', base, 'HEAD').split('\n'), {
+        integration,
+      });
     }
   }
-  const tags = git('tag', '--list', 'v*').split('\n').filter(Boolean);
-  const ancestors = new Set(git('tag', '--merged', 'HEAD', '--list', 'v*').split('\n'));
+  const tags = command('tag', '--list', 'v*').split('\n').filter(Boolean);
+  const ancestors = new Set(command('tag', '--merged', 'HEAD', '--list', 'v*').split('\n'));
   for (const tag of tags.filter((tag) => ancestors.has(tag))) {
     try {
       version(tag.slice(1));
@@ -30,13 +36,15 @@ export async function metadata() {
     if (compare(current, tag.slice(1)) < 0) throw new Error(`Version is older than ${tag}.`);
   }
   const tag = `v${current}`;
-  let release = true;
-  if (tags.includes(tag)) {
-    const commit = git('rev-list', '-n', '1', tag);
+  let release = !integration;
+  if (tags.includes(tag) && !integration) {
+    const commit = command('rev-list', '-n', '1', tag);
     if (!ancestors.has(tag))
       throw new Error('Version tag belongs to another history. Use a new version.');
-    if (commit !== git('rev-parse', 'HEAD')) {
-      policy(current, current, git('diff', '--name-only', commit, 'HEAD').split('\n'));
+    if (commit !== command('rev-parse', 'HEAD')) {
+      policy(current, current, command('diff', '--name-only', commit, 'HEAD').split('\n'), {
+        integration,
+      });
       release = false; // Documentation/tooling after an existing release needs no new publication.
     }
   }

@@ -93,11 +93,28 @@ async function remote(api, ref) {
   }
   throw new Error('Registry lookup failed; no existing version tag was changed.');
 }
+function inspectPlatform(ref, architecture, command) {
+  let image;
+  try {
+    image = JSON.parse(command('image', 'inspect', '--platform', `linux/${architecture}`, ref))[0];
+  } catch (error) {
+    // Docker 28.0's CLI/API cannot select an inspect platform. Its classic store
+    // holds the variant just loaded/pulled, which must still match explicitly.
+    if (
+      !/unknown flag: --platform|--platform.*requires API version 1\.49\b/i.test(
+        String(error.stderr ?? error.message),
+      )
+    )
+      throw error;
+    image = JSON.parse(command('image', 'inspect', ref))[0];
+  }
+  if (image?.Os !== 'linux' || image.Architecture !== architecture)
+    throw new Error(`Image platform does not match linux/${architecture}.`);
+  return image;
+}
 function testedImage(architecture, manifest, command = docker) {
   const source = JSON.parse(command('image', 'inspect', `duckling-ci:${architecture}`))[0];
-  const image = JSON.parse(
-    command('image', 'inspect', '--platform', `linux/${architecture}`, source.Id),
-  )[0];
+  const image = inspectPlatform(source.Id, architecture, command);
   const labels = image.Config.Labels ?? {};
   if (
     image.Os !== 'linux' ||
@@ -127,10 +144,7 @@ export async function publishImages(api, manifest, { command = docker, lookup = 
       throw new Error('Version manifest has different platforms.');
     for (const [arch, image] of images) {
       command('pull', '--platform', `linux/${arch}`, ref);
-      if (
-        JSON.parse(command('image', 'inspect', '--platform', `linux/${arch}`, ref))[0].Id !==
-        image.Id
-      )
+      if (inspectPlatform(ref, arch, command).Id !== image.Id)
         throw new Error('Version already exists with different content. Never overwrite it.');
     }
     return;
@@ -139,10 +153,7 @@ export async function publishImages(api, manifest, { command = docker, lookup = 
     const archRef = `${ref}-${arch}`;
     if (await lookup(api, archRef)) {
       command('pull', '--platform', `linux/${arch}`, archRef);
-      if (
-        JSON.parse(command('image', 'inspect', '--platform', `linux/${arch}`, archRef))[0].Id !==
-        image.Id
-      )
+      if (inspectPlatform(archRef, arch, command).Id !== image.Id)
         throw new Error('Architecture tag already has different content.');
     } else {
       if (!(await api.current(manifest.commit)))

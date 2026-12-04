@@ -19,7 +19,9 @@ Released images include their publishing repository for automatic admin update n
 
 A source/configuration change requires a newer version than the PR base and latest reachable release. Documentation, tests and release tools alone can merge without a release. Version numbers cannot go backwards or reuse a published version for new shipped content. After 1.0, incompatible public API, deployment/configuration or compatibility changes require a major bump; compatible features a minor bump, fixes a patch bump. Build metadata is deliberately excluded from release filenames/tags.
 
-The workflow runs on PRs and pushes to `release`, `dev` and `development`, plus manual **Run workflow**. Only a `release` push/manual run can publish. Tags do not trigger another release pipeline. First `release` push can publish the initial candidate; prepare GitHub settings before doing it.
+The workflow runs on PRs targeting `release`, `dev` or `development`, pushes to `release`, and manual **Run workflow**. A push to a development branch updates its open PR checks; it does not start a duplicate branch run. Without an open PR, use **Run workflow** to check a development branch on demand. Only a `release` push/manual run can publish. Tags do not trigger another release pipeline. First `release` push can publish the initial candidate; prepare GitHub settings before doing it.
+
+PR checks validate GitHub's proposed merge. After merging, the release run builds and tests the final commit and produces its publication artifacts. Release images and manifests are bound to that final checked commit.
 
 ## What CI checks
 
@@ -32,6 +34,16 @@ The workflow runs on PRs and pushes to `release`, `dev` and `development`, plus 
 
 Actions are pinned to reviewed commit SHAs; Dependabot proposes updates. Default job permissions are read-only. Only publication receives `contents: write` and `packages: write`, using the built-in `GITHUB_TOKEN`.
 
+## Dependency maintenance
+
+Dependabot checks for routine version updates monthly and groups minor/patch updates into at most one open PR per ecosystem, targeting `dev`. These integration PRs run all application/container checks without requiring a product version bump and cannot publish. Set the version and release notes once when preparing `dev` for `release`; PRs targeting `release` retain the strict version-bump requirement. Review major upgrades manually. Update the Flutter SDK image in `Dockerfile` together with the SDK version in CI; SDK image updates are excluded from Dependabot.
+
+The configuration takes effect after it reaches the default branch (`release`). Existing PRs may remain open. For an update you want to test, change its base to `dev` in GitHub and wait for the full checks before merging. Review the dependency changelog for breaking changes and try the affected flows locally; green CI does not replace that review. Keep major/SDK upgrades separate. Nothing merges automatically.
+
+GitHub's security updates, when enabled, still target the default branch and have their own PR limit. The limit above applies only to routine version updates and does not disable security alerts or security updates. Security fixes targeting `release` still need a product version bump; alternatively integrate them through `dev` and promptly prepare a patch release.
+
+Merge dependency changes through the normal release process, including a version bump when they affect shipped code. Finish or recover a pending release before advancing `release` with unrelated maintenance changes: the publisher refuses to promote an obsolete commit.
+
 ## Publication and downloads
 
 The publish job downloads artifacts from **the same successful run** and loads the exact tested image archives. It never rebuilds an image. Version and commit OCI labels are checked before upload. Registry image names derive from `GITHUB_REPOSITORY`; there is no hard-coded publisher account.
@@ -43,11 +55,13 @@ The publish job downloads artifacts from **the same successful run** and loads t
 
 Each release includes a deployment ZIP, complete source ZIP, ready-to-use Compose/environment/proxy/updater files, release notes, `release-manifest.json` and `SHA256SUMS.txt`. The manifest binds version, repository, checked commit and artifact hashes. It is an integrity record, not a digital signature. CI provenance is marked separately from local packaging.
 
-Concurrency keeps in-progress runs intact. The publisher checks whether `release` advanced before upload/publication/promotion; an obsolete queued run cannot move the update channel. GitHub and GHCR are separate services, so a version image can exist before its GitHub Release. The channel is the final promotion boundary.
+New PR commits cancel superseded checks. Release concurrency keeps in-progress runs intact. The publisher checks whether `release` advanced before upload/publication/promotion; an obsolete queued run cannot move the update channel. GitHub and GHCR are separate services, so a version image can exist before its GitHub Release. The channel is the final promotion boundary.
 
 ## Retry and recovery
 
 If publication fails, inspect the failed job, draft and registry state. Retry **failed jobs**, reusing the same tested artifacts while they are retained (seven days). A matching published release remains unchanged; the job can complete a missing channel promotion. Do not delete/repoint version tags or replace a published release's files.
+
+Re-running a job uses the original commit's workflow and scripts. A fix to the publisher therefore needs a new `release` run. If the failed run already pushed immutable version images or published a release, investigate that state before rebuilding; a tooling fix does not authorize replacing existing version content.
 
 A complete rebuild can produce different bytes even from the same source commit. Conflicting existing image bytes are refused. If artifacts expired, dependencies changed, or the draft belongs to another commit, investigate and release a new version. If `release` advanced during upload, the draft stays unpublished; inspect it and bump the next shipped release. Do not force an obsolete run to publish.
 
