@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 ARG OPERATIONS_BUILD=source
-FROM --platform=$BUILDPLATFORM ghcr.io/cirruslabs/flutter:3.38.3 AS operations-source
+FROM --platform=$BUILDPLATFORM ghcr.io/cirruslabs/flutter:3.44.0 AS operations-source
 WORKDIR /build/apps/operations
 COPY apps/operations/pubspec.yaml apps/operations/pubspec.lock ./
 RUN flutter pub get
