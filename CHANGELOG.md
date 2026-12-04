@@ -6,6 +6,7 @@ All components share one semantic product version.
 
 ### Changed
 
+- Update the test toolchain to patched Vitest 4.1.12, enforce Flutter lockfile hashes, refresh Docker build-stage CA certificates and check npm security advisories in CI.
 - CI publishes from the `release` branch. Version comparisons, freshness guards and publication tests use the same branch; development and pull-request runs cannot publish.
 - POS notifications use the configured business accent with contrasting message/action text in both light and dark themes.
 - Overlapping dialogs and checkout success share a scroll lock, preventing a frozen tracker after navigation. Pending guest orders can change methods with server-validated restrictions, limits and recalculated takeaway discounts.

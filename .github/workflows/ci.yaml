@@ -26,6 +26,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
+          check-latest: true
       - id: release
         name: Validate version, history and notes
         env:
@@ -46,6 +47,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
+          check-latest: true
           cache: npm
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
@@ -53,11 +55,13 @@ jobs:
           channel: stable
           cache: true
       - run: npm ci
+      - name: Check npm security advisories
+        run: npm run security:check
       - run: npm run release:test
       - run: npm run contracts && dart format apps/operations/lib/core/generated
       - run: git diff --exit-code -- packages/contracts/generated apps/operations/lib/core/generated
       - run: npm run release:check && npm run check && npm test && npx prettier --check .
-      - run: flutter pub get && flutter analyze && flutter test
+      - run: flutter pub get --enforce-lockfile && flutter analyze && flutter test
         working-directory: apps/operations
       - run: dart format --output=none --set-exit-if-changed lib test
         working-directory: apps/operations
@@ -115,7 +119,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+          check-latest: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: operations-web
           path: apps/operations/build/web

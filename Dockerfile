@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
 ARG OPERATIONS_BUILD=source
 FROM --platform=$BUILDPLATFORM ghcr.io/cirruslabs/flutter:3.38.3 AS operations-source
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && update-ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /build/apps/operations
 COPY apps/operations/pubspec.yaml apps/operations/pubspec.lock ./
-RUN flutter pub get
+RUN flutter pub get --enforce-lockfile
 COPY apps/operations/ ./
 RUN flutter build web --release --base-href /operations/ --no-web-resources-cdn --pwa-strategy=none
 RUN cp -a build/web /web

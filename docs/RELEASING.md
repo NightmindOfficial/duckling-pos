@@ -17,7 +17,7 @@ Released images include their publishing repository for automatic admin update n
 5. Merge. The `release` run repeats validation, builds and tests the web clients and both Linux image architectures, then creates a GitHub Release automatically if the version is pending.
 6. Confirm **Publish release / Publish tested artifacts** succeeded. Check the expected version, downloads and GHCR channel. Only then update installations.
 
-A source/configuration change requires a newer version than the PR base and latest reachable release. Documentation, tests and release tools alone can merge without a release. Version numbers cannot go backwards or reuse a published version for new shipped content. After 1.0, incompatible public API, deployment/configuration or compatibility changes require a major bump; compatible features a minor bump, fixes a patch bump. Build metadata is deliberately excluded from release filenames/tags.
+A source/configuration change requires a newer version than the PR base and latest reachable release. Before the repository's first version tag, pre-publication corrections may keep the initial version, so final fixes can still ship as 1.0.0. Existing registry images and published assets remain immutable, including in this initial-release case. Documentation, tests and release tools alone can merge without a release. Version numbers cannot go backwards or reuse a published version for new shipped content. After 1.0, incompatible public API, deployment/configuration or compatibility changes require a major bump; compatible features a minor bump, fixes a patch bump. Build metadata is deliberately excluded from release filenames/tags.
 
 The workflow runs on PRs targeting `release`, `dev` or `development`, pushes to `release`, and manual **Run workflow**. A push to a development branch updates its open PR checks; it does not start a duplicate branch run. Without an open PR, use **Run workflow** to check a development branch on demand. Only a `release` push/manual run can publish. Tags do not trigger another release pipeline. First `release` push can publish the initial candidate; prepare GitHub settings before doing it.
 
@@ -27,6 +27,7 @@ PR checks validate GitHub's proposed merge. After merging, the release run build
 
 - Release notes, canonical SemVer, changed shipped files and tag history.
 - Release automation tests, TypeScript, backend/web tests, formatting and generated-contract drift.
+- npm security advisories, including development dependencies; moderate and higher findings stop CI.
 - Flutter analysis/widget/BLoC tests and a release web build.
 - Full Chromium E2E suite, plus Firefox Vite/connectivity/responsiveness regressions.
 - Native Linux amd64 and arm64 container builds, startup, persistent restart, offline backup and restoration. CI builds Flutter once and uses the same web artifact for both images.
@@ -43,6 +44,8 @@ The configuration takes effect after it reaches the default branch (`release`). 
 GitHub's security updates, when enabled, still target the default branch and have their own PR limit. The limit above applies only to routine version updates and does not disable security alerts or security updates. Security fixes targeting `release` still need a product version bump; alternatively integrate them through `dev` and promptly prepare a patch release.
 
 Merge dependency changes through the normal release process, including a version bump when they affect shipped code. Finish or recover a pending release before advancing `release` with unrelated maintenance changes: the publisher refuses to promote an obsolete commit.
+
+Run `npm run security:check` and `flutter pub outdated --show-all` before release, and review SDK advisories separately. A clean package audit does not cover the Flutter SDK, Node.js itself or container OS packages.
 
 ## Publication and downloads
 

@@ -45,7 +45,7 @@ test('shipped changes require a bump, while docs and test changes can follow a r
   assert.doesNotThrow(() => policy('1.0.1', '1.0.0', ['apps/web/src/shop.tsx']));
   assert.throws(() => policy('1.0.0', '1.1.0', []));
 });
-test('integration PRs can collect dependency updates; release targets still require a version bump', async () => {
+test('integration updates and initial corrections are allowed; published release versions stay protected', async () => {
   const current = await productVersion(),
     base = 'a'.repeat(40);
   const fixture =
@@ -108,6 +108,20 @@ test('integration PRs can collect dependency updates; release targets still requ
     command: fixture([], current, false),
   });
   assert.equal(firstRelease.release, true);
+  const correctedFirstRelease = await metadata({
+    target: 'release',
+    base,
+    command: fixture(['package-lock.json', 'Dockerfile'], current, false),
+  });
+  assert.equal(correctedFirstRelease.release, true);
+  await assert.rejects(
+    metadata({
+      target: 'release',
+      base,
+      command: fixture(['Dockerfile'], `${version(current).numbers[0] + 1}.0.0`, false),
+    }),
+    /cannot go backwards/,
+  );
   await assert.rejects(
     metadata({ target: 'release', base: '', command: fixture([], current, true, false) }),
     /another history/,
