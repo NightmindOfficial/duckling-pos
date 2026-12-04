@@ -160,6 +160,8 @@ test('guest appearance customizes compact signature picks, category notices and 
 test('product editors reorder options and groups by drag and keyboard, then delete products and confirmed categories', async ({
   page,
 }) => {
+  // Keep the destination below the fold to cover keyboard scrolling as well.
+  await page.setViewportSize({ width: 1280, height: 600 });
   await owner(page);
   const cat = await category(page, 'Managed category');
   const coffee = await product(page, cat.id, 'Reorder coffee', {
@@ -207,20 +209,22 @@ test('product editors reorder options and groups by drag and keyboard, then dele
       .first(),
   ).toHaveValue('Oat');
   const milk = editor.getByRole('button', { name: 'Move option group: Milk', exact: true });
+  await milk.scrollIntoViewIfNeeded();
   await milk.focus();
   await milk.press('Space');
   await expect(milk).toHaveAttribute('aria-pressed', 'true');
-  await milk.press('ArrowDown');
-  await expect
-    .poll(() =>
-      milk.evaluate((element) => {
-        const node = element.closest('.sortable-item')!;
-        const transform = getComputedStyle(node).transform;
-        return transform === 'none' ? 0 : new DOMMatrix(transform).m42;
-      }),
-    )
-    .toBeGreaterThan(50);
+  // A large group can scroll the editor before reaching its next drop target.
+  const movement = editor.getByRole('status').filter({ hasText: /^Draggable item milk / });
+  await expect(async () => {
+    await milk.press('ArrowDown');
+    await expect(movement).toHaveText('Draggable item milk was moved over droppable area syrup.', {
+      timeout: 1000,
+    });
+  }).toPass({ timeout: 10000, intervals: [100] });
   await milk.press('Space');
+  await expect(
+    editor.getByRole('textbox', { name: 'Option group', exact: true }).first(),
+  ).toHaveValue('Syrup');
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor).toHaveCount(0);
   const catalog = await (await page.request.get('/api/v1/catalog')).json();
