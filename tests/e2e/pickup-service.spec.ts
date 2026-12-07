@@ -194,16 +194,19 @@ test('catalog editor, invitation greeting/count, numeric codes, receipts and pau
   await guest.locator('.desktop-basket').getByRole('button', { name: 'Review order' }).click();
   await settings(page, { isOpen: false });
   await expect(guest.getByRole('dialog')).toHaveCount(0);
-  await expect(
-    guest
-      .locator('.desktop-basket')
-      .getByRole('heading', { name: 'The café is taking a break.', exact: true }),
-  ).toBeVisible();
+  await expect(guest.locator('.ordering-paused-placeholder')).toContainText(
+    'The café is taking a break.',
+  );
+  await expect(guest.locator('.desktop-basket')).not.toBeVisible();
+  expect(
+    await guest.evaluate(() => JSON.parse(localStorage.getItem('duckling.cart')!).lines),
+  ).toEqual([]);
   const reviewOrder = guest
     .locator('.desktop-basket')
     .getByRole('button', { name: 'Review order' });
-  await expect(reviewOrder).toBeDisabled();
   await settings(page, { isOpen: true });
+  await guest.getByRole('button', { name: 'Espresso', exact: true }).first().click();
+  await guest.getByRole('dialog').getByRole('button', { name: 'Add to order' }).click();
   await expect(reviewOrder).toBeEnabled();
   await reviewOrder.click();
   await guest.getByRole('button', { name: 'Place order', exact: true }).click();

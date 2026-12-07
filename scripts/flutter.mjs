@@ -12,6 +12,16 @@ const environment = { ...process.env };
 for (const key of ['FLUTTER_ROOT', 'ANDROID_HOME', 'ANDROID_SDK_ROOT', 'JAVA_HOME']) {
   if (configuration[key]) environment[key] = configuration[key];
 }
+// Prefer this SDK's adb/emulator over old Android tools elsewhere on PATH.
+const androidSdk = environment.ANDROID_HOME || environment.ANDROID_SDK_ROOT;
+if (androidSdk) {
+  const pathKey = Object.keys(environment).find((key) => key.toLowerCase() === 'path') || 'PATH';
+  environment[pathKey] = [
+    path.join(androidSdk, 'platform-tools'),
+    path.join(androidSdk, 'emulator'),
+    environment[pathKey] || '',
+  ].join(path.delimiter);
+}
 let sdk = environment.FLUTTER_ROOT;
 if (!sdk) {
   const command = process.platform === 'win32' ? 'flutter.bat' : 'flutter';

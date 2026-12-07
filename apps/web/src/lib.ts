@@ -11,6 +11,7 @@ import {
 } from '@duckling/contracts';
 export { api } from './api';
 import { api } from './api';
+import { connection, ConnectionMonitor } from './connection-state';
 export const currencyScale = (currency: string) =>
   10 **
   (new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
@@ -45,20 +46,19 @@ export function useLive(reload: (resource?: string) => void, tracking?: string, 
     }
     let disposed = false,
       socket: WebSocket | undefined,
-      timer: ReturnType<typeof setTimeout>,
-      delay = 4000;
+      timer: ReturnType<typeof setTimeout>;
     let opened = false;
     const connect = () => {
-      if (disposed) return;
+      if (disposed || connection.exhausted) return;
       socket = new WebSocket(
         `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/v1/events${tracking ? `?tracking=${encodeURIComponent(tracking)}` : ''}`,
       );
       socket.onopen = () => {
-        if (disposed) return;
-        delay = 4000;
+        if (disposed || connection.exhausted) return;
         setLive(true);
       };
       socket.onmessage = (event) => {
+        if (disposed || connection.exhausted) return;
         try {
           const eventData = JSON.parse(event.data);
           if (eventData.type === 'changed') callback.current(eventData.resource);
@@ -71,19 +71,29 @@ export function useLive(reload: (resource?: string) => void, tracking?: string, 
         }
       };
       socket.onclose = () => {
-        if (disposed) return;
+        if (disposed || connection.exhausted) return;
         setLive(false);
-        timer = setTimeout(connect, delay);
-        delay = Math.min(delay * 2, 15000);
+        timer = setTimeout(connect, ConnectionMonitor.retryInterval);
       };
       socket.onerror = () => socket?.close();
     };
     connect();
-    const poll = setInterval(() => callback.current(), 30000);
-    const focus = () => callback.current();
+    const refresh = () => {
+      if (!connection.exhausted) callback.current();
+    };
+    const poll = setInterval(refresh, 30000);
+    const focus = refresh;
+    const unsubscribe = connection.subscribe(() => {
+      if (!connection.exhausted) return;
+      clearTimeout(timer);
+      clearInterval(poll);
+      socket?.close();
+      setLive(false);
+    });
     window.addEventListener('focus', focus);
     return () => {
       disposed = true;
+      unsubscribe();
       clearTimeout(timer);
       clearInterval(poll);
       socket?.close();
@@ -100,6 +110,7 @@ export function useResource<T>(loader: () => Promise<T>) {
   const inFlight = useRef(false),
     dirty = useRef(false);
   const reload = useCallback(async () => {
+    if (connection.exhausted) return;
     if (inFlight.current) {
       dirty.current = true;
       return;

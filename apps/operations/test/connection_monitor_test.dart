@@ -4,6 +4,27 @@ import 'package:duckling_operations/core/connection_monitor.dart';
 
 void main() {
   test(
+    'POS retries every ten seconds indefinitely and cancels retries on recovery',
+    () => fakeAsync((clock) {
+      var probes = 0;
+      final monitor = ConnectionMonitor(changed: (_) {}, check: () => probes++);
+      monitor.failure();
+      monitor.failure();
+      clock.elapse(const Duration(seconds: 9));
+      expect(probes, 0);
+      clock.elapse(const Duration(seconds: 1));
+      expect(probes, 1);
+      clock.elapse(const Duration(minutes: 5));
+      expect(probes, 31);
+      expect(monitor.unreachable, isTrue);
+      monitor.success();
+      clock.elapse(const Duration(minutes: 3));
+      expect(probes, 31);
+      expect(monitor.unreachable, isFalse);
+      monitor.close();
+    }),
+  );
+  test(
     'a recovered startup retries data without ever showing a modal',
     () => fakeAsync((clock) {
       var retries = 0;

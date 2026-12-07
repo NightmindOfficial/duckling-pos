@@ -43,13 +43,13 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final preferences = await SharedPreferences.getInstance();
   runApp(
-    AppStartup(
-      child: kIsWeb
-          ? DucklingApp(
-              repository: OperationsRepository(DucklingApi()),
-              preferences: preferences,
-            )
-          : ServerConnection(
+    kIsWeb
+        ? DucklingApp(
+            repository: OperationsRepository(DucklingApi()),
+            preferences: preferences,
+          )
+        : AppStartup(
+            child: ServerConnection(
               preferences: preferences,
               connected: (repository, changeServer) => DucklingApp(
                 key: ValueKey(repository.api.base),
@@ -58,7 +58,7 @@ Future<void> main() async {
                 changeServer: changeServer,
               ),
             ),
-    ),
+          ),
   );
 }
 
@@ -120,6 +120,7 @@ class _DucklingAppState extends State<DucklingApp> {
                   widget.repository.current.catalog?.settings.locale ?? 'de';
             }
           });
+          WidgetsBinding.instance.addPostFrameCallback((_) => finishStartup());
         }
       }),
     );
@@ -515,21 +516,20 @@ class _OperationsShellState extends State<OperationsShell> {
                       if (mounted) setState(() {});
                     },
                   ),
-                  if (mobile)
-                    LabeledIconButton(
-                      tooltip: tr(
-                        context,
-                        isDark(context)
-                            ? 'Switch to light mode'
-                            : 'Switch to dark mode',
-                      ),
-                      icon: Icon(
-                        isDark(context)
-                            ? Icons.light_mode_outlined
-                            : Icons.dark_mode_outlined,
-                      ),
-                      onPressed: savingTheme ? null : toggleTheme,
+                  LabeledIconButton(
+                    tooltip: tr(
+                      context,
+                      isDark(context)
+                          ? 'Switch to light mode'
+                          : 'Switch to dark mode',
                     ),
+                    icon: Icon(
+                      isDark(context)
+                          ? Icons.light_mode_outlined
+                          : Icons.dark_mode_outlined,
+                    ),
+                    onPressed: savingTheme ? null : toggleTheme,
+                  ),
                   HoverAccountMenu(
                     changeServer: widget.changeServer == null
                         ? null
@@ -699,20 +699,6 @@ class _OperationsShellState extends State<OperationsShell> {
                               tooltip: tr(context, 'Open administration'),
                               icon: const Icon(Icons.settings_outlined),
                             ),
-                          LabeledIconButton(
-                            tooltip: tr(
-                              context,
-                              isDark(context)
-                                  ? 'Switch to light mode'
-                                  : 'Switch to dark mode',
-                            ),
-                            icon: Icon(
-                              isDark(context)
-                                  ? Icons.light_mode_outlined
-                                  : Icons.dark_mode_outlined,
-                            ),
-                            onPressed: savingTheme ? null : toggleTheme,
-                          ),
                           TextButton(
                             onPressed: widget.toggleLanguage,
                             child: Text(widget.language.toUpperCase()),

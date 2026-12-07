@@ -87,6 +87,7 @@ import {
   type CartLine,
 } from './lib';
 import { useLocale } from './i18n';
+import { AppLoading, useStartupReady } from './app-brand';
 import { PinLogin } from './pin';
 import { ActiveOrders, rememberOrder } from './active-orders';
 import { OrderEditor } from './order-edit';
@@ -152,13 +153,14 @@ export function Access({ setup = false }: { setup?: boolean }) {
   const { t } = useLocale(),
     navigate = useNavigate(),
     info = useResource(() => api.info());
+  useStartupReady(!!info.data || !!info.error);
   const [username, setUsername] = useState(''),
     [password, setPassword] = useState(''),
     [code, setCode] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [pinMode, setPinMode] = useState(false);
-  const configure = setup || info.data?.setupRequired;
+  const configure = info.data?.setupRequired === true;
   function signedIn(session: Session) {
     if (session.role === 'admin') navigate('/admin');
     else location.assign(`/operations/#/${session.role === 'kitchen' ? 'kitchen' : 'pos'}`);
@@ -181,6 +183,23 @@ export function Access({ setup = false }: { setup?: boolean }) {
       setBusy(false);
     }
   }
+  if (!info.data)
+    return (
+      <main className="access-page">
+        {info.error ? (
+          <section className="access-card">
+            <ErrorBox message={info.error} />
+            <button className="primary" onClick={() => void info.reload()}>
+              {t('Try again')}
+            </button>
+          </section>
+        ) : (
+          <AppLoading />
+        )}
+      </main>
+    );
+  if (setup && !configure) return <Navigate to="/login" replace />;
+  if (!setup && configure) return <Navigate to="/setup" replace />;
   return (
     <main className="access-page">
       <header>
@@ -627,11 +646,17 @@ export function Shop() {
   orderingOpenRef.current = orderingOpen;
   useEffect(() => {
     if (catalog && !orderingOpen) {
-      clearCart();
+      // An uncertain write must retain its exact payload and key, even after closing.
+      if (draft.submission) {
+        setReview(false);
+        setMobileCart(false);
+        setPicker(undefined);
+        setAvailabilityProduct(undefined);
+      } else clearCart();
       setEditingLine(undefined);
       setReturnToReview(false);
     }
-  }, [orderingOpen, !!catalog, clearCart]);
+  }, [orderingOpen, !!catalog, !!draft.submission, clearCart]);
   const appearance =
     (catalog?.settings ?? info.data?.settings ?? branding).appearance?.guest ??
     defaultSettings.appearance.guest;
@@ -1183,6 +1208,14 @@ export function Shop() {
                   value={appearance.placeholders.closed}
                   className="ordering-paused-placeholder"
                 />
+              )}
+              {!orderingOpen && locked && (
+                <section className="pending-checkout-recovery note-callout" role="status">
+                  <p>{t('Your order may have arrived. Retry to check it safely.')}</p>
+                  <button className="primary" disabled={busy} onClick={() => void submit()}>
+                    {t(busy ? 'Checking your order…' : 'Check order again')}
+                  </button>
+                </section>
               )}
               <div className="menu-toolbar">
                 {appearance.showCategoryFilter && (

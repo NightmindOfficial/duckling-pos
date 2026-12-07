@@ -1,5 +1,27 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocale } from './i18n';
+
+let loadingAnimation: string | undefined;
+let cachingAnimation: Promise<void> | undefined;
+/** Keep the small loading clip in memory so an outage cannot prevent it from playing. */
+export function cacheLoadingAnimation(): Promise<void> {
+  if (loadingAnimation || window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    return Promise.resolve();
+  return (cachingAnimation ??= (async () => {
+    const warmed = await window.ducklingBoot?.loadingAnimation;
+    if (warmed) {
+      loadingAnimation = warmed;
+      return;
+    }
+    const response = await fetch('/branding/loading.mp4', { signal: AbortSignal.timeout(6000) });
+    if (!response.ok) throw new Error('Loading animation unavailable');
+    loadingAnimation = URL.createObjectURL(await response.blob());
+  })()
+    .catch(() => {})
+    .finally(() => {
+      cachingAnimation = undefined;
+    }));
+}
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(
@@ -35,17 +57,28 @@ export function AppLogo({
 export function AppLoading({ size = 80 }: { size?: number }) {
   const { t } = useLocale();
   const [failed, setFailed] = useState(false);
+  const [source, setSource] = useState(loadingAnimation);
   const reduced = useReducedMotion();
+  useEffect(() => {
+    let active = true;
+    if (!reduced)
+      void cacheLoadingAnimation().then(() => {
+        if (active) setSource(loadingAnimation);
+      });
+    return () => {
+      active = false;
+    };
+  }, [reduced]);
   return (
     <div className="app-loading" role="status" aria-label={t('Loading…')}>
-      {failed || reduced ? (
+      {failed || reduced || !source ? (
         <AppLogo size={size} />
       ) : (
         <video
           className="app-motion"
           width={size}
           height={size}
-          src="/branding/loading.mp4"
+          src={source}
           poster="/branding/logo-512.png"
           autoPlay
           muted
@@ -60,45 +93,10 @@ export function AppLoading({ size = 80 }: { size?: number }) {
   );
 }
 
-export function AppStartup({ children }: { children: ReactNode }) {
-  const reduced = useReducedMotion();
-  const [stage, setStage] = useState<'playing' | 'fading' | 'done'>(() =>
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'done' : 'playing',
-  );
+export function useStartupReady(ready: boolean) {
   useEffect(() => {
-    if (reduced) {
-      setStage('done');
-      return;
-    }
-    if (stage === 'done') return;
-    const timer = setTimeout(
-      () => setStage(stage === 'playing' ? 'fading' : 'done'),
-      stage === 'playing' ? 1400 : 180,
-    );
-    return () => clearTimeout(timer);
-  }, [stage, reduced]);
-  return (
-    <>
-      <div className="app-startup-content" inert={stage !== 'done' ? true : undefined}>
-        {children}
-      </div>
-      {stage !== 'done' && (
-        <div
-          className={`app-startup ${stage === 'fading' ? 'is-fading' : ''}`}
-          aria-label="Duckling POS"
-          onClick={() => setStage('fading')}
-        >
-          <video
-            src="/branding/intro.mp4"
-            poster="/branding/logo-512.png"
-            autoPlay
-            muted
-            playsInline
-            onEnded={() => setStage('fading')}
-            onError={() => setStage('fading')}
-          />
-        </div>
-      )}
-    </>
-  );
+    if (!ready) return;
+    const frame = requestAnimationFrame(() => window.ducklingBoot?.ready());
+    return () => cancelAnimationFrame(frame);
+  }, [ready]);
 }

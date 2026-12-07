@@ -2,6 +2,7 @@ import 'dart:async';
 
 /// A transient timeout must not cover a usable screen. Confirm loss through health probes.
 class ConnectionMonitor {
+  static const retryInterval = Duration(seconds: 10);
   final void Function(bool) changed;
   final void Function() check;
   final void Function()? recovered;
@@ -40,7 +41,7 @@ class ConnectionMonitor {
         _elapsed = true;
         _publish();
       });
-      _retry = Timer.periodic(const Duration(seconds: 4), (_) => check());
+      _retry = Timer.periodic(retryInterval, (_) => check());
     }
     _publish();
   }

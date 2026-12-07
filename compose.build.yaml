@@ -1,6 +1,6 @@
 # Optional overlay for building a source checkout; normal installations use GHCR.
 services:
   app:
-    image: duckling-pos:1.1.0-rc.1
+    image: duckling-pos:1.1.0-rc.2
     build:
       context: .

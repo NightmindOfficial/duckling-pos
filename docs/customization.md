@@ -58,7 +58,7 @@ Outside a product's ordering periods, tapping its muted card explains both produ
 
 ## Connection recovery
 
-Health probes are single-flight with at least four seconds between attempts. Established API traffic postpones quiet heartbeats; startup failures and browser focus changes cannot create a burst of probes. A sustained outage blurs the current screen and brings up a reconnecting sheet. Confirmed recovery displays a green animated toast and refreshes the data. Pending checkout retries retain their original idempotency key and body.
+Health probes are single-flight with at least ten seconds between attempts. Established API traffic postpones quiet heartbeats; startup failures and browser focus changes cannot create a burst of probes. A sustained outage blurs the current screen. Guest/admin pages center the cached application loading animation and readable status text directly over that backdrop, stop automatic API/socket reconnection after two minutes of uninterrupted failure and offer a page reload. POS reconnection continues every ten seconds without a deadline. Confirmed recovery before the deadline displays a green animated toast and refreshes the data. Pending checkout retries retain their original idempotency key and body.
 
 ## Account settings and dashboard
 
@@ -106,7 +106,7 @@ Guest and POS carts combine identical products, selected options and notes into 
 
 The POS pickup display can create a one-use pairing link, valid for ten minutes, for another device. Pairing replaces that browser's current session with read-only display access. Fullscreen hides POS navigation; leaving fullscreen restores it. Browser tabs retain the prefixes **Admin Interface** and **Operations**.
 
-PIN login accepts the physical number keys and the on-screen keypad, and submits automatically after six digits. If the server becomes unreachable, every interface shows a blocking reconnect dialog and preserves its current input. Health checks recover automatically; failed checkouts keep their original idempotency key for safe retry. The dialog disappearing confirms connectivity, not that an interrupted write succeeded.
+PIN login accepts the physical number keys and the on-screen keypad, and submits automatically after six digits. If the server becomes unreachable, every interface shows a blocking reconnect dialog and preserves its current input. Health checks recover automatically within the interface's retry window; failed checkouts keep their original idempotency key for safe retry. The dialog disappearing confirms connectivity, not that an interrupted write succeeded.
 
 ## Guest editing and tracking
 
@@ -180,7 +180,7 @@ Both private-link and staff receipt pages refresh on order events, reconnect and
 
 ## Display package and acceptance deadline
 
-**Settings → Feature packages → Pickup display** controls the shared pickup screen. It is enabled by default to preserve existing installations. Its Configure button opens the display settings, grouped under Feature packages in the settings navigation. Disabling it hides the POS destination and settings tab, closes display sockets, and deletes paired sessions and pending pairing links. Enabling it again requires fresh pairing. Staff cannot bypass this through a direct display URL.
+**Settings → Feature packages → Pickup display** controls the shared pickup screen. It starts disabled on new installations; existing installations retain their saved setting. Its Configure button opens the display settings, grouped under Feature packages in the settings navigation. Disabling it hides the POS destination and settings tab, closes display sockets, and deletes paired sessions and pending pairing links. Enabling it again requires fresh pairing. Staff cannot bypass this through a direct display URL.
 
 **Order acceptance → Automatically decline unanswered orders** sets a deadline from 1 to 1440 minutes after submission; disabled means no deadline. Only pending requests qualify. The server checks every five seconds and at startup, records a localized reason and broadcasts the rejection. Accepted/preparing/ready orders continue normally. An active guest edit is allowed to finish or its existing lease to expire before automatic rejection.
 
@@ -210,6 +210,8 @@ When automatic rejection is enabled, pending POS tickets show the acceptance cou
 
 The Duckling POS mark is distinct from venue branding. Favicons use the small venue logo, with the application mark as fallback. The POS uses the small logo or the app mark; administration uses the full logo or the app mark, retaining a small software credit when a full venue logo is present. The update section also identifies the software. Guest pages and receipts never use application artwork as their visible venue fallback.
 
-The 1.4-second intro runs once when opening staff interfaces. Loading indicators use the provided looping animation and respect reduced-motion preferences. Flutter bundles animated WebP derivatives so native loading works offline without a video-player dependency. Web staff interfaces use the original muted, inline MP4s.
+The 1.4-second intro starts in a lightweight HTML shell before the staff interface loads, without first revealing the finished logo. Small, fast-start MP4 derivatives play while React/CSS or the Flutter engine initializes. A second, preloaded video takes over when the intro ends and loops for as long as initialization needs. The ready interface appears through a short fade. The intro is not replayed after framework initialization. Reduced motion and playback errors use an embedded static mark. Android bundles animated WebP derivatives so native loading works offline without a video-player dependency.
+
+Administrators can open the POS appearance settings directly from **Controls → POS appearance settings**. Other staff roles do not see this shortcut. The theme toggle sits between the sound control and account menu in the POS header on both tablets and phones.
 
 Original artwork and videos are in `assets/branding`; the 4096-pixel store artwork is retained there without loading it in the application. Run `node scripts/branding.mjs` after changing the logo to regenerate launcher and web icons and copy runtime assets. Use `node scripts/branding.mjs --animations` with FFmpeg installed when changing the MP4s. Commit the originals and generated runtime assets together.

@@ -74,9 +74,9 @@ test('development proxy reaches health from React and Flutter, even without Inte
       });
       await expect(connectionDialog).toHaveCount(0);
       await context.setOffline(true);
-      await expect(page.locator('.connection-dialog')).toBeVisible({ timeout: 15000 });
+      await expect(page.locator('.connection-dialog')).toBeVisible({ timeout: 25000 });
       await expect(connectionDialog).toBeVisible({
-        timeout: 15000,
+        timeout: 25000,
       });
       await context.setOffline(false);
       await expect(page.locator('.connection-dialog')).not.toBeVisible({ timeout: 15000 });

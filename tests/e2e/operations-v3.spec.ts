@@ -303,6 +303,7 @@ test('connection dialogs recover across admin, guest, tracking and Flutter witho
   page,
   browser,
 }) => {
+  test.setTimeout(120000);
   await owner(page);
   await clear(page);
   await settings(page, { acceptanceMode: 'manual', isOpen: true });
@@ -323,13 +324,13 @@ test('connection dialogs recover across admin, guest, tracking and Flutter witho
   for (const screen of [page, tracker, ops])
     await screen.evaluate(() => window.dispatchEvent(new Event('offline')));
   await expect(page.getByRole('dialog', { name: 'Connection interrupted' })).toBeVisible({
-    timeout: 15000,
+    timeout: 25000,
   });
   await expect(tracker.getByRole('dialog', { name: 'Connection interrupted' })).toBeVisible({
-    timeout: 15000,
+    timeout: 25000,
   });
   await expect(ops.getByText(/^(Verbindung unterbrochen|Connection interrupted)/)).toBeVisible({
-    timeout: 15000,
+    timeout: 25000,
   });
   await page.screenshot({ path: 'test-results/connection-dialog.png', fullPage: true });
   await page.context().setOffline(false);
@@ -357,7 +358,7 @@ test('connection dialogs recover across admin, guest, tracking and Flutter witho
   await guestContext.setOffline(true);
   await guest.evaluate(() => window.dispatchEvent(new Event('offline')));
   await expect(guest.getByRole('dialog', { name: 'Connection interrupted' })).toBeVisible({
-    timeout: 15000,
+    timeout: 25000,
   });
   await guestContext.setOffline(false);
   await guest.evaluate(() => window.dispatchEvent(new Event('online')));

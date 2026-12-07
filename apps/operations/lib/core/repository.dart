@@ -44,7 +44,6 @@ class OperationsRepository {
   bool _closed = false, _loading = false, _dirty = false;
   bool _fullRefreshRequested = true;
   Completer<void>? _refreshDone;
-  int _delay = 4;
   DateTime _lastProbe = DateTime.now();
   int? _revision;
   bool _everConnected = false;
@@ -89,8 +88,8 @@ class OperationsRepository {
   Future<void> _checkHealth() async {
     if (_probing || _closed) return;
     final elapsed = DateTime.now().difference(_lastProbe);
-    if (elapsed < const Duration(seconds: 4)) {
-      _hintProbe ??= Timer(const Duration(seconds: 4) - elapsed, () {
+    if (elapsed < ConnectionMonitor.retryInterval) {
+      _hintProbe ??= Timer(ConnectionMonitor.retryInterval - elapsed, () {
         _hintProbe = null;
         unawaited(_checkHealth());
       });
@@ -249,7 +248,6 @@ class OperationsRepository {
         .then((_) {
           if (_closed || _socket != channel) return;
           _socketReady = true;
-          _delay = 4;
           current = OperationsSnapshot(
             session: current.session,
             catalog: current.catalog,
@@ -307,8 +305,7 @@ class OperationsRepository {
     _controller.add(current);
     unawaited(_checkHealth());
     _retry?.cancel();
-    _retry = Timer(Duration(seconds: _delay), _connect);
-    _delay = (_delay * 2).clamp(1, 15);
+    _retry = Timer(ConnectionMonitor.retryInterval, _connect);
   }
 
   Future<void> login(String username, String password) async {

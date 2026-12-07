@@ -173,6 +173,17 @@ class ControlsScreen extends StatelessWidget {
                           Padding(
                             padding: const EdgeInsets.only(top: 24),
                             child: OutlinedButton.icon(
+                              onPressed: openPosAppearance,
+                              icon: const Icon(Icons.palette_outlined),
+                              label: Text(
+                                tr(context, 'POS appearance settings'),
+                              ),
+                            ),
+                          ),
+                        if (snapshot.session?.role == 'admin')
+                          Padding(
+                            padding: const EdgeInsets.only(top: 24),
+                            child: OutlinedButton.icon(
                               onPressed: openAdmin,
                               icon: const Icon(
                                 Icons.admin_panel_settings_outlined,

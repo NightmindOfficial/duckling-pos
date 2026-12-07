@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/branding/logo.svg" alt="Duckling POS logo" width="128" height="128">
+
 # Duckling POS
 
 Self-hosted ordering for cafés and home coffee bars.
@@ -7,7 +9,7 @@ Self-hosted ordering for cafés and home coffee bars.
 Take orders at the counter or through a guest link, prepare them at the bar, and let guests follow their order in the browser.
 
 [![License: Source-available](https://img.shields.io/badge/license-Source--available-176b53)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.1.0--rc.1-176b53)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.0--rc.2-176b53)](CHANGELOG.md)
 [![Release downloads](https://img.shields.io/github/downloads/NightmindOfficial/duckling-pos/total?label=release%20downloads&color=176b53)](https://github.com/NightmindOfficial/duckling-pos/releases)
 [![Docker](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white)](docs/operations.md)
 [![Flutter](https://img.shields.io/badge/Operations-Flutter%20%2F%20BLoC-02569B?logo=flutter)](apps/operations)
@@ -32,7 +34,7 @@ _An example café in Duckling POS. Your name, logo, colours and menu are configu
 
 You need **Docker with Compose v2** and a current browser. Images support Intel/AMD and ARM64 hosts. One installation serves one café and its preparation queue; your data stays on your Docker host.
 
-1. Open [**Releases**](https://github.com/NightmindOfficial/duckling-pos/releases) and download **`duckling-pos-1.1.0-rc.1-deployment.zip`** from the release's assets.
+1. Open [**Releases**](https://github.com/NightmindOfficial/duckling-pos/releases/latest) and download the **deployment ZIP** from the latest stable release's assets.
 2. Extract it into a permanent folder. The download includes the ready-to-use Docker configuration.
 3. Choose a setup below. Copy `.env.example` to `.env` once; keep your own `.env` for later updates.
 
@@ -188,7 +190,7 @@ Keep the same project name, data volume and `.env`. Reload open browser tabs aft
 <details>
 <summary><strong>Payments, receipts and printers</strong></summary>
 
-Version 1.1.0-rc.1 handles ordering, preparation and pickup. It does not process payments or provide fiscal cash-register functions. Receipts are printable order confirmations; direct thermal-printer integration is not included.
+Version 1.1.0-rc.2 handles ordering, preparation and pickup. It does not process payments or provide fiscal cash-register functions. Receipts are printable order confirmations; direct thermal-printer integration is not included.
 
 </details>
 

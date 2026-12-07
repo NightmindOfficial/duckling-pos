@@ -14,6 +14,84 @@
   --mint: #e8eee4;
   --gold: #dfb657;
 }
+.not-found-page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(20px, 4vw, 48px);
+}
+.not-found-page > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.not-found-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 48px 0;
+}
+.not-found-content h1 {
+  margin: 8px 0 16px;
+  font-size: clamp(32px, 6vw, 54px);
+}
+.not-found-content > p:not(.eyebrow) {
+  font-size: 18px;
+  max-width: 440px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.not-found-content > .primary {
+  margin-top: 16px;
+  min-height: 52px;
+}
+.not-found-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 240px;
+  height: 190px;
+  margin-bottom: 24px;
+  border-radius: 48% 52% 56% 44%;
+  background: linear-gradient(
+    140deg,
+    var(--mint),
+    color-mix(in srgb, var(--gold) 18%, var(--paper))
+  );
+  color: var(--accent-ink);
+}
+.not-found-art > span {
+  position: absolute;
+  font-size: 116px;
+  font-weight: 800;
+  opacity: 0.08;
+  letter-spacing: -0.08em;
+}
+.not-found-art > svg:first-of-type {
+  position: relative;
+  transform: rotate(-10deg);
+  animation: missing-cup 4s ease-in-out infinite;
+}
+.not-found-art > svg:last-of-type {
+  position: absolute;
+  top: 26px;
+  right: 35px;
+  color: var(--accent-ink);
+}
+@keyframes missing-cup {
+  50% {
+    transform: translateY(-7px) rotate(3deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .not-found-art > svg {
+    animation: none !important;
+  }
+}
 .update-notice {
   display: flex;
   align-items: center;
@@ -1250,6 +1328,10 @@ small {
 }
 .admin-sidebar > .brand {
   font-size: 29px;
+  margin-bottom: 32px;
+}
+.admin-sidebar > .brand + nav {
+  margin-top: 0;
 }
 .admin-sidebar > .brand small {
   font-size: 7px;
@@ -2219,8 +2301,14 @@ td > svg {
   }
   .print-controls,
   .footer,
+  .connection-dialog,
+  .connection-restored-toast,
+  .app-startup,
   .status {
     display: none !important;
+  }
+  .app-surface {
+    filter: none !important;
   }
   .receipt-page {
     padding: 0;
@@ -2496,7 +2584,7 @@ label {
 .connection-dialog p {
   line-height: 1.6;
 }
-.connection-dialog [role='status'] {
+.connection-dialog .connection-retry-status {
   display: block;
   margin-top: 18px;
   color: #536258;
@@ -4527,20 +4615,28 @@ label {
 /* Reconnection stays calm and leaves current work in place. */
 .connection-sheet {
   position: fixed;
-  inset: auto 16px 24px;
-  margin: 0 auto;
-  width: min(620px, calc(100vw - 32px));
-  max-width: 620px;
-  border: 1px solid #ffffff99;
-  border-radius: 26px;
-  padding: 15px 28px 28px;
-  background: #fffcf6;
-  box-shadow: 0 24px 100px #112c3940;
-  animation: connection-sheet-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  text-align: left;
+  inset: 0;
+  margin: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  padding: 24px;
+  background: transparent;
+  box-shadow: none;
+  color: #193f28;
+  animation: connection-backdrop-in 0.2s ease both;
+  text-align: center;
+  overflow: auto;
+}
+.connection-sheet[open] {
+  display: grid;
+  place-items: center;
 }
 .connection-sheet::backdrop {
-  background: #16392f45;
+  background: #fff8e9e8;
   backdrop-filter: none;
   animation: connection-backdrop-in 0.3s ease both;
 }
@@ -4548,7 +4644,7 @@ label {
   filter: blur(6px);
 }
 .connection-sheet.sheet-closing {
-  animation: connection-sheet-out 0.26s ease both;
+  animation: connection-backdrop-out 0.2s ease both;
 }
 .connection-sheet.sheet-closing::backdrop {
   animation: connection-backdrop-out 0.26s ease both;
@@ -4562,27 +4658,31 @@ label {
 }
 .connection-sheet-content {
   display: flex;
-  gap: 26px;
+  flex-direction: column;
+  gap: 20px;
   align-items: center;
+  max-width: 520px;
 }
 .connection-emblem {
-  width: 68px;
-  height: 68px;
+  width: 160px;
+  height: 160px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
   position: relative;
-  border-radius: 50%;
-  background: #f5ecd7;
-  color: #866b32;
+  border-radius: 0;
+  color: #49624f;
+  mix-blend-mode: multiply;
 }
-.connection-orbit {
-  position: absolute;
-  inset: -6px;
-  border: 2px solid #ddcfb155;
-  border-top-color: #aa8740;
-  border-radius: 50%;
-  animation: connection-spin 2.4s linear infinite;
+.connection-emblem .app-loading {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+.connection-reload {
+  margin-top: 16px;
 }
 .connection-kicker {
   text-transform: uppercase;
@@ -4592,26 +4692,27 @@ label {
   color: #8b7348;
 }
 .connection-sheet h2 {
-  margin: 8px 0 10px;
-  font-size: 24px;
+  margin: 0 0 14px;
+  font-size: clamp(24px, 4vw, 30px);
 }
 .connection-sheet p {
-  font-size: 15px;
+  font-size: 17px;
   line-height: 1.65;
-  color: var(--muted);
+  color: #395441;
 }
 .connection-sheet .connection-retry-status {
   display: flex;
   margin-top: 0;
   gap: 9px;
   align-items: center;
-  font-size: 13px;
-  color: #77603c;
+  justify-content: center;
+  font-size: 15px;
+  color: #49624f;
 }
 .retry-dot {
   width: 7px;
   height: 7px;
-  background: #ad8c4c;
+  background: #52775b;
   border-radius: 50%;
   animation: retry-pulse 1.8s ease-in-out infinite;
 }
@@ -7804,6 +7905,15 @@ input.switch-input[type='checkbox'][role='switch']:disabled {
   background: var(--mint);
   border: 1px solid var(--line);
   border-radius: 14px;
+  align-items: flex-start;
+}
+.acceptance-master-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  color: var(--accent-ink);
 }
 .acceptance-master > div {
   flex: 1;
@@ -7811,6 +7921,8 @@ input.switch-input[type='checkbox'][role='switch']:disabled {
 }
 .acceptance-master .setting-toggle {
   margin: 0;
+  padding: 0;
+  min-height: 40px;
 }
 .acceptance-audiences {
   display: grid;
@@ -8097,14 +8209,12 @@ input.switch-input[type='checkbox'][role='switch']:disabled {
 }
 .app-loading video,
 .app-motion-still {
+  display: block;
   object-fit: contain;
   border-radius: 16px;
 }
 .app-motion-still {
   display: none;
-}
-.app-startup-content {
-  display: contents;
 }
 .app-startup {
   position: fixed;

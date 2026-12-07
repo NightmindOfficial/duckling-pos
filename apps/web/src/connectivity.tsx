@@ -2,22 +2,34 @@ import { useEffect, useRef, useState } from 'react';
 import { WifiOff, CheckCircle2 } from 'lucide-react';
 import { useLocale } from './i18n';
 import { connection } from './connection-state';
+import { AppLoading, cacheLoadingAnimation } from './app-brand';
 
 export function ConnectionDialog() {
   const { t } = useLocale();
-  const [online, setOnline] = useState(connection.online),
+  const [{ online, exhausted }, setConnection] = useState({
+      online: connection.online,
+      exhausted: connection.exhausted,
+    }),
     [restored, setRestored] = useState(false),
     [closing, setClosing] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null),
     previous = useRef(connection.online);
   useEffect(() => {
-    const unsubscribe = connection.subscribe(setOnline);
+    const unsubscribe = connection.subscribe((online) =>
+      setConnection({ online, exhausted: connection.exhausted }),
+    );
     connection.start();
+    void cacheLoadingAnimation();
+    const warmAnimation = () => {
+      void cacheLoadingAnimation();
+    };
+    window.addEventListener('duckling-reconnected', warmAnimation);
     const probe = () => connection.check();
     for (const event of ['offline', 'online', 'focus']) window.addEventListener(event, probe);
     return () => {
       unsubscribe();
       connection.stop();
+      window.removeEventListener('duckling-reconnected', warmAnimation);
       for (const event of ['offline', 'online', 'focus']) window.removeEventListener(event, probe);
     };
   }, []);
@@ -48,23 +60,32 @@ export function ConnectionDialog() {
         aria-labelledby="connection-title"
         onCancel={(event) => event.preventDefault()}
       >
-        <div className="sheet-handle" aria-hidden="true" />
         <div className="connection-sheet-content">
           <div className="connection-emblem">
-            <WifiOff size={28} />
-            <span className="connection-orbit" aria-hidden="true" />
+            {!online && (exhausted ? <WifiOff size={56} /> : <AppLoading size={160} />)}
           </div>
           <div>
             <h2 id="connection-title">{t('Connection interrupted')}</h2>
             <p>
               {t(
-                'We retry every four seconds. Keep this window open; your current entries are safe here.',
+                exhausted
+                  ? 'We could not reconnect. Please reload the page to try again.'
+                  : 'We are reconnecting. Your entries will stay in place.',
               )}
             </p>
-            <div className="connection-retry-status" role="status">
-              <span className="retry-dot" />
-              {t('Waiting for the server')}
-            </div>
+            {exhausted ? (
+              <button
+                className="primary connection-reload"
+                onClick={() => window.location.reload()}
+              >
+                {t('Reload page')}
+              </button>
+            ) : (
+              <div className="connection-retry-status" role="status">
+                <span className="retry-dot" />
+                {t('Waiting for the server')}
+              </div>
+            )}
           </div>
         </div>
       </dialog>

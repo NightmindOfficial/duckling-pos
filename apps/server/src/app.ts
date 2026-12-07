@@ -1,4 +1,5 @@
 import { rejectExpiredOrders } from './acceptance-expiry.js';
+import { isPageRequest, isPageRoute, pagePathname, pageRoutes } from '@duckling/contracts/routes';
 import { UpdateChecker, type UpdateOptions } from './update-checker.js';
 import Fastify, { type FastifyRequest, type FastifyReply } from 'fastify';
 import cookie from '@fastify/cookie';
@@ -220,7 +221,7 @@ export async function createApp(options: AppOptions) {
         .header('X-Frame-Options', 'DENY');
       reply.header(
         'Content-Security-Policy',
-        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
       );
       if (req.url.startsWith('/api')) reply.header('Cache-Control', 'no-store');
       if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
@@ -1766,11 +1767,21 @@ export async function createApp(options: AppOptions) {
         operationsRoot = path.join(root, 'apps/operations/build/web');
       const indexPath = path.join(webRoot, 'index.html');
       const indexHtml = existsSync(indexPath) ? readFileSync(indexPath, 'utf8') : undefined;
-      const sendSite = (_req: FastifyRequest, reply: FastifyReply) =>
-        reply
+      const sendSite = (req: FastifyRequest, reply: FastifyReply) => {
+        if (
+          pagePathname(req.url) === '/setup' &&
+          store.sqlite.prepare('SELECT id FROM users LIMIT 1').get()
+        )
+          return reply
+            .code(302)
+            .header('Location', '/login')
+            .header('Cache-Control', 'no-store')
+            .send();
+        return reply
           .type('text/html; charset=utf-8')
           .header('Cache-Control', 'no-store')
           .send(withSitePreview(indexHtml!, store.settings));
+      };
       app.get('/source.zip', async (_req, reply) => {
         const archive = path.join(root, 'dist/source.zip');
         if (!existsSync(archive))
@@ -1784,7 +1795,7 @@ export async function createApp(options: AppOptions) {
           .send(createReadStream(archive));
       });
       if (existsSync(webRoot)) {
-        if (indexHtml) for (const url of ['/', '/index.html']) app.get(url, sendSite);
+        if (indexHtml) for (const url of pageRoutes) app.get(url, sendSite);
         await app.register(fastifyStatic, {
           root: webRoot,
           prefix: '/',
@@ -1804,14 +1815,15 @@ export async function createApp(options: AppOptions) {
           !req.url.startsWith('/api/') &&
           !req.url.startsWith('/media/')
         ) {
-          if (req.url.startsWith('/operations') && !existsSync(operationsRoot))
+          if (pagePathname(req.url) === '/operations' && !existsSync(operationsRoot))
             return reply
               .code(503)
               .type('text/plain')
               .send(
                 'Build the Flutter operations app: flutter build web --base-href /operations/ --no-web-resources-cdn',
               );
-          if (indexHtml) return sendSite(req, reply);
+          if (indexHtml && isPageRequest(req.url, req.headers.accept))
+            return sendSite(req, reply.code(isPageRoute(req.url) ? 200 : 404));
         }
         return reply.code(404).send({ error: 'Not found.', code: 'NOT_FOUND' });
       });

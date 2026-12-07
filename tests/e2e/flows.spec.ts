@@ -134,7 +134,12 @@ test('an ambiguous checkout survives reload and is never duplicated', async ({ p
   await addEspresso(guest);
   const before = (await (await page.request.get('/api/v1/orders?history=true')).json()).length;
   let first = true;
+  const submissions: { key: string | undefined; body: string | null }[] = [];
   await guest.route('**/api/v1/orders', async (route) => {
+    submissions.push({
+      key: route.request().headers()['idempotency-key'],
+      body: route.request().postData(),
+    });
     if (first) {
       first = false;
       await route.fetch();
@@ -155,8 +160,14 @@ test('an ambiguous checkout survives reload and is never duplicated', async ({ p
     data: { ...settings, isOpen: false },
   });
   await guest.reload();
-  await guest.locator('.desktop-basket').getByRole('button', { name: 'Check order again' }).click();
+  await expect(guest.locator('.desktop-basket')).not.toBeVisible();
+  await guest
+    .locator('.pending-checkout-recovery')
+    .getByRole('button', { name: 'Check order again' })
+    .click();
   await expect(guest).toHaveURL(/\/track#/);
+  expect(submissions).toHaveLength(2);
+  expect(submissions[1]).toEqual(submissions[0]);
   await page.request.put('/api/v1/admin/settings', { headers: protection, data: settings });
   const after = (await (await page.request.get('/api/v1/orders?history=true')).json()).length;
   expect(after).toBe(before + 1);

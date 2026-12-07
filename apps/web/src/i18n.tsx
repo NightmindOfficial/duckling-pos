@@ -459,8 +459,12 @@ const de: Record<string, string> = {
   'This section is taking a break.': 'Diese Kategorie macht gerade eine Pause.',
   'Browse the products below. You can order them when this section opens.':
     'Du kannst dir die Produkte bereits ansehen. Zum Bestellen steht diese Kategorie nach der Öffnung bereit.',
-  'We retry every four seconds. Keep this window open; your current entries are safe here.':
-    'Wir versuchen es alle vier Sekunden erneut. Lass dieses Fenster geöffnet; deine Eingaben bleiben erhalten.',
+  'We are reconnecting. Your entries will stay in place.':
+    'Wir verbinden dich wieder. Deine Eingaben bleiben erhalten.',
+  'We could not reconnect. Please reload the page to try again.':
+    'Die Verbindung konnte nicht wiederhergestellt werden. Bitte lade die Seite neu.',
+  'Connection interrupted. Reload the page to reconnect.':
+    'Verbindung unterbrochen. Lade die Seite neu, um die Verbindung wiederherzustellen.',
   'Waiting for the server': 'Warten auf den Server',
   'Connection restored': 'Verbindung wiederhergestellt',
   'You can continue.': 'Du kannst weitermachen.',
@@ -1105,6 +1109,15 @@ Object.assign(de, {
     'Die passenden Produkte sind bereits gratis. Ein Rabatt ist nicht nötig.',
   'Codes apply in the displayed order. Automatic codes stay selected.':
     'Codes gelten in der gezeigten Reihenfolge. Automatische Codes bleiben ausgewählt.',
+});
+Object.assign(de, {
+  Dashboard: 'Dashboard',
+  'Team management': 'Teamverwaltung',
+  'Page not found': 'Seite nicht gefunden',
+  'Nothing brewing here.': 'Hier brüht gerade nichts.',
+  'This page does not exist, or the link is no longer up to date.':
+    'Diese Seite gibt es nicht oder der Link ist nicht mehr aktuell.',
+  'Back to menu': 'Zur Karte',
 });
 const LocaleContext = createContext<{
   locale: Locale;

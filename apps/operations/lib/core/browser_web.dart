@@ -3,6 +3,9 @@ import 'package:web/web.dart' as web;
 import 'dart:js_interop';
 import 'dart:async';
 
+void finishStartup() =>
+    web.window.dispatchEvent(web.Event('duckling-app-ready'));
+
 Stream<void> networkChanges() {
   late StreamController<void> controller;
   final listener = ((web.Event _) => controller.add(null)).toJS;
@@ -86,6 +89,11 @@ void openTracking(String id) => web.window.open(
   'noopener',
 );
 void openAdmin() => web.window.open('/admin', '_blank', 'noopener');
+void openPosAppearance() => web.window.open(
+  '/admin?tab=Settings&section=Appearance&appearance=pos',
+  '_blank',
+  'noopener',
+);
 void setRoute(String route) =>
     web.window.history.replaceState(null, '', '#/$route');
 void fullscreen() {

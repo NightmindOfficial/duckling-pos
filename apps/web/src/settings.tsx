@@ -54,8 +54,14 @@ export function SettingsPanel({
   const { t, locale } = useLocale();
   const [croppingLogo, setCroppingLogo] = useState<{ file: File; key: 'logo' | 'smallLogo' }>();
   const [value, setValue] = useState(settings),
-    [section, setSection] = useState('Business details'),
-    [appearanceTab, setAppearanceTab] = useState('Theme'),
+    [section, setSection] = useState(() =>
+      new URLSearchParams(location.search).get('section') === 'Appearance'
+        ? 'Appearance'
+        : 'Business details',
+    ),
+    [appearanceTab, setAppearanceTab] = useState(() =>
+      new URLSearchParams(location.search).get('appearance') === 'pos' ? 'POS interface' : 'Theme',
+    ),
     [saved, setSaved] = useState(false),
     [error, setError] = useState(''),
     [uploading, setUploading] = useState(false);

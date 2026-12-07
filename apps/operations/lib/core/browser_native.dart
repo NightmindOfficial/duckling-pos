@@ -7,6 +7,8 @@ import 'package:audioplayers/audioplayers.dart';
 
 import 'backend.dart';
 
+void finishStartup() {}
+
 Future<void> openExternalOrder(Uri url) async {
   if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
     throw StateError('The link could not be opened.');
@@ -33,6 +35,8 @@ Stream<void> networkChanges() {
 void openTracking(String id) =>
     _open('/track?order=${Uri.encodeComponent(id)}');
 void openAdmin() => _open('/admin');
+void openPosAppearance() =>
+    _open('/admin?tab=Settings&section=Appearance&appearance=pos');
 void setRoute(String route) {}
 bool _immersive = false, _enabled = true;
 final _fullscreen = StreamController<bool>.broadcast();

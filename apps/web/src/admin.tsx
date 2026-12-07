@@ -1,4 +1,4 @@
-import { AppLogo, AppLoading } from './app-brand';
+import { AppLogo, AppLoading, useStartupReady } from './app-brand';
 import { useAdminUpdates, UpdateNotice } from './updates';
 import { HistoryOrders } from './order-history';
 import type { CSSProperties } from 'react';
@@ -109,7 +109,9 @@ export function Admin() {
   const [tab, setTab] = useState(() =>
       ['Access', 'Invitations'].includes(new URLSearchParams(location.search).get('tab') ?? '')
         ? 'Access'
-        : 'Overview',
+        : new URLSearchParams(location.search).get('tab') === 'Settings'
+          ? 'Settings'
+          : 'Overview',
     ),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
@@ -206,6 +208,7 @@ export function Admin() {
     ['History', History],
   ] as const;
   const value = data.data;
+  useStartupReady(!!value || !!data.error);
   const updates = useAdminUpdates(!!value);
   const menuProducts = (value?.catalog.products ?? []).filter(
     (product) =>
@@ -343,8 +346,7 @@ export function Admin() {
                 <>
                   <div className="page-title">
                     <div>
-                      <h1>{t('A good day starts here.')}</h1>
-                      <p>{t('Your café, at a glance.')}</p>
+                      <h1>{t('Dashboard')}</h1>
                     </div>
                     <a
                       href="/operations/"
@@ -859,7 +861,7 @@ export function Admin() {
                 <>
                   <div className="page-title">
                     <div>
-                      <h1>{t('Everyone has their place.')}</h1>
+                      <h1>{t('Team management')}</h1>
                     </div>
                   </div>
                   <TeamForm

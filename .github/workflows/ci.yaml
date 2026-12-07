@@ -58,10 +58,13 @@ jobs:
       - name: Check npm security advisories
         run: npm run security:check
       - run: npm run release:test
+      - name: Resolve pinned Flutter dependencies
+        run: flutter pub get --enforce-lockfile
+        working-directory: apps/operations
       - run: npm run contracts && dart format apps/operations/lib/core/generated
       - run: git diff --exit-code -- packages/contracts/generated apps/operations/lib/core/generated
       - run: npm run release:check && npm run check && npm test && npx prettier --check .
-      - run: flutter pub get --enforce-lockfile && flutter analyze && flutter test
+      - run: flutter analyze && flutter test
         working-directory: apps/operations
       - run: dart format --output=none --set-exit-if-changed lib test
         working-directory: apps/operations
@@ -171,7 +174,7 @@ jobs:
   gate:
     name: CI gate
     if: always()
-    needs: [metadata, verify, container]
+    needs: [metadata, verify, android, container]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

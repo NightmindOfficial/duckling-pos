@@ -1,3 +1,5 @@
+<img src="../assets/branding/logo.svg" alt="Duckling POS logo" width="88" height="88">
+
 # Android POS
 
 The Android app connects to your own Duckling POS server. It includes the complete operations interface: counter orders, orders, kitchen and, when enabled, the pickup display. Administration and guest ordering open in the browser.
@@ -7,7 +9,7 @@ The Android app connects to your own Duckling POS server. It includes the comple
 - Android 7.0 / API 24 or newer; targets Android 16 / API 36.
 - Enter the server's HTTPS origin, for example `https://pos.example.com`, without `/operations/`.
 - Sign in with an existing staff account or six-digit PIN. Initial owner setup happens in the browser.
-- The session is encrypted on the device and scoped to the selected server. Sign out to change servers. The POS cart is cleared when switching servers.
+- The session is encrypted on the device and scoped to the selected server. Change the address from the account menu or Operations controls; the new address is checked before switching. Cancelling keeps the current session and basket. Confirming a server change clears the POS cart and requires sign-in on the new server.
 - The app needs an active connection. Notifications and order sounds run while the POS is open; background push notifications are not included.
 - Receipts and tracking open with a link scoped to that order. Administration uses a separate browser login; the app never copies your staff session into the browser.
 
@@ -17,9 +19,9 @@ The POS is designed for tablets, with phone portrait supported as well. Landscap
 
 Use Flutter **3.50.1**, Android Studio with the Android SDK, and Java 21 or newer supported by Gradle. Select that Flutter SDK in your IDE and put its `bin` directory on your terminal's PATH. No upload key or signed release bundle is needed for everyday testing.
 
-Alternatively, put `FLUTTER_ROOT=/path/to/flutter-3.50.1` in the ignored root `.env.local`. The npm Flutter commands use that SDK without changing your global installation. Optional `ANDROID_HOME`, `ANDROID_SDK_ROOT` and `JAVA_HOME` entries select the Android SDK and JDK for this checkout too; these local entries override global environment values for the Flutter process only.
+Alternatively, put `FLUTTER_ROOT=/path/to/flutter-3.50.1` in the ignored root `.env.local`. The npm Flutter commands use that SDK without changing your global installation. Optional `ANDROID_HOME`, `ANDROID_SDK_ROOT` and `JAVA_HOME` entries select the Android SDK and JDK for this checkout too; these local entries override global environment values for the Flutter process only. The selected Android SDK's `platform-tools` and `emulator` directories take precedence on the child process's PATH, preventing an older ADB installation from interfering.
 
-In Android Studio's **Device Manager**, create a Pixel Tablet and a portrait phone, for example Pixel 8. The local development setup uses profiles named `Duckling_Tablet` and `Duckling_Phone`. Android 16 / API 36 is suitable for both. Start either profile in Device Manager or with `npm run android:emulator -- Duckling_Tablet`.
+In Android Studio's **Device Manager**, create a tablet and a portrait phone, for example Pixel 8. The local development setup uses API 35 profiles named `Duckling_Tablet` and `Duckling_Phone`. Start either profile in Device Manager or with `npm run android:emulator -- Duckling_Tablet`.
 
 From the repository root, keep the backend and browser frontend running:
 
@@ -43,18 +45,23 @@ CI compiles the debug app to catch Android build failures. It does not upload AP
 
 ### Slow emulators on Windows
 
-Check Android Studio's Device Manager: use an **x86_64** image, enable graphics acceleration, allocate 3–4 GB RAM and four CPU cores, and run one emulator at a time. Reducing the tablet render resolution to 1920×1200 at 240 dpi preserves its tablet layout while drawing fewer pixels. After changing graphics settings, perform a cold boot; an old snapshot can preserve a broken state. Do not wipe device data as a first step.
+Create a separate clean profile in Device Manager so you can compare it without deleting existing devices. Use an **x86_64** image on an Intel/AMD PC. Android 15 / API 35 is a useful baseline when an API 36 image is unstable; the app still targets API 36.
+
+- Start with four CPU cores and 4 GB RAM for a tablet, or 3 GB for a phone. Run one emulator at a time.
+- A 1280×800 tablet at 160 dpi keeps the tablet layout with fewer pixels to draw. A 720×1600 phone at 320 dpi exercises the portrait layout.
+- Compare **Hardware** graphics with **Automatic**. Check the actual renderer: automatic selection can fall back to software. After a graphics change use **Cold Boot Now**, without loading an old snapshot.
+- Check `where.exe adb` in Windows. The current SDK's `platform-tools` must precede legacy Android folders. Restart Android Studio and terminals after changing PATH. Do not mix ADB clients from different SDK installations.
 
 The Android SDK's `emulator -accel-check` should report WHPX as installed and usable. Keep Windows' page file system-managed. Forced Vulkan/GLDirectMem overrides in the user-wide `.android/advancedFeatures.ini` can also interfere with driver selection. Keep a backup before changing these local settings. See [Android's acceleration guide](https://developer.android.com/studio/run/emulator-acceleration) and [troubleshooting guide](https://developer.android.com/studio/run/emulator-troubleshooting).
 
-The local **Duckling_Tablet_Lite** and **Duckling_Phone_Lite** profiles use the installed Google ATD image to reduce bundled apps and background services. These profiles are local development conveniences, not repository files. Start one with:
+The local **Duckling_Tablet** and **Duckling_Phone** profiles use that API 35 baseline with hardware graphics. Older API 36 and ATD test profiles have been removed. These profiles are local development conveniences, not repository files. Start one with:
 
 ```sh
-npm run android:emulator -- Duckling_Tablet_Lite
+npm run android:emulator -- Duckling_Tablet
 npm run dev:android
 ```
 
-ATDs are stripped-down test devices; they do not represent the complete Android system UI or all system interactions. Use a normal emulator or a real device for system-level behavior. If a normal emulator still shows Android system ANRs before opening the app, compare these lightweight profiles and check the graphics driver/Windows virtualization combination. Those system errors are independent of the POS server.
+Google ATD images are an additional lightweight comparison, but do not represent the complete Android system UI or all system interactions. Use a normal emulator or a real device for system-level behavior. If Android still reports system ANRs before opening the app, inspect emulator logs and the graphics driver/Windows virtualization combination. Those system errors are independent of the POS server.
 
 ## Release signing
 

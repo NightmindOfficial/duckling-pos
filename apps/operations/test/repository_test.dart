@@ -127,7 +127,9 @@ void main() {
     offline = true;
     await repository.refresh();
     expect(repository.current.unreachable, isFalse);
-    await Future<void>.delayed(const Duration(milliseconds: 4200));
+    await repository.snapshots
+        .firstWhere((snapshot) => snapshot.unreachable)
+        .timeout(const Duration(seconds: 20));
     expect(repository.current.unreachable, isTrue);
     expect(repository.current.orders.single.status, 'preparing');
     expect(repository.current.session?.username, 'owner');

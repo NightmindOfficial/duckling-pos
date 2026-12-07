@@ -40,7 +40,9 @@ export function AcceptanceSettings({
   return (
     <div className="acceptance-rules">
       <section className="acceptance-master">
-        <PauseCircle size={24} aria-hidden="true" />
+        <span className="acceptance-master-icon">
+          <PauseCircle size={24} aria-hidden="true" />
+        </span>
         <div>
           <label className="setting-toggle">
             <span>{t('Accept new guest orders')}</span>

@@ -140,11 +140,11 @@ test('startup retries stay spaced and recovery uses the green toast', async ({ p
   });
   expect(probes.length).toBeLessThanOrEqual(3);
   for (let i = 1; i < probes.length; i++)
-    expect(probes[i]! - probes[i - 1]!).toBeGreaterThanOrEqual(3800);
+    expect(probes[i]! - probes[i - 1]!).toBeGreaterThanOrEqual(9800);
   await page.screenshot({ path: 'test-results/connection-sheet.png' });
   offline = false;
   await expect(page.locator('.connection-restored-toast')).toContainText('Connection restored', {
-    timeout: 6500,
+    timeout: 14000,
   });
   await expect(dialog).toHaveCount(0);
   await page.screenshot({ path: 'test-results/connection-restored.png' });
@@ -218,7 +218,7 @@ test('POS account settings update a personal PIN and password, and unpriced cart
   });
   await staff.evaluate(() => window.dispatchEvent(new Event('offline')));
   await expect(staff.getByText('Connection interrupted', { exact: false })).toBeVisible({
-    timeout: 18000,
+    timeout: 25000,
   });
   for (let i = 1; i < probes.length; i++)
     expect(probes[i]! - probes[i - 1]!).toBeGreaterThanOrEqual(3800);

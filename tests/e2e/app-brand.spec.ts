@@ -61,7 +61,7 @@ test('software branding follows admin, POS, guest and receipt rules independentl
   try {
     await configure({});
     await page.goto('/admin');
-    await expect(page.locator('.app-startup video')).toBeVisible();
+    await expect(page.locator('.app-startup .boot-intro')).toBeVisible();
     await expect(page.locator('.app-startup')).toHaveCount(0, { timeout: 5000 });
     await expect(page.locator('.admin-sidebar .brand .app-logo')).toBeVisible();
     await expect(page.locator('head link[rel="icon"]')).toHaveAttribute(
@@ -112,6 +112,17 @@ test('software branding follows admin, POS, guest and receipt rules independentl
     await guest.goto(`/receipt#${result.trackingToken}`);
     await expect(guest.locator('.receipt img')).toHaveAttribute('src', full);
     await expect(guest.locator('body img[src^="/branding/"]')).toHaveCount(0);
+    await guestContext.setOffline(true);
+    await guest.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await expect(guest.locator('.connection-dialog[open]')).toBeVisible({ timeout: 25000 });
+    await guest.emulateMedia({ media: 'print' });
+    await expect(guest.locator('.connection-dialog')).not.toBeVisible();
+    await expect(guest.locator('.app-surface')).toHaveCSS('filter', 'none');
+    await expect(guest.locator('.receipt img')).toBeVisible();
+    await guest.emulateMedia({ media: 'screen' });
+    await guestContext.setOffline(false);
+    await guest.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(guest.locator('.connection-dialog[open]')).toHaveCount(0, { timeout: 15000 });
     await configure({});
     await guest.reload();
     await expect(guest.locator('.receipt img')).toHaveCount(0);
@@ -127,6 +138,7 @@ test('software branding follows admin, POS, guest and receipt rules independentl
     await expect(page.locator('.app-startup')).toHaveCount(0, { timeout: 5000 });
     await page.screenshot({ path: 'test-results/app-brand-admin-en.png' });
   } finally {
+    await guestContext.setOffline(false);
     await operations.close();
     await guestContext.close();
     await page.request.put('/api/v1/admin/settings', { headers, data: original });
@@ -146,9 +158,10 @@ test('reduced-motion administration loads with a static mark and no intro or loo
   });
   try {
     await page.goto('/admin');
-    await expect(page.locator('.app-loading .app-logo')).toBeVisible();
-    await expect(page.locator('.app-startup, .app-loading video')).toHaveCount(0);
+    await expect(page.locator('#duckling-boot img')).toBeVisible();
+    await expect(page.locator('#duckling-boot .boot-intro')).not.toHaveAttribute('src', /.+/);
     release();
+    await expect(page.locator('#duckling-boot')).toHaveCount(0);
     await expect(page.locator('.admin-content .app-loading')).toHaveCount(0);
     await expect(
       page.getByRole('button', { name: /Settings|Einstellungen/, exact: true }),

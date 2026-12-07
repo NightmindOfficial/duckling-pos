@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'dart:math' as math;
 
 const translations = <String, String>{
+  'POS appearance settings': 'POS-Gestaltungseinstellungen',
   'The matching products are already free. No discount is needed.':
       'Die passenden Produkte sind bereits gratis. Ein Rabatt ist nicht nötig.',
   'Test order': 'Testbestellung',
@@ -198,7 +199,8 @@ const translations = <String, String>{
   'Your account changed. Please try again.':
       'Dein Konto wurde geändert. Bitte versuche es erneut.',
   'Choose another PIN.': 'Diese PIN wird bereits verwendet. Wähle eine andere.',
-  'We retry every four seconds. Keep this window open; your current entries are safe here.': 'Wir versuchen es alle vier Sekunden erneut. Lass dieses Fenster geöffnet; deine Eingaben bleiben erhalten.',
+  'We are reconnecting. Your entries will stay in place.':
+      'Wir verbinden dich wieder. Deine Eingaben bleiben erhalten.',
   'Waiting for the server': 'Warten auf den Server',
   'Connection restored': 'Verbindung wiederhergestellt',
   'Available at these times': 'Zu diesen Zeiten bestellbar',

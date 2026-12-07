@@ -2,6 +2,23 @@
 
 All components share one semantic product version.
 
+## [1.1.0-rc.2] - 2026-12-07
+
+### Changed
+
+- Close the setup page after installation and redirect it to Login. Return branded 404 pages for unknown browser routes, with proper HTTP status codes in development and production, while missing API endpoints and assets remain plain 404 responses.
+- Simplify reconnection messages and remove retry intervals and deadlines from user-facing text. Rename the current local Android profiles to Duckling Tablet and Duckling Phone and remove obsolete profiles.
+- Paint a lightweight staff startup shell before loading React styles/bundles or the Flutter engine, without revealing the finished logo first. Preload a separate loading loop and fade into the ready interface without replaying the intro.
+- Restore spacing below administration branding, simplify Dashboard and Team headings, align the guest-ordering switch, and center reconnection artwork and text over the blurred screen.
+- Move the POS theme toggle next to the account menu and add an administrator-only appearance shortcut under Controls. Prefer the configured Android SDK tools over older ADB copies on PATH.
+- Fix the reconnect animation's inherited top margin and inline-video baseline so the full cup remains visible on desktop and mobile.
+- Add the application logo to the main and Operations documentation; link installation downloads to the latest published stable release.
+- Replace the guest/admin reconnect spinner with the supplied loading animation. Retry every ten seconds for up to two minutes, then stop background reconnection and offer a page reload. POS reconnection continues every ten seconds without a deadline.
+- Update Android and connectivity documentation to reflect the current implementation.
+- Patch the transitive minimatch dependency to 11.0.10 to resolve the reported cache-key advisory.
+- Preserve uncertain guest checkout payloads and idempotency keys when ordering closes, with a separate recovery action while the normal cart is hidden. Refresh browser regressions for closed carts and method choices.
+- Keep reconnect overlays, application artwork and background blur out of printed receipts during an outage.
+
 ## [1.1.0-rc.1] - 2026-12-04
 
 ### Changed

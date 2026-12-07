@@ -153,6 +153,7 @@ test('guest branding, property filters and required order methods work on deskto
   await expect(review.getByRole('button', { name: 'Place order', exact: true })).toBeDisabled();
   await review.getByRole('radio', { name: 'To take away', exact: true }).check();
   await review.getByRole('button', { name: 'Place order', exact: true }).click();
+  await expect(guest).toHaveURL(/\/track#/);
   await expect(guest.getByText('To take away', { exact: true })).toBeVisible();
   await guest.getByRole('link', { name: 'Open receipt', exact: true }).click();
   await expect(guest.locator('.receipt-method')).toHaveText('To take away');
@@ -1174,7 +1175,10 @@ test('confirmation variants and acceptance deadlines save and the display packag
   await guest.getByRole('button', { name: 'Espresso', exact: true }).click();
   await guest.getByRole('button', { name: /^Add to order/ }).click();
   await guest.getByRole('button', { name: 'Review order', exact: true }).click();
-  await guest.getByRole('radio', { name: 'For here', exact: true }).check();
+  await guest
+    .getByRole('dialog', { name: 'Check your order', exact: true })
+    .getByRole('radio', { name: 'For here', exact: true })
+    .check();
   await guest.getByRole('button', { name: 'Place order', exact: true }).click();
   await expect(guest).toHaveURL(/\/track#/);
   await expect(guest.locator('.order-success')).toHaveCount(0);

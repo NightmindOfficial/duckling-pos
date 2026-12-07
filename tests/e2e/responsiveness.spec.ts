@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { useOwnerSession } from './helpers/owner';
 
-test('slow background requests do not block guest or POS input, and startup uses one snapshot', async ({
+test('slow background requests do not block input and startup only reloads for newer live data', async ({
   page,
   browser,
 }, testInfo) => {
@@ -31,6 +31,27 @@ test('slow background requests do not block guest or POS input, and startup uses
   const timings: object[] = [];
   async function measure(screen: Page, route: string, pos: boolean) {
     const counts = new Map<string, number>();
+    let snapshotRevision: number | undefined, handshakeRevision: number | undefined;
+    let invalidations = 0;
+    screen.on('response', async (response) => {
+      if (
+        new URL(response.url()).pathname !== '/api/v1/bootstrap' ||
+        snapshotRevision !== undefined
+      )
+        return;
+      try {
+        snapshotRevision ??= (await response.json()).revision;
+      } catch {}
+    });
+    screen.on('websocket', (socket) =>
+      socket.on('framereceived', ({ payload }) => {
+        try {
+          const event = JSON.parse(String(payload));
+          if (event.type === 'connected') handshakeRevision ??= event.revision;
+          if (event.type === 'changed') invalidations++;
+        } catch {}
+      }),
+    );
     screen.on('request', (request) => {
       const path = new URL(request.url()).pathname;
       if (path.startsWith('/api/')) counts.set(path, (counts.get(path) ?? 0) + 1);
@@ -64,7 +85,13 @@ test('slow background requests do not block guest or POS input, and startup uses
       .getByRole('button', { name: /^Espresso/ })
       .first()
       .waitFor({ timeout: 45000 });
-    expect(counts.get('/api/v1/bootstrap')).toBe(1);
+    await expect.poll(() => snapshotRevision).not.toBeUndefined();
+    await expect.poll(() => handshakeRevision).not.toBeUndefined();
+    // Ordering periods can change at a real minute boundary between snapshot and socket.
+    // Keep the one-read budget unless an observed newer revision justifies a reload.
+    const startupReadBudget = 1 + Number(snapshotRevision !== handshakeRevision) + invalidations;
+    expect(counts.get('/api/v1/bootstrap')).toBeGreaterThanOrEqual(1);
+    expect(counts.get('/api/v1/bootstrap')).toBeLessThanOrEqual(startupReadBudget);
     expect(counts.get('/api/v1/session') ?? 0).toBe(0);
     expect(counts.get('/api/v1/catalog') ?? 0).toBe(0);
     const healthStarted = screen.waitForRequest(
@@ -89,7 +116,14 @@ test('slow background requests do not block guest or POS input, and startup uses
       expect(await screen.evaluate(() => (window as any).__lostPopups)).toBe(0);
     } else
       await expect(screen.getByText('Verbindung unterbrochen', { exact: true })).toHaveCount(0);
-    timings.push({ screen: pos ? 'POS' : 'guest', dialogMs, requests: Object.fromEntries(counts) });
+    timings.push({
+      screen: pos ? 'POS' : 'guest',
+      dialogMs,
+      requests: Object.fromEntries(counts),
+      snapshotRevision,
+      handshakeRevision,
+      invalidations,
+    });
   }
   try {
     await measure(guest, '/', false);

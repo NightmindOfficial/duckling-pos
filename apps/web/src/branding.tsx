@@ -2,12 +2,15 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { contrastText, defaultSettings } from '@duckling/contracts/defaults';
 import type { Settings } from '@duckling/contracts';
 import { api } from './api';
+import { isPageRoute } from '@duckling/contracts/routes';
+import { useLocation } from 'react-router-dom';
 
 const BrandingContext = createContext(defaultSettings);
 export function applyBranding(settings: Settings) {
   window.dispatchEvent(new CustomEvent('duckling-branding', { detail: settings }));
 }
 export function BrandingProvider({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
   const [settings, setSettings] = useState(defaultSettings);
   const updateSettings = (next: Settings) =>
     setSettings((previous) =>
@@ -45,9 +48,11 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       '--mint',
       `color-mix(in srgb, ${settings.accentColor} 10%, #faf8f2)`,
     );
-    const area = /^\/(admin|login|setup)(\/|$)/.test(location.pathname)
-      ? 'Admin Interface'
-      : 'Bestellungen';
+    const area = !isPageRoute(pathname)
+      ? '404'
+      : /^\/(admin|login|setup)(\/|$)/.test(pathname)
+        ? 'Admin Interface'
+        : 'Bestellungen';
     document.title = `${area} · ${settings.name}`;
     let favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (!favicon) {
@@ -57,7 +62,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     }
     favicon.removeAttribute('type');
     favicon.href = settings.smallLogo || '/branding/logo.svg';
-  }, [settings]);
+  }, [settings, pathname]);
   return <BrandingContext.Provider value={settings}>{children}</BrandingContext.Provider>;
 }
 export const useBranding = () => useContext(BrandingContext);

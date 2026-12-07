@@ -1,8 +1,9 @@
-import { AppStartup, AppLoading } from './app-brand';
+import { AppLoading } from './app-brand';
 import { CheckoutCelebration } from './checkout-celebration';
 import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { NotFound } from './not-found';
 import { LocaleProvider } from './i18n';
 import { Shop, Invitation, Tracking, Receipt, Access } from './shop';
 const Admin = lazy(() => import('./admin').then((module) => ({ default: module.Admin })));
@@ -15,9 +16,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <RenderError>
       <LocaleProvider>
-        <BrandingProvider>
-          <ConnectionDialog />
-          <BrowserRouter>
+        <BrowserRouter>
+          <BrandingProvider>
+            <ConnectionDialog />
             <CheckoutCelebration>
               <Suspense
                 fallback={
@@ -28,39 +29,19 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
               >
                 <Routes>
                   <Route path="/" element={<Shop />} />
+                  <Route path="/index.html" element={<Navigate to="/" replace />} />
                   <Route path="/invite" element={<Invitation />} />
                   <Route path="/track" element={<Tracking />} />
                   <Route path="/receipt" element={<Receipt />} />
-                  <Route
-                    path="/login"
-                    element={
-                      <AppStartup>
-                        <Access />
-                      </AppStartup>
-                    }
-                  />
-                  <Route
-                    path="/setup"
-                    element={
-                      <AppStartup>
-                        <Access setup />
-                      </AppStartup>
-                    }
-                  />
-                  <Route
-                    path="/admin/*"
-                    element={
-                      <AppStartup>
-                        <Admin />
-                      </AppStartup>
-                    }
-                  />
-                  <Route path="*" element={<Shop />} />
+                  <Route path="/login" element={<Access />} />
+                  <Route path="/setup" element={<Access setup />} />
+                  <Route path="/admin" element={<Admin />} />
+                  <Route path="*" element={<NotFound />} />
                 </Routes>
               </Suspense>
             </CheckoutCelebration>
-          </BrowserRouter>
-        </BrandingProvider>
+          </BrandingProvider>
+        </BrowserRouter>
       </LocaleProvider>
     </RenderError>
   </React.StrictMode>,

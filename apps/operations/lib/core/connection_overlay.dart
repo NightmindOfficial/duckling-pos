@@ -151,7 +151,7 @@ class _ConnectionOverlayState extends State<ConnectionOverlay>
                                             Text(
                                               tr(
                                                 context,
-                                                'We retry every four seconds. Keep this window open; your current entries are safe here.',
+                                                'We are reconnecting. Your entries will stay in place.',
                                               ),
                                               textAlign: TextAlign.center,
                                               style: TextStyle(

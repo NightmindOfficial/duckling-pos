@@ -5,6 +5,9 @@ export class RenderError extends Component<{ children: ReactNode }, { failed: bo
   static getDerivedStateFromError() {
     return { failed: true };
   }
+  componentDidCatch() {
+    window.ducklingBoot?.ready();
+  }
   render() {
     if (!this.state.failed) return this.props.children;
     const german = navigator.language.startsWith('de');
