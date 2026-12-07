@@ -1,7 +1,9 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../core/browser.dart';
+
+import '../../core/order_links.dart';
 import '../../core/l10n.dart';
 import '../../core/models.dart';
 import '../../core/order_deadline.dart';
@@ -678,13 +680,14 @@ class OrderCard extends StatelessWidget {
             children: [
               IconButton(
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                onPressed: () => openReceipt(order.id),
+                onPressed: () =>
+                    openOrderLink(context, order.id, receipt: true),
                 tooltip: tr(context, 'Open receipt'),
                 icon: const Icon(Icons.receipt_long_outlined, size: 20),
               ),
               IconButton(
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                onPressed: () => openTracking(order.id),
+                onPressed: () => openOrderLink(context, order.id),
                 tooltip: tr(context, 'Open tracking'),
                 icon: const Icon(Icons.location_searching_outlined, size: 20),
               ),

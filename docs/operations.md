@@ -11,7 +11,7 @@ docker compose -f compose.local.yaml up -d --wait
 docker compose -f compose.local.yaml logs app
 ```
 
-Open [localhost:8080](http://localhost:8080). Create your owner using the one-time code from the logs. No default password is shipped. The code is also `/data/.setup-code` until setup succeeds. A small editable starter menu is installed with the owner.
+Open [localhost:8080](http://localhost:8080). Create your owner using the one-time code from the logs. No default password is shipped. The code is also `/data/.setup-code` until setup succeeds. New installations start with an empty menu, guest ordering disabled and all feature packages switched off. Create a category before adding your first product.
 
 Local mode binds only to `127.0.0.1`. Its built release server uses the local HTTP/cookie configuration; it is not an Internet-facing setup. For tablets/phones and guest access, use HTTPS with a certificate the devices trust. Some browser features require a secure context; changing the bind address alone does not provide HTTPS.
 
@@ -44,7 +44,7 @@ Use separate browser profiles/devices for staff, guests and the pickup display; 
 
 HTTPS mode derives its origin and secure cookies from `DOMAIN`; local-only HTTP settings do not override it. `deploy/.env.example` is the Docker template; the root `.env.example` is for Node/Vite development. A running container uses `/data` for SQLite, media, secrets and backups, independently of the host's source `data` folder.
 
-Only `preview` exists until the first stable release. To follow stable releases afterwards, change the image suffix in your installed Compose file from `:preview` to `:stable` during an intentional update. Use `:1.0.0-rc.6` (or another exact version) to pin. Version tags are never republished with different content. Moving channels are promoted only after their matching GitHub Release is published.
+Use `stable` for published stable versions and `preview` for release candidates. To switch channels, change the image suffix in your installed Compose file during an intentional update. Use an exact published version, such as `:1.0.0`, to pin. Version tags are never republished with different content. Moving channels are promoted only after their matching GitHub Release is published.
 
 ## Updates
 
@@ -103,10 +103,12 @@ docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait
 
 The generated deployment ZIP intentionally contains no local-build dependency. Custom source-built images must bundle the exact corresponding source at `/source.zip` or an equivalent `SOURCE_URL`.
 
+The source build uses a verified official x64 Flutter SDK. ARM build hosts need Buildx with x64 emulation for that build stage. Published ARM64 images run natively and need no emulation.
+
 ## Daily use
 
-1. In **Admin → Menu**, edit categories, products, availability, options and images. Prices are stored even while hidden in free mode.
-2. In **Admin → Invitations**, create a link and copy it immediately. Use **Copy link** in the invitation list to copy an active link again. Older rc.1 entries offer **Renew and copy link**, which invalidates their old URL. Revoke old invitations when appropriate.
+1. In **Admin → Products**, create a category first, then add products, availability, options and images. New installations have an empty menu. Prices are stored even while hidden in free mode.
+2. In **Admin → Access**, choose whether guests need an invitation or may open the menu publicly. Public access and guest ordering are initially disabled. Use **Copy link** to copy an active invitation again. Older rc.1 entries offer **Renew and copy link**, which invalidates their old URL. Revoke old invitations when appropriate.
 3. Open `/operations/` on the POS device. **Orders** accepts/rejects requests and shows status, cancellation and receipt actions. **Kitchen** advances preparation and collection, and can cancel preparation orders.
 4. Create a display pairing link in **Admin → Settings** or directly on **POS → Pickup display → Pair a display**. Open it on the display device within ten minutes. It is single-use and grants read-only pickup access. Revoking displays in administration invalidates all paired display sessions. Fullscreen hides POS navigation until you leave fullscreen.
 5. Sound is enabled by default. The first click/touch/key press unlocks it when the browser blocks autoplay. The speaker control shows the state and can mute or unlock audio. New orders also generate a toast while the POS is taking another order.
@@ -146,3 +148,29 @@ npm run restore -w @duckling/server -- /absolute/path/backup.zip /absolute/path/
 - Keep SQLite on local disk, not a network filesystem. A lost connection stops confirmed actions and the UI reconnects automatically.
 - A failed migration/start needs logs and the pre-update backup. An older image alone is not a rollback for a newer database schema.
 - `SOURCE_URL` defaults to the exact source archive bundled into the image. Rebuild that archive after source changes.
+
+## Daily operations
+
+Under **POS → Controls**, staff can pause guest ordering and keep the current device's display awake. The screen-awake preference is stored on that device and applies while the signed-in POS is visible; switching apps or signing out releases it. Browser support requires a secure context (HTTPS, or localhost for development). On phones, administrators can also open administration here.
+
+Category availability can be switched in **Administration → Products → Categories**, or **POS → Availability → Categories**. Pausing a category blocks all of its products without overwriting their individual availability or ordering periods. Duplicated products start unavailable.
+
+**Settings → Order acceptance** shows public ordering and invitation-link policies side by side. Invitations follow the public rules until sharing is switched off. Each audience can have its own manual/automatic mode, schedule and outside-schedule behavior. When public access is disabled, only invitation rules are shown. Opening hours appear in the guest menu header. The global guest-ordering switch pauses both audiences. Guest-menu orders follow these rules even when a team member is signed in; direct POS orders are confirmed by the barista when submitted. Staff logins expire after 12 hours.
+
+**Settings → Preparation estimates** shows the measured average from preparation start to first ready status for ready/completed orders. It can be copied into the target service time. This observed average includes complex orders and workload; it is a reference rather than a prediction for every order.
+
+## Promo codes
+
+Enable **Settings → Feature packages → Prices → Promo codes**, save settings, then choose **Manage promo codes**. This opens a dedicated settings section under **Feature packages**. Codes are case-insensitive. Choose a fixed amount or percentage, minimum basket value, maximum deduction, redemption limit, optional start/end, eligible products or whole categories, order methods and invitations. Category scopes include future products; confirmed orders retain their original eligibility snapshot. Each code can allow or prevent combination with other promo codes. Optional guest product badges and automatic application both default to off. Automatic codes are added when all conditions are met and cannot be removed by customers; the server enforces them independently of the client. This restriction does not affect manual or automatic order-method discounts. Dates entered in administration use the administrator device's timezone; the server stores UTC. An invitation-only code cannot be redeemed by a public guest or a direct POS order.
+
+The minimum uses the complete basket value before discounts; product restrictions limit the deduction to those product positions, including selected options. Automatic codes apply first and remain selected. Manual codes then apply in the displayed order, each to the remaining eligible amount. A conflicting manual code is rejected with the name of the code that prevents combination; it never silently displaces an automatic code. Then the automatic order-method discount applies, followed by manual position discounts and the manual order discount. The automatic discount can target either dine-in or takeaway orders. Deductions cannot make a position or order negative.
+
+In the POS, the promo icon beside manual discounts opens a dropdown of active codes. Inapplicable codes are disabled with a specific reason. Products with eligible product-specific offers show a small percent indicator; their configurator offers automatic application, switched on by default for applicable codes. Guests can enter codes below the order note directly in the cart, or during order review, and can remove manual codes individually. Product-specific reductions appear at the matching basket positions; general reductions appear above the total. The order method can already be chosen in the cart, making its automatic discount visible immediately. Opted-in product offers show a promo badge and can be selected in the product configurator. Category offers show that badge beside the category heading in the guest menu; the POS continues to mark the individual cards. Private codes and invitation-ineligible offers are not published in the guest catalog.
+
+Quotes do not consume redemptions. Submitting an order reserves one use of each effective code atomically, including orders awaiting acceptance. A code below its minimum or for another order method can stay selected without blocking checkout: a progress bar shows the amount still needed and a warning identifies the required method. Dormant codes grant no reduction, consume no use and do not appear on the receipt. Cancelled or declined orders release those uses; collected orders continue to count. Existing orders retain snapshots of the original offers when codes are changed, expire or are deleted. Editing recalculates those offers without consuming another use; removing a code releases its use. If an edited basket no longer qualifies, the affected code becomes dormant. Becoming effective again reserves a use subject to the redemption limit. Later approved additions recalculate the retained offers once across the combined order. Existing single-code orders and redemption counts are preserved during upgrades.
+
+Deleting a code prevents new redemptions but preserves order history. Previously used code names remain reserved. After changing the business currency, save any codes again before offering them in the new currency. Code conditions are always validated on the server.
+
+When guest ordering closes, the guest cart, selected method and codes are cleared and the cart sidebar is hidden. In the POS, removing the final position also clears selected codes.
+
+Cancellation presets, including **Test order**, share the API validation definitions. Selecting a preset still requires confirmation and performs a normal cancellation recorded in order history.

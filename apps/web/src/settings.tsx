@@ -1,4 +1,8 @@
+import { AcceptanceSettings } from './acceptance-settings';
+import { PromoManager } from './promo-manager';
 import { FeaturePackages } from './feature-packages';
+import { ImageCropper } from './image-cropper';
+import type { Area } from 'react-easy-crop';
 import { UpdateSettings, type AdminUpdates } from './updates';
 import { useState, type ReactNode } from 'react';
 import {
@@ -13,6 +17,7 @@ import {
   Receipt,
   Settings as SettingsIcon,
   Package,
+  TicketPercent,
 } from 'lucide-react';
 import { contrastText } from '@duckling/contracts/defaults';
 import { type Settings } from '@duckling/contracts';
@@ -27,6 +32,7 @@ import { ReceiptContent, sampleOrder } from './receipt';
 import { GuestCopySettings, TrackerAppearance } from './copy-settings';
 import { InterfaceAppearance } from './appearance-settings';
 import { GuestPlaceholderEditor } from './guest-placeholders';
+import { PreparationReference } from './preparation-reference';
 
 export function SettingsPanel({
   updates,
@@ -46,6 +52,7 @@ export function SettingsPanel({
   revoke: () => void;
 }) {
   const { t, locale } = useLocale();
+  const [croppingLogo, setCroppingLogo] = useState<{ file: File; key: 'logo' | 'smallLogo' }>();
   const [value, setValue] = useState(settings),
     [section, setSection] = useState('Business details'),
     [appearanceTab, setAppearanceTab] = useState('Theme'),
@@ -62,7 +69,15 @@ export function SettingsPanel({
     field('receipt', { ...value.receipt, [key]: v });
   const text = (
     label: string,
-    key: 'name' | 'subtitle' | 'address' | 'contact' | 'currency' | 'timezone',
+    key:
+      | 'name'
+      | 'subtitle'
+      | 'address'
+      | 'contact'
+      | 'currency'
+      | 'timezone'
+      | 'linkPreviewTitle'
+      | 'linkPreviewDescription',
     maxLength: number,
     multiline = false,
   ) => (
@@ -71,14 +86,14 @@ export function SettingsPanel({
       {multiline ? (
         <textarea
           rows={3}
-          value={value[key]}
+          value={value[key] ?? ''}
           maxLength={maxLength}
           onChange={(e) => field(key, e.target.value)}
         />
       ) : (
         <input
           required={['name', 'currency', 'timezone'].includes(key)}
-          value={value[key]}
+          value={value[key] ?? ''}
           maxLength={maxLength}
           onChange={(e) =>
             field(key, key === 'currency' ? e.target.value.toUpperCase() : e.target.value)
@@ -110,11 +125,12 @@ export function SettingsPanel({
       </select>
     </label>
   );
-  async function upload(file: File, key: 'logo' | 'smallLogo') {
+  async function upload(file: File, key: 'logo' | 'smallLogo', crop?: Area) {
     setUploading(true);
     setError('');
     try {
       const body = new FormData();
+      if (crop) body.append('crop', JSON.stringify(crop));
       body.append('image', file);
       const response = await fetch('/api/v1/admin/logos', {
         method: 'POST',
@@ -124,6 +140,7 @@ export function SettingsPanel({
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       field(key, result.image);
+      setCroppingLogo(undefined);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -139,7 +156,8 @@ export function SettingsPanel({
           accept="image/svg+xml,image/png,image/jpeg,image/webp,.svg"
           disabled={uploading}
           onChange={(e) => {
-            if (e.target.files?.[0]) void upload(e.target.files[0], key);
+            if (e.target.files?.[0]) setCroppingLogo({ file: e.target.files[0], key });
+            e.target.value = '';
           }}
         />
       </label>
@@ -151,9 +169,33 @@ export function SettingsPanel({
         )}
       </div>
       {value[key] && (
-        <button type="button" className="text-button danger" onClick={() => field(key, '')}>
-          {t('Remove')}
-        </button>
+        <div className="row-actions">
+          <button
+            type="button"
+            className="text-button"
+            disabled={uploading}
+            onClick={() => {
+              setError('');
+              setUploading(true);
+              void fetch(value[key])
+                .then(async (response) => {
+                  if (!response.ok) throw new Error(t('Image could not be loaded.'));
+                  const blob = await response.blob();
+                  setCroppingLogo({
+                    file: new File([blob], value[key].split('/').pop()!, { type: blob.type }),
+                    key,
+                  });
+                })
+                .catch((e) => setError(errorMessage(e)))
+                .finally(() => setUploading(false));
+            }}
+          >
+            {t('Crop logo')}
+          </button>
+          <button type="button" className="text-button danger" onClick={() => field(key, '')}>
+            {t('Remove')}
+          </button>
+        </div>
       )}
     </div>
   );
@@ -191,6 +233,25 @@ export function SettingsPanel({
             'SVG, PNG, JPEG or WebP · up to 2 MB. The POS uses the small logo, falling back to the full logo.',
           )}
         </p>
+        <section className="link-preview-settings">
+          <h3>{t('Link preview')}</h3>
+          <p className="hint">
+            {t(
+              'Choose the title and description shown when someone shares a link to your café. Empty fields use the business name and subtitle. Chat apps may cache older previews.',
+            )}
+          </p>
+          <div className="form-grid">
+            {text('Preview title', 'linkPreviewTitle', 120)}
+            {text('Preview description', 'linkPreviewDescription', 300, true)}
+          </div>
+          <div className="link-preview-card" aria-label={t('Link preview example')}>
+            <span>{t('Your café website')}</span>
+            <strong>{value.linkPreviewTitle?.trim() || value.name}</strong>
+            {(value.linkPreviewDescription?.trim() || value.subtitle) && (
+              <p>{value.linkPreviewDescription?.trim() || value.subtitle}</p>
+            )}
+          </div>
+        </section>
       </>
     );
   else if (section === 'Appearance')
@@ -291,85 +352,7 @@ export function SettingsPanel({
       </>
     );
   else if (section === 'Order acceptance')
-    content = (
-      <>
-        <label className="setting-toggle">
-          <span>{t('Accept new guest orders')}</span>
-          <Switch
-            label={t('Accept new guest orders')}
-            checked={value.isOpen}
-            change={(enabled) => field('isOpen', enabled)}
-          />
-        </label>
-        {select(
-          'Acceptance mode',
-          value.acceptanceMode,
-          [
-            ['manual', 'Manually accept'],
-            ['always', 'Always automatically accept'],
-            ['schedule', 'Automatically accept on schedule'],
-          ],
-          (v) => field('acceptanceMode', v as Settings['acceptanceMode']),
-        )}
-        {value.acceptanceMode === 'schedule' && (
-          <>
-            <p className="hint">
-              {t(
-                'Times use the business timezone. Overnight periods continue into the following day. Guests can view this schedule in the shop footer.',
-              )}
-            </p>
-            <ScheduleEditor
-              value={value.acceptanceSchedule}
-              onChange={(slots) => field('acceptanceSchedule', slots)}
-            />
-            {select(
-              'Outside the schedule',
-              value.outsideSchedule,
-              [
-                ['manual', 'Accept manually'],
-                ['closed', 'Close guest ordering'],
-                ['automatic', 'Automatically accept'],
-              ],
-              (v) => field('outsideSchedule', v as Settings['outsideSchedule']),
-            )}
-          </>
-        )}
-        <label className="setting-toggle">
-          <span>{t('Automatically decline unanswered orders')}</span>
-          <Switch
-            label={t('Automatically decline unanswered orders')}
-            checked={value.autoRejectAfterMinutes > 0}
-            change={(enabled) => field('autoRejectAfterMinutes', enabled ? 10 : 0)}
-          />
-        </label>
-        {value.autoRejectAfterMinutes > 0 && (
-          <label>
-            {t('Decline after (minutes)')}
-            <input
-              type="number"
-              min={1}
-              max={1440}
-              required
-              value={value.autoRejectAfterMinutes}
-              onChange={(e) => field('autoRejectAfterMinutes', Number(e.target.value))}
-            />
-          </label>
-        )}
-        <p className="hint">
-          {t(
-            'Only requests still awaiting acceptance expire. Accepted orders continue normally; active guest edits finish first.',
-          )}
-        </p>
-        {toggle('Separate queue and preparation', value.detailedPreparation, (v) =>
-          field('detailedPreparation', v),
-        )}
-        <p className="hint">
-          {t(
-            'When disabled, accepted orders go straight to preparation and can be marked ready with one tap.',
-          )}
-        </p>
-      </>
-    );
+    content = <AcceptanceSettings value={value} change={field} />;
   else if (section === 'Preparation estimates')
     content = (
       <>
@@ -384,6 +367,7 @@ export function SettingsPanel({
             onChange={(e) => field('serviceTargetSeconds', Math.round(Number(e.target.value) * 60))}
           />
         </label>
+        <PreparationReference apply={(seconds) => field('serviceTargetSeconds', seconds)} />
         <p className="hint">
           {t(
             'The base time for a simple order. Estimates account for batch size, product variety, options, notes and other orders awaiting preparation. Repeated items share work.',
@@ -717,8 +701,10 @@ export function SettingsPanel({
         value={value}
         change={field}
         configureDisplay={() => setSection('Pickup display')}
+        configurePromos={() => setSection('Promo codes')}
       />
     );
+  else if (section === 'Promo codes') content = null;
   else
     content = (
       <>
@@ -764,6 +750,42 @@ export function SettingsPanel({
         </section>
       </>
     );
+  function saveSettings(form?: HTMLFormElement) {
+    setSaved(false);
+    if (!(form?.reportValidity() ?? true)) {
+      setError(t('Please check the highlighted fields.'));
+      return;
+    }
+    if (
+      scheduleOverlaps(value.acceptanceSchedule) ||
+      value.acceptanceSchedule.some((slot) => slot.start === slot.end) ||
+      (value.invitationAcceptance &&
+        (scheduleOverlaps(value.invitationAcceptance.acceptanceSchedule) ||
+          value.invitationAcceptance.acceptanceSchedule.some((slot) => slot.start === slot.end)))
+    ) {
+      setSection('Order acceptance');
+      setError(
+        t(
+          'Opening hours overlap or have identical start and end times. Please correct the periods in Order acceptance.',
+        ),
+      );
+      return;
+    }
+    if (
+      !Number.isInteger(value.serviceTargetSeconds) ||
+      value.serviceTargetSeconds < 5 ||
+      value.serviceTargetSeconds > 7200
+    ) {
+      setSection('Preparation estimates');
+      setError(t('Choose a service time between 0.1 and 120 minutes.'));
+      return;
+    }
+    setError('');
+    void save(value).then((ok) => {
+      setSaved(ok);
+      if (ok) applyBranding(value);
+    });
+  }
   return (
     <>
       <div className="page-title">
@@ -785,67 +807,75 @@ export function SettingsPanel({
               {t(key)}
             </button>
           ))}
-          {value.pickupDisplayEnabled && (
+          {(value.pickupDisplayEnabled || (value.pricesEnabled && value.promoCodesEnabled)) && (
             <>
               <h3>{t('Feature packages')}</h3>
-              <button
-                type="button"
-                className={section === 'Pickup display' ? 'active' : ''}
-                onClick={() => setSection('Pickup display')}
-              >
-                <Monitor size={18} />
-                {t('Pickup display')}
-              </button>
+              {value.pickupDisplayEnabled && (
+                <button
+                  type="button"
+                  className={section === 'Pickup display' ? 'active' : ''}
+                  onClick={() => setSection('Pickup display')}
+                >
+                  <Monitor size={18} />
+                  {t('Pickup display')}
+                </button>
+              )}
+              {value.pricesEnabled && value.promoCodesEnabled && (
+                <button
+                  type="button"
+                  className={section === 'Promo codes' ? 'active' : ''}
+                  onClick={() => setSection('Promo codes')}
+                >
+                  <TicketPercent size={18} />
+                  {t('Promo codes')}
+                </button>
+              )}
             </>
           )}
         </nav>
-        <form
-          key={section}
-          className={`panel settings-form ${section === 'Order acceptance' ? 'acceptance-settings' : ''}`}
-          id="venue-settings"
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            setSaved(false);
-            if (!e.currentTarget.reportValidity()) {
-              setError(t('Please check the highlighted fields.'));
-              return;
-            }
-            if (
-              scheduleOverlaps(value.acceptanceSchedule) ||
-              value.acceptanceSchedule.some((slot) => slot.start === slot.end)
-            ) {
-              setSection('Order acceptance');
-              setError(
-                t(
-                  'Opening hours overlap or have identical start and end times. Please correct the periods in Order acceptance.',
-                ),
-              );
-              return;
-            }
-            if (
-              !Number.isInteger(value.serviceTargetSeconds) ||
-              value.serviceTargetSeconds < 5 ||
-              value.serviceTargetSeconds > 7200
-            ) {
-              setSection('Preparation estimates');
-              setError(t('Choose a service time between 0.1 and 120 minutes.'));
-              return;
-            }
-            setError('');
-            void save(value).then((ok) => {
-              setSaved(ok);
-              if (ok) applyBranding(value);
-            });
+        {section === 'Promo codes' && value.pricesEnabled && value.promoCodesEnabled ? (
+          <section className="panel settings-form">
+            <h2>{t('Promo codes')}</h2>
+            <PromoManager currency={settings.currency} />
+          </section>
+        ) : (
+          <form
+            key={section}
+            className={`panel settings-form ${section === 'Order acceptance' ? 'acceptance-settings' : ''}`}
+            id="venue-settings"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveSettings(e.currentTarget);
+            }}
+          >
+            <h2>{t(section)}</h2>
+            <ErrorBox message={error} />
+            {content}
+          </form>
+        )}
+      </div>
+      {croppingLogo && (
+        <ImageCropper
+          file={croppingLogo.file}
+          busy={uploading}
+          error={error}
+          close={() => setCroppingLogo(undefined)}
+          original={() => void upload(croppingLogo.file, croppingLogo.key)}
+          save={(crop) => void upload(croppingLogo.file, croppingLogo.key, crop)}
+        />
+      )}
+      <div className="settings-save" role="region" aria-label={t('Save settings')}>
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || uploading}
+          onClick={() => {
+            const form = document.getElementById('venue-settings') as HTMLFormElement | null;
+            if (form) form.requestSubmit();
+            else saveSettings();
           }}
         >
-          <h2>{t(section)}</h2>
-          <ErrorBox message={error} />
-          {content}
-        </form>
-      </div>
-      <div className="settings-save" role="region" aria-label={t('Save settings')}>
-        <button form="venue-settings" className="primary" disabled={busy || uploading}>
           {saved && <Check size={17} />} {t(saved ? 'Saved' : 'Save settings')}
         </button>
         <span role="status">

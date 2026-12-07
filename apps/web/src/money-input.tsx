@@ -9,12 +9,14 @@ export function MoneyInput({
   currency,
   allowNegative = false,
   label,
+  maximum = 100000,
 }: {
   value: number;
   change: (value: number) => void;
   currency: string;
   allowNegative?: boolean;
   label: string;
+  maximum?: number;
 }) {
   const { locale, t } = useLocale();
   const scale = currencyScale(currency),
@@ -39,7 +41,7 @@ export function MoneyInput({
     const fraction = next.split(/[.,]/)[1];
     if (fraction !== undefined && (digits === 0 || fraction.length > digits)) return;
     const number = Number(next.replace(',', '.'));
-    if (Number.isFinite(number) && Math.abs(Math.round(number * scale)) > 100000) return;
+    if (Number.isFinite(number) && Math.abs(Math.round(number * scale)) > maximum) return;
     setText(next);
     if (next === '' || next === '-' || next === '.' || next === ',') return;
     if (Number.isFinite(number)) {

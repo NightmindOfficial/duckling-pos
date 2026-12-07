@@ -163,7 +163,7 @@ test('catalog editor, invitation greeting/count, numeric codes, receipts and pau
   await expect(oatSwitch).not.toBeChecked();
   await operations.getByRole('button', { name: 'Schließen', exact: true }).click();
   await operations.close();
-  await page.getByRole('button', { name: 'Invitations', exact: true }).click();
+  await page.getByRole('button', { name: 'Access', exact: true }).click();
   const form = page.locator('.invitation-form');
   await form.getByLabel('Invitation name', { exact: true }).fill('Service test');
   await form.getByLabel('Display name', { exact: true }).fill('Jörg');
@@ -193,13 +193,19 @@ test('catalog editor, invitation greeting/count, numeric codes, receipts and pau
   await picker.getByRole('button', { name: 'Add to order' }).click();
   await guest.locator('.desktop-basket').getByRole('button', { name: 'Review order' }).click();
   await settings(page, { isOpen: false });
+  await expect(guest.getByRole('dialog')).toHaveCount(0);
   await expect(
     guest
-      .getByRole('dialog')
+      .locator('.desktop-basket')
       .getByRole('heading', { name: 'The café is taking a break.', exact: true }),
   ).toBeVisible();
-  await expect(guest.getByRole('button', { name: 'Place order', exact: true })).toBeDisabled();
+  const reviewOrder = guest
+    .locator('.desktop-basket')
+    .getByRole('button', { name: 'Review order' });
+  await expect(reviewOrder).toBeDisabled();
   await settings(page, { isOpen: true });
+  await expect(reviewOrder).toBeEnabled();
+  await reviewOrder.click();
   await guest.getByRole('button', { name: 'Place order', exact: true }).click();
   await expect(guest).toHaveURL(/\/track#/);
   await expect(guest.locator('.pickup-code')).toHaveText('VIP-00');

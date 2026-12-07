@@ -158,7 +158,9 @@ export async function verify(directory, expected) {
         entry.path
           .split('/')
           .some((part) => ['..', '.git', 'node_modules', 'data'].includes(part)) ||
-        /(?:^|\/)\.env$|\.(db|sqlite)(?:-|$)/.test(entry.path)
+        /(?:^|\/)\.env$|\.(db|sqlite)(?:-|$)|\.(apk|aab|p12|keystore|jks)$|(?:^|\/)key\.properties$/.test(
+          entry.path,
+        )
       )
         throw new Error('Unsafe/private archive entry.');
       paths.add(entry.path);

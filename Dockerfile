@@ -1,7 +1,15 @@
 # syntax=docker/dockerfile:1
 ARG OPERATIONS_BUILD=source
-FROM --platform=$BUILDPLATFORM ghcr.io/cirruslabs/flutter:3.38.3 AS operations-source
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && update-ca-certificates && rm -rf /var/lib/apt/lists/*
+ARG FLUTTER_BUILD_PLATFORM=linux/amd64
+FROM --platform=$FLUTTER_BUILD_PLATFORM ubuntu:24.04 AS operations-source
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git unzip zip xz-utils libglu1-mesa libatomic1 && rm -rf /var/lib/apt/lists/*
+# Official SDK archive, pinned and verified. Only the build stage needs x64;
+# runtime images remain native on both amd64 and arm64.
+RUN curl --fail --location --retry 3 https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.1-stable.tar.xz -o /tmp/flutter.tar.xz \
+    && echo '4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678  /tmp/flutter.tar.xz' | sha256sum --check \
+    && tar -xJf /tmp/flutter.tar.xz -C /opt && rm /tmp/flutter.tar.xz \
+    && git config --global --add safe.directory /opt/flutter
+ENV PATH="/opt/flutter/bin:${PATH}"
 WORKDIR /build/apps/operations
 COPY apps/operations/pubspec.yaml apps/operations/pubspec.lock ./
 RUN flutter pub get --enforce-lockfile

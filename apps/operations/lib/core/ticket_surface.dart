@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'theme.dart';
 
 /// Slow amber pulse near a deadline, faster red pulse for critical/overdue tickets.

@@ -291,5 +291,6 @@
   "takeawayDiscountEnabled": false,
   "takeawayDiscountPercent": 1000,
   "pickupDisplayEnabled": true,
-  "autoRejectAfterMinutes": 0
+  "autoRejectAfterMinutes": 0,
+  "publicAccessEnabled": false
 }

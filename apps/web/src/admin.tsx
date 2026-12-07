@@ -1,3 +1,4 @@
+import { AppLogo, AppLoading } from './app-brand';
 import { useAdminUpdates, UpdateNotice } from './updates';
 import { HistoryOrders } from './order-history';
 import type { CSSProperties } from 'react';
@@ -11,7 +12,7 @@ import { Link } from 'react-router-dom';
 import {
   LayoutDashboard,
   Coffee,
-  Ticket,
+  Globe2,
   Users,
   Settings as SettingsIcon,
   History,
@@ -54,7 +55,6 @@ import {
 } from './lib';
 import {
   Brand,
-  Connection,
   DrinkArt,
   Empty,
   ErrorBox,
@@ -92,8 +92,13 @@ interface AdminData {
   invitations: Invitation[];
   dashboard: Dashboard;
 }
-const inputOf = ({ id: _, version: __, orderable: ___, ...product }: Product): ProductInput =>
-  product;
+const inputOf = ({
+  id: _,
+  version: __,
+  orderable: ___,
+  categoryUnavailable: ____,
+  ...product
+}: Product): ProductInput => product;
 const roleLabels: Record<string, string> = {
   admin: 'Administrator',
   barista: 'Barista',
@@ -102,8 +107,8 @@ const roleLabels: Record<string, string> = {
 export function Admin() {
   const { t, locale } = useLocale();
   const [tab, setTab] = useState(() =>
-      new URLSearchParams(location.search).get('tab') === 'Invitations'
-        ? 'Invitations'
+      ['Access', 'Invitations'].includes(new URLSearchParams(location.search).get('tab') ?? '')
+        ? 'Access'
         : 'Overview',
     ),
     [error, setError] = useState(''),
@@ -161,7 +166,7 @@ export function Admin() {
       dashboard,
     });
   });
-  const live = useLive(
+  useLive(
     (resource) => {
       if (resource !== 'orders') fullRefresh.current = true;
       void data.reload();
@@ -195,7 +200,7 @@ export function Admin() {
   const nav = [
     ['Overview', LayoutDashboard],
     ['Products', Coffee],
-    ['Invitations', Ticket],
+    ['Access', Globe2],
     ['Team', Users],
     ['Settings', SettingsIcon],
     ['History', History],
@@ -256,8 +261,7 @@ export function Admin() {
   return (
     <div className={`admin-layout ${tab === 'Settings' ? 'admin-settings' : ''}`}>
       <aside className="admin-sidebar">
-        <Brand />
-        <div className="workspace-label">{t('Administration')}</div>
+        <Brand appFallback />
         <nav>
           {nav.map(([name, Icon]) => (
             <button
@@ -293,6 +297,12 @@ export function Admin() {
             <LicenseButton />
             <span className="app-version">v{VERSION}</span>
           </div>
+          {value?.catalog.settings.logo && (
+            <div className="software-credit">
+              <AppLogo size={24} decorative />
+              <span>Duckling POS</span>
+            </div>
+          )}
           <Copyright />
         </div>
       </aside>
@@ -302,7 +312,6 @@ export function Admin() {
             {value?.catalog.settings.name ?? t('Administration')} <span>/</span> {t(tab)}
           </span>
           <div>
-            <Connection live={live} />
             <Language />
             <HoverAccount
               summary={
@@ -327,7 +336,7 @@ export function Admin() {
             {data.error && <Link to="/login">{t('Sign in')}</Link>}
           </ErrorBox>
           {!value ? (
-            <Empty title={t('Loading…')} />
+            <AppLoading />
           ) : (
             <>
               {tab === 'Overview' && (
@@ -378,6 +387,12 @@ export function Admin() {
                       {t('New product')}
                     </button>
                   </div>
+                  {!value.catalog.categories.length && (
+                    <div className="empty-category-notice" role="status">
+                      <strong>{t('Start with a category')}</strong>
+                      <p>{t('Create your first category below, then add products to it.')}</p>
+                    </div>
+                  )}
                   <section className="category-management">
                     <details open={!value.catalog.categories.length}>
                       <summary>
@@ -424,6 +439,22 @@ export function Admin() {
                                   {c.name}
                                   <Pencil size={15} />
                                 </button>
+                                <Switch
+                                  label={`${t('Available')}: ${c.name}`}
+                                  checked={c.available !== false}
+                                  disabled={busy}
+                                  change={(available) =>
+                                    void action(() =>
+                                      api.request(`/categories/${c.id}/availability`, {
+                                        method: 'POST',
+                                        body: JSON.stringify({
+                                          available,
+                                          expected: c.available !== false,
+                                        }),
+                                      }),
+                                    )
+                                  }
+                                />
                               </div>
                             </SortableItem>
                           ))}
@@ -676,17 +707,37 @@ export function Admin() {
                     ))}
                 </>
               )}
-              {tab === 'Invitations' && (
+              {tab === 'Access' && (
                 <>
                   <div className="page-title">
                     <div>
-                      <h1>{t('Invite your people.')}</h1>
+                      <h1>{t('Access')}</h1>
                       <p>
                         {t(
-                          'Guests need a link, not an account. Revoking an invitation stops new orders; existing tracking links still work.',
+                          'Choose who can open your menu. Personal invitation links work with either access mode.',
                         )}
                       </p>
                     </div>
+                  </div>
+                  <div className="panel public-access-panel">
+                    <div>
+                      <h2>{t('Public menu access')}</h2>
+                      <p>
+                        {t(
+                          'Allow guests to open the menu without an invitation. Guest ordering must also be enabled to place orders.',
+                        )}
+                      </p>
+                    </div>
+                    <Switch
+                      label={t('Public menu access')}
+                      checked={value.catalog.settings.publicAccessEnabled ?? false}
+                      disabled={busy}
+                      change={(enabled) =>
+                        void action(() =>
+                          api.settings({ ...value.catalog.settings, publicAccessEnabled: enabled }),
+                        )
+                      }
+                    />
                   </div>
                   <InvitationForm
                     phraseMode={value.catalog.settings.pickup.mode === 'phrases'}
@@ -725,7 +776,7 @@ export function Admin() {
                         {value.invitations.map((invite) => (
                           <tr key={invite.id}>
                             <td>
-                              <Ticket size={17} />
+                              <Globe2 size={18} />
                               {invite.label}
                             </td>
                             <td>{invite.displayName || '—'}</td>
@@ -971,6 +1022,7 @@ export function Admin() {
                 ...inputOf(contextMenu.product),
                 name: contextMenu.product.name.slice(0, 100) + t(' (copy)'),
                 archived: false,
+                available: false,
                 sort: Math.max(-1, ...(value?.catalog.products ?? []).map((p) => p.sort)) + 1,
                 groups: contextMenu.product.groups.map((g) => ({
                   ...g,

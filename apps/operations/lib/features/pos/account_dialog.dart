@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/accessible_controls.dart';
+
 import '../../core/api.dart';
 import '../../core/l10n.dart';
 import '../../core/pin_fields.dart';
@@ -167,7 +170,7 @@ class _AccountDialogState extends State<AccountDialog> {
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        SegmentedButton<String>(
+                        SingleChoiceSegments<String>(
                           segments: [
                             ButtonSegment(
                               value: 'password',

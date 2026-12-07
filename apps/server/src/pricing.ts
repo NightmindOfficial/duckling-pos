@@ -1,4 +1,10 @@
-import type { AppliedDiscount, DiscountInput, Order, OrderItem } from '@duckling/contracts';
+import {
+  priceBasket,
+  type AppliedDiscount,
+  type DiscountInput,
+  type Order,
+  type OrderItem,
+} from '@duckling/contracts';
 import { requireThat } from './errors.js';
 
 export function discountAmount(base: number, input: DiscountInput): number {
@@ -30,22 +36,25 @@ export const lineTotal = (item: OrderItem) =>
 
 /** Repricing uses the saved policy, so later settings changes cannot rewrite an order. */
 export function repriceOrder(order: Order) {
-  let total = order.items.reduce((sum, item) => sum + lineTotal(item), 0);
-  const discounts: AppliedDiscount[] = [];
-  if (order.pricesEnabled && order.takeawayDiscountPercent) {
-    const discount = appliedDiscount(
-      total,
-      { type: 'percent', value: order.takeawayDiscountPercent, description: '' },
-      'takeaway',
-    );
-    discounts.push(discount);
-    total -= discount.amount;
-  }
-  if (order.pricesEnabled && order.discount) {
-    const discount = appliedDiscount(total, order.discount);
-    discounts.push(discount);
-    total -= discount.amount;
-  }
-  order.total = total;
-  order.discounts = discounts;
+  if (order.discount) discountAmount(0, order.discount);
+  const result = priceBasket(
+    order.items,
+    order.pricesEnabled ? (order.promos ?? (order.promo ? [order.promo] : [])) : undefined,
+    order.pricesEnabled ? order.takeawayDiscountPercent : 0,
+    order.pricesEnabled ? order.discount : undefined,
+    order.methodDiscountMode ?? 'takeaway',
+    order.serviceMode,
+  );
+  requireThat(
+    result.promoValid,
+    409,
+    'PROMO_CART_CHANGED',
+    result.problems[0]?.reason ?? 'This promo code does not apply to this basket.',
+  );
+  order.items.forEach((item, i) => {
+    item.discount = result.itemDiscounts[i];
+  });
+  order.total = result.total;
+  order.discounts = result.discounts;
+  return result;
 }

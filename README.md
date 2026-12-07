@@ -7,7 +7,7 @@ Self-hosted ordering for cafés and home coffee bars.
 Take orders at the counter or through a guest link, prepare them at the bar, and let guests follow their order in the browser.
 
 [![License: Source-available](https://img.shields.io/badge/license-Source--available-176b53)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0-176b53)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.0--rc.1-176b53)](CHANGELOG.md)
 [![Release downloads](https://img.shields.io/github/downloads/NightmindOfficial/duckling-pos/total?label=release%20downloads&color=176b53)](https://github.com/NightmindOfficial/duckling-pos/releases)
 [![Docker](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white)](docs/operations.md)
 [![Flutter](https://img.shields.io/badge/Operations-Flutter%20%2F%20BLoC-02569B?logo=flutter)](apps/operations)
@@ -32,7 +32,7 @@ _An example café in Duckling POS. Your name, logo, colours and menu are configu
 
 You need **Docker with Compose v2** and a current browser. Images support Intel/AMD and ARM64 hosts. One installation serves one café and its preparation queue; your data stays on your Docker host.
 
-1. Open [**Releases**](https://github.com/NightmindOfficial/duckling-pos/releases) and download **`duckling-pos-1.0.0-deployment.zip`** from the release's assets.
+1. Open [**Releases**](https://github.com/NightmindOfficial/duckling-pos/releases) and download **`duckling-pos-1.1.0-rc.1-deployment.zip`** from the release's assets.
 2. Extract it into a permanent folder. The download includes the ready-to-use Docker configuration.
 3. Choose a setup below. Copy `.env.example` to `.env` once; keep your own `.env` for later updates.
 
@@ -81,12 +81,14 @@ Using an existing reverse proxy or tunnel? Follow the [hosting guide](docs/opera
 ## First setup
 
 1. **Add your café details.** In administration, open **Settings → Business details** for your café name and logos, then **Appearance** for colours and screen layouts.
-2. **Set up the menu.** Edit the starter products under **Products**. Add options, photos, availability periods and quantity limits as needed.
+2. **Set up the menu.** New installations have an empty menu. Under **Products**, create a category first, then add products, options and photos.
 3. **Choose how to accept orders.** **Settings → Order acceptance** supports manual acceptance, automatic acceptance and schedules.
 4. **Open the POS.** Use **New order** for counter orders, **Orders** to accept guest requests, and **Kitchen** to prepare and hand over orders.
-5. **Invite your guests.** Create an invitation under **Invitations** and share its link. Guests get their own tracking link after ordering.
+5. **Choose guest access.** Under **Access**, create personalized invitation links or enable public menu access. Switch on guest ordering when you are ready. Each guest gets a tracking link after ordering.
 
-Under **Settings → Feature packages**, enable prices, for-here/takeaway choices or the pickup display when you need them. Prices are off by default. Interfaces are available in English and German.
+Under **Settings → Feature packages**, enable prices, for-here/takeaway choices or the pickup display when you need them. All packages are off on new installations. Interfaces are available in English and German.
+
+**Android POS:** the native app includes counter orders, orders, kitchen and the optional pickup display. Enter your server's HTTPS address, then use your existing staff login or PIN. [Android builds and Play Console setup](docs/android.md).
 
 ```mermaid
 flowchart LR
@@ -186,14 +188,14 @@ Keep the same project name, data volume and `.env`. Reload open browser tabs aft
 <details>
 <summary><strong>Payments, receipts and printers</strong></summary>
 
-Version 1.0.0 handles ordering, preparation and pickup. It does not process payments or provide fiscal cash-register functions. Receipts are printable order confirmations; direct thermal-printer integration is not included.
+Version 1.1.0-rc.1 handles ordering, preparation and pickup. It does not process payments or provide fiscal cash-register functions. Receipts are printable order confirmations; direct thermal-printer integration is not included.
 
 </details>
 
 <details>
 <summary><strong>Devices and connectivity</strong></summary>
 
-POS, kitchen, guest ordering and pickup displays run in the browser. Native Android and iOS apps are not part of this release.
+POS, kitchen, guest ordering and pickup displays run in the browser. The native Android app includes the complete POS; administration and guest ordering remain browser-based. An iOS app is not included.
 
 Devices need a connection to your server. Guests and staff can use phones, tablets or computers over HTTPS. For operation during an Internet outage, make sure your café devices can still reach the server through the configured hostname; see the [network setup](docs/operations.md#https-with-caddy).
 
@@ -214,7 +216,7 @@ Devices need a connection to your server. Guests and staff can use phones, table
 <details>
 <summary><strong>Run from a checkout</strong></summary>
 
-Use Node.js 26, npm and Flutter 3.38.3 / Dart 3.10.1.
+Use Node.js 26, npm and Flutter 3.50.1 / Dart 3.14.0.
 
 ```sh
 npm ci
@@ -229,7 +231,11 @@ cd ../..
 npm run dev
 ```
 
-Open [localhost:5173](http://localhost:5173). React and the backend reload during development. Rebuild Flutter after changing the operations app. The root `.env.example` is for source development; release downloads have their own Docker environment template.
+Open [localhost:5173](http://localhost:5173). React and the backend reload during development. After changing the Flutter POS, run `npm run build:pos` and reload its browser tab. The root `.env.example` is for source development; release downloads have their own Docker environment template.
+
+For testing on a tablet on the same network, run `PUBLIC_ORIGIN=http://<computer-LAN-IP>:5173 npm run dev:lan` in Bash and open that address on the tablet. Keep this development server on your trusted local network.
+
+For native Android testing, start a tablet emulator in Android Studio and run `npm run dev:android` alongside `npm run dev`. The app uses `http://10.0.2.2:5173` to reach the development server. An optional `FLUTTER_ROOT` in the ignored `.env.local` selects a project-specific SDK. See the [Android guide](docs/android.md) for emulator setup and local AAB builds.
 
 </details>
 

@@ -1,7 +1,12 @@
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
+
 import 'client.dart';
 import 'models.dart';
+import 'backend.dart';
+
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 class ApiException implements Exception {
   final int status;
@@ -19,8 +24,11 @@ class DucklingApi {
   final Uri base;
   final http.Client _client;
   DucklingApi({Uri? base, http.Client? client})
-    : base = base ?? Uri.base.resolve('/api/v1/'),
-      _client = client ?? platformClient();
+    : base = base ?? backendOrigin.resolve('/api/v1/'),
+      _client =
+          client ?? platformClient(base ?? backendOrigin.resolve('/api/v1/'));
+
+  WebSocketChannel connectEvents(Uri uri) => platformSocket(uri, _client);
 
   Future<dynamic> request(
     String path, {
@@ -71,6 +79,7 @@ class DucklingApi {
   }
 
   Future<Session> session() async => Session.fromJson(await request('session'));
+  Future<void> forgetLocalSession() => forgetSession(_client);
   Future<String> legalDocument(String document) async {
     final filename = document == 'notice' ? 'notice' : 'license';
     final response = await _client
@@ -94,6 +103,12 @@ class DucklingApi {
     method: 'POST',
     body: {'version': product.version, 'available': available},
   );
+  Future<void> categoryAvailability(Category category, bool available) async =>
+      request(
+        'categories/${category.id}/availability',
+        method: 'POST',
+        body: {'available': available, 'expected': category.available != false},
+      );
   Future<void> optionAvailability(
     Product product,
     String optionId,
@@ -159,6 +174,15 @@ class DucklingApi {
     body: {'username': username, 'password': password},
   );
   Future<void> logout() async => request('logout', method: 'POST');
+  Future<Uri> orderLink(String id, {bool receipt = false}) async {
+    final response = await request(
+      'orders/${Uri.encodeComponent(id)}/tracking',
+    );
+    return base
+        .resolve('../../${receipt ? 'receipt' : 'track'}')
+        .replace(fragment: response['token'] as String);
+  }
+
   Future<void> pair(String code) async =>
       request('displays/redeem', method: 'POST', body: {'code': code});
   void close() => _client.close();

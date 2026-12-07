@@ -1,3 +1,4 @@
+import { AppLoading } from './app-brand';
 import { useEffect, useRef, useState, type ReactNode, type FormEvent } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw, Search } from 'lucide-react';
 import type { HistoryPage, HistoryQuery, Order, Settings } from '@duckling/contracts';
@@ -176,7 +177,7 @@ export function HistoryOrders({
               table(data.items)
             )
           ) : (
-            <p role="status">{t('Loading…')}</p>
+            <AppLoading />
           )}
         </div>
         <div className="history-pagination">

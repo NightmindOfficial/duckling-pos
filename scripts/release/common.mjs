@@ -68,7 +68,7 @@ export function ships(path) {
     /\.md$/.test(path)
   )
     return false;
-  return /^(apps\/|packages\/|deploy\/|Dockerfile$|compose[^/]*\.yaml$|package(-lock)?\.json$|scripts\/source\.mjs$|scripts\/release\/common\.mjs$|LICENSE$|NOTICE$)/.test(
+  return /^(apps\/|packages\/|assets\/branding\/|scripts\/branding\.mjs$|deploy\/|Dockerfile$|compose[^/]*\.yaml$|package(-lock)?\.json$|scripts\/source\.mjs$|scripts\/release\/common\.mjs$|LICENSE$|NOTICE$)/.test(
     path,
   );
 }

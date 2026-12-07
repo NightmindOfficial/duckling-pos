@@ -2,6 +2,41 @@
 
 All components share one semantic product version.
 
+## [1.1.0-rc.1] - 2026-12-04
+
+### Changed
+
+- Add the application mark to launcher icons, POS/admin fallbacks, favicons and software updates while keeping guest venue branding and receipts independent.
+- Play the supplied staff intro once at startup and use the looping loading animation, with reduced-motion and offline native fallbacks.
+- Preselect visible guest product promos when they can be combined with the existing selection, retaining explicit opt-out.
+- Fix Test order cancellations by deriving allowed reason codes from the shared preset definitions.
+- Scope promo codes to whole categories, including future products; show guest category badges and retain POS card indicators. Preserve order eligibility snapshots.
+- Preserve mandatory automatic codes when manual codes conflict, identify the code that prevents combination, and distinguish free products from missing eligible products.
+- Reduce the guest cart promo section's padding, typography and visual nesting while retaining readable conditions and progress indicators.
+- Redeem guest promo codes in the cart, show product-specific savings and minimum-spend progress, and retain method-incompatible codes without blocking checkout. Only effective codes consume redemptions or appear on receipts.
+- Optionally advertise offers on guest product cards or apply them automatically when eligible. Automatic codes cannot be removed and are enforced by the server; visibility and automatic application default to off.
+- Show order-method discounts in the guest cart, clear closed guest carts and reset POS codes when the last position is removed.
+- Hide public acceptance controls when public access is disabled, add Mon–Thu periods and the Test order cancellation reason, and correct opening-hours help to refer to the header.
+- Keep POS displays awake with a per-device switch under Operations controls; add mobile administration access and explicit rejection confirmation.
+- Change the native app's server from the account menu or Operations controls, with a prefilled address, connection check and cancellation that preserves the current session and basket.
+- Pause whole categories without changing individual product settings. Product duplicates start unavailable, and staff sessions expire after 12 hours.
+- Configure public and invitation acceptance rules with explicit audience cards and shared-rule controls. Guest-menu orders follow these rules even with a signed-in team account; direct POS orders remain barista-confirmed. Use recorded preparation averages as a service-time reference.
+- Manage promo codes in their own settings section, with fixed/percentage discounts, caps, redemption/date limits, product/invitation/method scopes and per-code combination controls. Multiple codes apply in selection order before configurable dine-in/takeaway and manual discounts; cancelled/rejected orders release their redemptions.
+- Select POS promo codes from an eligibility-aware dropdown beside manual discounts. Product-specific offers have a percent indicator and default-on automatic application in the product configurator; invalid codes explain their exact restriction. Existing single-code orders and redemption counts are preserved.
+- Simplify POS basket wording and remove the guest menu's live indicator while retaining live tracking and operations status.
+- Configure shared-link preview titles and descriptions in business settings, with server-rendered metadata for chat crawlers.
+- Prioritize tablet POS layouts while keeping portrait phones usable, including wider search controls and a full-screen mobile cart.
+- Use local Android emulators for development; debug builds permit loopback HTTP connections. Android bundles are built locally on request, with no APK/AAB uploads to GitHub.
+
+- New installations start with an empty menu, guest ordering disabled and all feature packages switched off. Existing settings and menus are preserved.
+- The Access page supports optional public menu access alongside personalized invitation links. Closing guest ordering also blocks cart additions and review.
+- Crop business logos, including SVGs, and improve administration typography and first-category guidance.
+- Add the native Android POS app (`dev.nightmind.ducklingpos`) with server selection, encrypted sessions, live updates, sounds and the complete operations interface.
+- Update the Flutter toolchain to 3.50.1 / Dart 3.14.0 and incorporate the reviewed dependency updates.
+- Version bumps update workspace metadata without rewriting third-party lockfile entries, integrity values or SDK constraints.
+- PIN sign-in is locked per IP for 24 hours after five failed attempts, including concurrent requests; password sign-in remains available.
+- Improve iPad audio activation and recovery, isolate product-dialog scrolling and add shortcuts for POS builds and LAN testing.
+
 ## [1.0.0] - 2026-12-02
 
 ### Changed

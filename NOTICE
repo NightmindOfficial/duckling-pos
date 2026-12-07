@@ -7,12 +7,12 @@ independent license, GitHub's applicable terms or mandatory law permits them.
 Earlier grants, including AGPL-3.0-only for earlier copies, remain unaffected.
 
 This application uses open-source dependencies including Flutter, Dart, bloc,
-Fastify, React, SQLite, Drizzle and TypeBox, and their dependencies.
+Fastify, React, SQLite, Drizzle, TypeBox, wakelock_plus and their dependencies.
 These components retain their own licenses; the project license does not replace
 or restrict those grants. This includes LGPL-licensed native components bundled
 with sharp/libvips and their applicable modification/replacement rights.
 Their notices remain with the distributed packages. Flutter-generated NOTICES
-are included in the operations web build. The bundled source archive includes
+are included in the operations web and Android builds. The bundled source archive includes
 dependency manifests and lockfiles.
 
 Bundled fonts: Roboto (Apache-2.0) and Lora (SIL Open Font License 1.1).

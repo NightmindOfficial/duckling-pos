@@ -27,15 +27,17 @@ export class Store {
     this.sqlite.exec(
       'CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)',
     );
+    const existingSchema = !!this.sqlite
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN ('migrations','sqlite_sequence') LIMIT 1",
+      )
+      .get();
     const migrationDir = fileURLToPath(new URL('../migrations/', import.meta.url));
     for (const name of readdirSync(migrationDir)
       .filter((n) => n.endsWith('.sql'))
       .sort()) {
       if (this.sqlite.prepare('SELECT name FROM migrations WHERE name=?').get(name)) continue;
-      if (
-        this.sqlite.prepare('SELECT count(*) AS n FROM migrations').get() &&
-        (this.sqlite.prepare('SELECT count(*) AS n FROM migrations').get() as { n: number }).n > 0
-      ) {
+      if (existingSchema) {
         mkdirSync(path.join(this.dir, 'backups'), { recursive: true });
         await this.sqlite.backup(path.join(this.dir, 'backups', `before-${name}-${Date.now()}.db`));
       }
@@ -81,6 +83,10 @@ export class Store {
     return {
       ...defaultSettings,
       ...saved,
+      // Older installations had these enabled before they became opt-in.
+      // Fresh stores persist the new false values explicitly.
+      pickupDisplayEnabled: saved.pickupDisplayEnabled ?? true,
+      isOpen: saved.isOpen ?? true,
       acceptanceMode: saved.acceptanceMode ?? (saved.autoAccept ? 'always' : 'manual'),
       acceptanceSchedule: (saved.acceptanceSchedule ?? [])
         .map((slot: any) => ({

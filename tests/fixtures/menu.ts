@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ProductInput } from '@duckling/contracts';
-import type { Store } from './db.js';
+import type { Store } from '../../apps/server/src/db.js';
 
 export function seed(store: Store) {
   if (store.products().length) return;

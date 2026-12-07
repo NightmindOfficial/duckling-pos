@@ -8,6 +8,56 @@ import { metadata, policy } from '../metadata.mjs';
 import { digest } from '../package.mjs';
 import { publishDraft, publishImages, main } from '../publish.mjs';
 import { GitHub } from '../github.mjs';
+import { versionedContent } from '../version-files.mjs';
+
+test('version bumps preserve third-party versions, tarball URLs, integrity hashes and SDK constraints', () => {
+  const dependency = {
+    version: '1.0.0',
+    resolved: 'https://registry.npmjs.org/example/-/example-1.0.0.tgz',
+    integrity: 'unchanged-1.0.0',
+  };
+  const input = {
+    version: '1.0.0',
+    packages: {
+      '': { version: '1.0.0', devDependencies: { example: '^1.0.0' } },
+      'apps/server': {
+        version: '1.0.0',
+        dependencies: { '@duckling/contracts': '1.0.0', '@fastify/static': '^11.0.0' },
+      },
+      'node_modules/example': dependency,
+    },
+  };
+  const lock = JSON.parse(
+    versionedContent('package-lock.json', JSON.stringify(input), '1.0.0', '1.1.0-rc.1'),
+  );
+  assert.equal(lock.version, '1.1.0-rc.1');
+  assert.equal(lock.packages['apps/server'].dependencies['@duckling/contracts'], '1.1.0-rc.1');
+  assert.equal(lock.packages['apps/server'].dependencies['@fastify/static'], '^11.0.0');
+  assert.deepEqual(lock.packages['node_modules/example'], dependency);
+  assert.deepEqual(lock.packages[''].devDependencies, input.packages[''].devDependencies);
+  const manifest = JSON.parse(
+    versionedContent(
+      'apps/server/package.json',
+      JSON.stringify({ version: '1.0.0', dependencies: { example: '^1.0.0' } }),
+      '1.0.0',
+      '1.1.0-rc.1',
+    ),
+  );
+  assert.equal(manifest.dependencies.example, '^1.0.0');
+  assert.equal(
+    versionedContent(
+      'apps/operations/pubspec.yaml',
+      'version: 1.0.0+22\nenvironment:\n  sdk: ^1.0.0\n',
+      '1.0.0',
+      '1.1.0-rc.1',
+    ),
+    'version: 1.1.0-rc.1+23\nenvironment:\n  sdk: ^1.0.0\n',
+  );
+  assert.equal(
+    versionedContent('README.md', 'badge/version-1.0.0-green 11.0.0', '1.0.0', '1.1.0-rc.1'),
+    'badge/version-1.1.0--rc.1-green 11.0.0',
+  );
+});
 
 test('semantic versions order numeric prereleases correctly and reject ambiguous versions', () => {
   const ordered = [

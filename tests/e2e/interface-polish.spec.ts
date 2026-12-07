@@ -452,7 +452,7 @@ test('product previews, method restrictions and tracker settings save through th
   await expect(page.getByRole('switch', { name: 'POS discounts', exact: true })).toBeDisabled();
   await page.getByRole('switch', { name: 'Prices', exact: true }).check();
   await page.getByRole('switch', { name: 'POS discounts', exact: true }).check();
-  await page.getByRole('switch', { name: 'Automatic takeaway discount', exact: true }).check();
+  await page.getByRole('switch', { name: 'Automatic order-method discount', exact: true }).check();
   await page.getByRole('button', { name: 'Appearance', exact: true }).click();
   await page.getByRole('button', { name: 'Guest ordering interface', exact: true }).click();
   await page
@@ -1086,7 +1086,7 @@ test('mobile cards keep overlay gaps, omit method chips, use one basket heading 
   await expect(cart.getByRole('heading', { name: /Your order/ })).toHaveCount(1);
   await expect(cart.locator('.service-mode-badge')).toBeVisible();
   await guest.screenshot({ path: 'test-results/mobile-basket-spacing.png' });
-  const { id, version, orderable, ...input } = item;
+  const { id, version, orderable, categoryUnavailable, ...input } = item;
   expect(
     (
       await page.request.put(`/api/v1/admin/products/${id}`, {
@@ -1232,7 +1232,7 @@ test('only image hover expands property labels and POS explains unavailable bask
     .first()
     .click();
   await ops.getByRole('button', { name: 'Add to order', exact: true }).click();
-  const { id, version, orderable, ...input } = item;
+  const { id, version, orderable, categoryUnavailable, ...input } = item;
   await page.request.put(`/api/v1/admin/products/${id}`, {
     headers,
     data: { ...input, available: false },

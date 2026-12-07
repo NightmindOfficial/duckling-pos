@@ -1,5 +1,6 @@
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 import { DomainError, requireThat } from './errors.js';
+import type { ImageCrop } from './product-image.js';
 
 const tags = new Set(
   'svg g path circle ellipse rect line polyline polygon defs linearGradient radialGradient stop clipPath mask pattern use symbol title desc text tspan'.split(
@@ -74,4 +75,38 @@ export function sanitizeLogo(bytes: Buffer): { extension: string; bytes: Buffer 
     if (error instanceof DomainError) throw error;
     throw new DomainError(400, 'INVALID_IMAGE', 'Use a valid SVG, PNG, JPEG or WebP image.');
   }
+}
+
+export function cropSvgLogo(bytes: Buffer, crop: ImageCrop): Buffer {
+  const doc = new DOMParser().parseFromString(bytes.toString('utf8'), 'image/svg+xml');
+  const root = doc.documentElement!;
+  const viewBox = root
+    .getAttribute('viewBox')
+    ?.trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  const [x, y, width, height] =
+    viewBox?.length === 4
+      ? viewBox
+      : [
+          0,
+          0,
+          Number.parseFloat(root.getAttribute('width') ?? ''),
+          Number.parseFloat(root.getAttribute('height') ?? ''),
+        ];
+  requireThat(
+    [x, y, width, height].every(Number.isFinite) && width > 0 && height > 0,
+    400,
+    'INVALID_CROP',
+    'This SVG needs a viewBox or dimensions before cropping.',
+  );
+  const w = (width * crop.width) / 100,
+    h = (height * crop.height) / 100;
+  root.setAttribute(
+    'viewBox',
+    `${x + (width * crop.x) / 100} ${y + (height * crop.y) / 100} ${w} ${h}`,
+  );
+  root.setAttribute('width', String(w));
+  root.setAttribute('height', String(h));
+  return Buffer.from(new XMLSerializer().serializeToString(root));
 }

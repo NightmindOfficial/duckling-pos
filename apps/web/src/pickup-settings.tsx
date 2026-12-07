@@ -105,7 +105,7 @@ export function PickupSettings({
               'An invitation-specific prefix overrides the guest prefix, which overrides the global default.',
             )}
           </p>
-          <a href="/admin?tab=Invitations" target="_blank" rel="noopener noreferrer">
+          <a href="/admin?tab=Access" target="_blank" rel="noopener noreferrer">
             {t('Edit invitation prefixes')}
           </a>
           <div className="numbering-preview">

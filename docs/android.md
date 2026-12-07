@@ -1,0 +1,92 @@
+# Android POS
+
+The Android app connects to your own Duckling POS server. It includes the complete operations interface: counter orders, orders, kitchen and, when enabled, the pickup display. Administration and guest ordering open in the browser.
+
+- Application ID: `dev.nightmind.ducklingpos`.
+- Display name: **Duckling POS**.
+- Android 7.0 / API 24 or newer; targets Android 16 / API 36.
+- Enter the server's HTTPS origin, for example `https://pos.example.com`, without `/operations/`.
+- Sign in with an existing staff account or six-digit PIN. Initial owner setup happens in the browser.
+- The session is encrypted on the device and scoped to the selected server. Sign out to change servers. The POS cart is cleared when switching servers.
+- The app needs an active connection. Notifications and order sounds run while the POS is open; background push notifications are not included.
+- Receipts and tracking open with a link scoped to that order. Administration uses a separate browser login; the app never copies your staff session into the browser.
+
+## Test on an emulator
+
+The POS is designed for tablets, with phone portrait supported as well. Landscape tablets keep the menu and cart next to each other. Narrow windows and portrait tablets open the cart separately; phones use a full-screen cart with a close button.
+
+Use Flutter **3.50.1**, Android Studio with the Android SDK, and Java 21 or newer supported by Gradle. Select that Flutter SDK in your IDE and put its `bin` directory on your terminal's PATH. No upload key or signed release bundle is needed for everyday testing.
+
+Alternatively, put `FLUTTER_ROOT=/path/to/flutter-3.50.1` in the ignored root `.env.local`. The npm Flutter commands use that SDK without changing your global installation. Optional `ANDROID_HOME`, `ANDROID_SDK_ROOT` and `JAVA_HOME` entries select the Android SDK and JDK for this checkout too; these local entries override global environment values for the Flutter process only.
+
+In Android Studio's **Device Manager**, create a Pixel Tablet and a portrait phone, for example Pixel 8. The local development setup uses profiles named `Duckling_Tablet` and `Duckling_Phone`. Android 16 / API 36 is suitable for both. Start either profile in Device Manager or with `npm run android:emulator -- Duckling_Tablet`.
+
+From the repository root, keep the backend and browser frontend running:
+
+```sh
+npm run dev
+```
+
+Complete the owner setup at `http://localhost:5173` if needed. In a second terminal:
+
+```sh
+npm run dev:android
+```
+
+Choose the Android emulator if Flutter offers several devices. Alternatively, find its ID with `npm run android:devices` and run `npm run dev:android -- -d emulator-5554`, replacing the ID as needed. Flutter's `r` hot reload updates the running native app; `R` restarts it. Backend edits continue to reload through `npm run dev`.
+
+The app's debug connection screen suggests **`http://10.0.2.2:5173`**. This points to your computer's localhost from the emulator. Connect, then sign in with your normal development staff account. Release builds accept HTTPS only; debug builds additionally allow HTTP on `10.0.2.2`, `localhost` and loopback IPs. Production café data is separate from the local development database.
+
+To change an already configured address, choose **Account → Change server** or **Controls → Change server** in the native app. The current address is prefilled. The new server is checked before switching; a failed check or cancellation keeps the current connection and basket. A successful change to a different server signs out, clears that device's unsent basket and opens the new server's login. Resolve any checkout awaiting confirmation before switching. Choosing the same address preserves the session and basket. Browser POS uses the website's address instead.
+
+CI compiles the debug app to catch Android build failures. It does not upload APKs or AABs to GitHub artifacts or Releases. Local app binaries and signing files are excluded from Git, Docker contexts and source archives.
+
+### Slow emulators on Windows
+
+Check Android Studio's Device Manager: use an **x86_64** image, enable graphics acceleration, allocate 3–4 GB RAM and four CPU cores, and run one emulator at a time. Reducing the tablet render resolution to 1920×1200 at 240 dpi preserves its tablet layout while drawing fewer pixels. After changing graphics settings, perform a cold boot; an old snapshot can preserve a broken state. Do not wipe device data as a first step.
+
+The Android SDK's `emulator -accel-check` should report WHPX as installed and usable. Keep Windows' page file system-managed. Forced Vulkan/GLDirectMem overrides in the user-wide `.android/advancedFeatures.ini` can also interfere with driver selection. Keep a backup before changing these local settings. See [Android's acceleration guide](https://developer.android.com/studio/run/emulator-acceleration) and [troubleshooting guide](https://developer.android.com/studio/run/emulator-troubleshooting).
+
+The local **Duckling_Tablet_Lite** and **Duckling_Phone_Lite** profiles use the installed Google ATD image to reduce bundled apps and background services. These profiles are local development conveniences, not repository files. Start one with:
+
+```sh
+npm run android:emulator -- Duckling_Tablet_Lite
+npm run dev:android
+```
+
+ATDs are stripped-down test devices; they do not represent the complete Android system UI or all system interactions. Use a normal emulator or a real device for system-level behavior. If a normal emulator still shows Android system ANRs before opening the app, compare these lightweight profiles and check the graphics driver/Windows virtualization combination. Those system errors are independent of the POS server.
+
+## Release signing
+
+Keep the upload keystore and its password backed up privately. They are excluded from Git, Docker contexts and source archives. Never replace a key that has already been registered in Play Console.
+
+If you do not already have an upload key, create one once:
+
+```sh
+keytool -genkeypair -v -keystore duckling-upload.p12 -storetype PKCS12 -alias upload -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Create the ignored file `apps/operations/android/key.properties`:
+
+```properties
+storeFile=/absolute/path/to/duckling-upload.p12
+storePassword=your-private-password
+keyAlias=upload
+keyPassword=your-private-password
+```
+
+On Windows, use forward slashes in `storeFile`. For a new Android release, build the AAB explicitly on your computer, from the repository root:
+
+```sh
+npm run build:android:bundle
+```
+
+The bundle is at `apps/operations/build/app/outputs/bundle/release/app-release.aab`. Release builds require the upload key and never fall back to a debug key. Each Play upload needs a higher build number after `+` in `pubspec.yaml`. Building or releasing the Docker app never triggers an AAB build or Play upload.
+
+## Play Console
+
+Create **Duckling POS** as an app, choose your languages and use Google Play App Signing. Upload the signed AAB to **Internal testing** first. The package ID is fixed by the bundle and cannot be changed after publishing.
+
+Before a production submission, complete the store listing, screenshots, privacy policy, Data safety, content rating and reviewer access instructions. Describe the data your configured café server actually handles; this app sends staff credentials and orders to that server. No advertising or analytics service is bundled. Play Console will show any account-specific testing requirements.
+
+Upload that local AAB manually to Play Console. Screenshots, listing changes and Play release notes are maintained there; none are attached to a GitHub Release. Google Play's Developer Publishing API can automate these operations later with separately configured credentials and an explicit publishing command. No Play credentials, automatic uploads, rollout changes or screenshot replacements are configured in this repository.

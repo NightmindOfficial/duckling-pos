@@ -1,6 +1,6 @@
 {
   "name": "duckling-pos",
-  "version": "1.0.0",
+  "version": "1.1.0-rc.1",
   "private": true,
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
@@ -15,6 +15,13 @@
   "scripts": {
     "predev": "npm run build -w @duckling/contracts",
     "dev": "concurrently -k -n server,web \"npm run dev -w @duckling/server\" \"npm run dev -w @duckling/web\"",
+    "predev:lan": "npm run build -w @duckling/contracts",
+    "dev:lan": "concurrently -k -n server,web \"npm run dev -w @duckling/server\" \"npm exec -w @duckling/web -- vite --host 0.0.0.0\"",
+    "build:pos": "node scripts/flutter.mjs build web --release --base-href /operations/ --no-web-resources-cdn --pwa-strategy=none",
+    "dev:android": "node scripts/flutter.mjs run",
+    "android:emulator": "node scripts/flutter.mjs emulators --launch",
+    "android:devices": "node scripts/flutter.mjs devices",
+    "build:android:bundle": "node scripts/flutter.mjs build appbundle --release",
     "build": "npm run build -w @duckling/contracts && npm run build -w @duckling/web && npm run build -w @duckling/server",
     "pretest": "npm run build -w @duckling/contracts",
     "test": "npm run test -w @duckling/server && npm run test -w @duckling/web",

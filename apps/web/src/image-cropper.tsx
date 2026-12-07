@@ -10,6 +10,7 @@ export function ImageCropper({
   error,
   save,
   close,
+  original,
 }: {
   file?: File;
   source?: string;
@@ -17,6 +18,7 @@ export function ImageCropper({
   error: string;
   save: (crop: Area) => void;
   close: () => void;
+  original?: () => void;
 }) {
   const { t } = useLocale();
   const url = useMemo(() => (file ? URL.createObjectURL(file) : source!), [file, source]);
@@ -28,7 +30,8 @@ export function ImageCropper({
   );
   const [crop, setCrop] = useState({ x: 0, y: 0 }),
     [zoom, setZoom] = useState(1),
-    [aspect, setAspect] = useState(4 / 3),
+    [aspect, setAspect] = useState(original ? 0 : 4 / 3),
+    [naturalAspect, setNaturalAspect] = useState(1),
     [area, setArea] = useState<Area>();
   return (
     <Modal
@@ -46,7 +49,10 @@ export function ImageCropper({
           image={url}
           crop={crop}
           zoom={zoom}
-          aspect={aspect}
+          aspect={aspect || naturalAspect}
+          onMediaLoaded={({ naturalWidth, naturalHeight }) =>
+            setNaturalAspect(naturalWidth / naturalHeight)
+          }
           onCropChange={setCrop}
           onZoomChange={setZoom}
           onCropComplete={setArea}
@@ -69,6 +75,7 @@ export function ImageCropper({
         <label>
           {t('Aspect ratio')}
           <select value={aspect} onChange={(e) => setAspect(Number(e.target.value))}>
+            {original && <option value={0}>{t('Original proportions')}</option>}
             <option value={4 / 3}>4:3</option>
             <option value={1}>1:1</option>
             <option value={16 / 9}>16:9</option>
@@ -77,6 +84,11 @@ export function ImageCropper({
       </div>
       <ErrorBox message={error} />
       <footer className="editor-footer">
+        {original && (
+          <button type="button" className="secondary" disabled={busy} onClick={original}>
+            {t('Use original')}
+          </button>
+        )}
         <button type="button" className="secondary" disabled={busy} onClick={close}>
           {t('Cancel')}
         </button>

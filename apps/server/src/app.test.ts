@@ -15,14 +15,15 @@ import { defaultSettings } from './db.js';
 import { sanitizeLogo } from './media.js';
 import { createOrder } from './orders.js';
 import { availableAt, validAvailability } from '@duckling/contracts';
-import { nextAvailableAt } from '@duckling/contracts';
+import { nextAvailableAt, orderReasonDefinitions } from '@duckling/contracts';
 import sharp from 'sharp';
+import { seed } from '../../../tests/fixtures/menu.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const fn of cleanup.splice(0).reverse()) await fn();
 });
-async function fixture() {
+async function fixture(empty = false) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'duckling-test-'));
   const { app, store } = await createApp({
     dataDir: dir,
@@ -54,13 +55,17 @@ async function fixture() {
   });
   expect(setup.statusCode, setup.body).toBe(200);
   const owner = `duckling_session=${setup.cookies[0].value}`;
+  if (!empty) {
+    seed(store);
+    store.settings = { ...store.settings, isOpen: true, pickupDisplayEnabled: true };
+  }
   const catalog = (await request('GET', '/catalog', undefined, owner)).json();
   const product = catalog.products.find((p: any) => p.name === 'Espresso');
   const input = {
     items: [
       {
-        productId: product.id,
-        version: product.version,
+        productId: product?.id,
+        version: product?.version,
         quantity: 2,
         optionIds: [],
         note: 'Carefully please',
@@ -73,6 +78,1002 @@ async function fixture() {
   const guest = `duckling_session=${redeemed.cookies[0].value}`;
   return { app, store, dir, request, owner, guest, input, product, invite };
 }
+
+it('accepts every predefined cancellation reason through HTTP and removes cancelled orders from active work', async () => {
+  const f = await fixture();
+  for (const reason of orderReasonDefinitions.filter((r) =>
+    (r.statuses as readonly string[]).includes('cancelled'),
+  )) {
+    const placed = (
+      await f.request('POST', '/orders', f.input, f.owner, { 'idempotency-key': randomUUID() })
+    ).json();
+    let order = placed.order;
+    if ('readyOnly' in reason)
+      order = (
+        await f.request(
+          'POST',
+          `/orders/${order.id}/status`,
+          { version: order.version, status: 'ready' },
+          f.owner,
+        )
+      ).json();
+    const cancelled = await f.request(
+      'POST',
+      `/orders/${order.id}/status`,
+      { version: order.version, status: 'cancelled', reasonCode: reason.id },
+      f.owner,
+    );
+    expect(cancelled.statusCode, cancelled.body).toBe(200);
+    expect(cancelled.json()).toMatchObject({ status: 'cancelled', statusReason: reason.de });
+    expect(f.store.activeOrders().some((o) => o.id === order.id)).toBe(false);
+    expect(
+      (
+        await f.request('GET', '/tracking', undefined, undefined, {
+          'x-order-token': placed.trackingToken,
+        })
+      ).json().status,
+    ).toBe('cancelled');
+  }
+});
+
+describe('promo codes', () => {
+  it('applies whole categories to current and future products while preserving historical scope', async () => {
+    const f = await prepared();
+    const categoryId = f.product.categoryId;
+    const result = await f.request(
+      'POST',
+      '/admin/promotions',
+      promo({ code: 'CATEGORY', categoryIds: [categoryId], showOnProducts: true }),
+      f.owner,
+    );
+    expect(result.statusCode, result.body).toBe(200);
+    const selected = (
+      await f.request(
+        'POST',
+        '/promotions/quote',
+        { ...f.input, promoCodes: ['CATEGORY'] },
+        f.guest,
+      )
+    ).json();
+    expect(selected.promos[0]).toMatchObject({
+      categoryIds: [categoryId],
+      productIds: [],
+      eligibleProductIds: expect.arrayContaining([f.product.id]),
+    });
+    const created = await f.request(
+      'POST',
+      '/admin/products',
+      {
+        categoryId,
+        name: 'New category product',
+        description: '',
+        price: 300,
+        available: true,
+        archived: false,
+        image: '',
+        color: '#ffffff',
+        sort: 100,
+        groups: [],
+      },
+      f.owner,
+    );
+    expect(created.statusCode, created.body).toBe(200);
+    const newProduct = created.json();
+    const placed = (
+      await f.request(
+        'POST',
+        '/orders',
+        {
+          items: [
+            {
+              productId: newProduct.id,
+              version: newProduct.version,
+              quantity: 1,
+              optionIds: [],
+              note: '',
+            },
+          ],
+          note: '',
+          serviceMode: 'takeaway',
+          promoCodes: ['CATEGORY'],
+        },
+        f.guest,
+        { 'idempotency-key': randomUUID() },
+      )
+    ).json().order;
+    expect(placed.total).toBe(180);
+    expect(placed.promos[0].eligibleProductIds).toContain(newProduct.id);
+    expect(selected.promos[0].eligibleProductIds).not.toContain(newProduct.id);
+    const invalid = await f.request(
+      'POST',
+      '/admin/promotions',
+      promo({ code: 'MISSINGCAT', categoryIds: ['missing'] }),
+      f.owner,
+    );
+    expect(invalid.json().code).toBe('INVALID_PROMO_CATEGORIES');
+  });
+  it('rejects conflicting manual codes without displacing mandatory automatic offers', async () => {
+    const f = await prepared();
+    await f.request(
+      'POST',
+      '/admin/promotions',
+      promo({ code: 'AUTO', automatic: true, combinable: false }),
+      f.owner,
+    );
+    await f.request('POST', '/admin/promotions', promo({ code: 'MANUAL' }), f.owner);
+    const rejected = await f.request(
+      'POST',
+      '/promotions/quote',
+      { ...f.input, promoCodes: ['AUTO', 'MANUAL'] },
+      f.guest,
+    );
+    expect(rejected.statusCode).toBe(409);
+    expect(rejected.json()).toMatchObject({
+      code: 'PROMO_COMBINATION',
+      details: { blockingCode: 'AUTO' },
+      error: expect.stringContaining('AUTO'),
+    });
+    expect(
+      (await f.request('POST', '/promotions/quote', f.input, f.guest))
+        .json()
+        .promos.map((p: any) => p.code),
+    ).toEqual(['AUTO']);
+  });
+
+  it('keeps dormant codes without blocking checkout, charging a use or printing a deduction', async () => {
+    const f = await prepared();
+    await f.request(
+      'POST',
+      '/admin/promotions',
+      promo({ code: 'LATER', minimum: 600, maximumUses: 1 }),
+      f.owner,
+    );
+    const input = { ...f.input, promoCodes: ['LATER'] };
+    const quote = await f.request('POST', '/promotions/quote', input, f.guest);
+    expect(quote.statusCode, quote.body).toBe(200);
+    expect(quote.json()).toMatchObject({
+      total: 432,
+      problems: [{ kind: 'minimum', minimum: 600, missing: 120 }],
+    });
+    const placed = await f.request('POST', '/orders', input, f.guest, {
+      'idempotency-key': randomUUID(),
+    });
+    expect(placed.statusCode, placed.body).toBe(201);
+    expect(placed.json().order.promos[0].code).toBe('LATER');
+    expect(placed.json().order.discounts.filter((d: any) => d.source === 'promo')).toEqual([]);
+    expect((await f.request('GET', '/admin/promotions', undefined, f.owner)).json()[0].uses).toBe(
+      0,
+    );
+    const lock = (
+      await f.request(
+        'POST',
+        '/tracking/edit',
+        { version: placed.json().order.version },
+        undefined,
+        { 'x-order-token': placed.json().trackingToken },
+      )
+    ).json();
+    const edited = await f.request(
+      'PUT',
+      '/tracking/edit',
+      {
+        ...input,
+        items: [{ ...f.input.items[0], quantity: 3 }],
+        version: lock.order.version,
+        lease: lock.lease,
+      },
+      undefined,
+      { 'x-order-token': placed.json().trackingToken },
+    );
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect(edited.json().total).toBe(558);
+    expect((await f.request('GET', '/admin/promotions', undefined, f.owner)).json()[0].uses).toBe(
+      1,
+    );
+  });
+  it('enforces automatic offers even when omitted, hides private offers and checks eligibility before consuming uses', async () => {
+    const f = await prepared();
+    await f.request(
+      'POST',
+      '/admin/promotions',
+      promo({ code: 'AUTO', automatic: true, minimum: 600, maximumUses: 1 }),
+      f.owner,
+    );
+    await f.request('POST', '/admin/promotions', promo({ code: 'HIDDEN' }), f.owner);
+    await f.request(
+      'POST',
+      '/admin/promotions',
+      promo({ code: 'VISIBLE', showOnProducts: true, productIds: [f.product.id] }),
+      f.owner,
+    );
+    expect(
+      (await f.request('GET', '/catalog', undefined, f.guest))
+        .json()
+        .promotions.map((p: any) => p.code),
+    ).toEqual(['AUTO', 'VISIBLE']);
+    const before = (await f.request('POST', '/promotions/quote', f.input, f.guest)).json();
+    expect(before.promos).toEqual([]);
+    const input = { ...f.input, items: [{ ...f.input.items[0], quantity: 3 }], promoCodes: [] };
+    const order = (
+      await f.request('POST', '/orders', input, f.guest, { 'idempotency-key': randomUUID() })
+    ).json().order;
+    expect(order.promos).toMatchObject([{ code: 'AUTO', automatic: true }]);
+    expect(order.total).toBe(558);
+    expect((await f.request('POST', '/promotions/quote', input, f.guest)).json().promos).toEqual(
+      [],
+    );
+    expect(
+      (await f.request('GET', '/catalog', undefined, f.guest))
+        .json()
+        .promotions.map((p: any) => p.code),
+    ).toEqual(['VISIBLE']);
+  });
+  it('keeps method-specific codes selected but applies only codes for the current method', async () => {
+    const f = await prepared();
+    await f.request(
+      'POST',
+      '/admin/promotions',
+      promo({ code: 'HERE', serviceModes: ['dine-in'] }),
+      f.owner,
+    );
+    const input = { ...f.input, promoCodes: ['HERE'] };
+    const takeaway = (await f.request('POST', '/promotions/quote', input, f.guest)).json();
+    expect(takeaway).toMatchObject({
+      total: 432,
+      promos: [{ code: 'HERE' }],
+      problems: [{ kind: 'method', serviceModes: ['dine-in'] }],
+    });
+    expect(
+      (
+        await f.request('POST', '/promotions/quote', { ...input, serviceMode: 'dine-in' }, f.guest)
+      ).json().total,
+    ).toBe(380);
+    f.store.settings = { ...f.store.settings, methodDiscountMode: 'dine-in' };
+    expect(
+      (
+        await f.request('POST', '/promotions/quote', { ...input, serviceMode: 'dine-in' }, f.guest)
+      ).json().total,
+    ).toBe(342);
+  });
+  it('migrates existing single-code reservations without losing their usage', async () => {
+    const f = await prepared();
+    await f.request('POST', '/admin/promotions', promo({ code: 'LEGACY' }), f.owner);
+    const order = (
+      await f.request('POST', '/orders', { ...f.input, promoCode: 'LEGACY' }, f.owner, {
+        'idempotency-key': randomUUID(),
+      })
+    ).json().order;
+    f.store.sqlite.exec(`ALTER TABLE promo_redemptions RENAME TO new_redemptions;
+      CREATE TABLE promo_redemptions(order_id TEXT PRIMARY KEY REFERENCES orders(id),promo_id TEXT NOT NULL REFERENCES promotions(id));
+      INSERT INTO promo_redemptions SELECT * FROM new_redemptions;
+      DROP TABLE new_redemptions;
+      CREATE INDEX promo_redemptions_by_promo ON promo_redemptions(promo_id);
+      DELETE FROM migrations WHERE name='0012_multiple_promotions.sql';`);
+    await f.app.close();
+    const reopened = await createApp({
+      dataDir: f.dir,
+      serveAssets: false,
+      scheduledBackups: false,
+    });
+    cleanup.push(() => reopened.app.close());
+    expect(reopened.store.order(order.id)!.promos![0]!.code).toBe('LEGACY');
+    expect(reopened.store.sqlite.prepare('SELECT * FROM promo_redemptions').all()).toHaveLength(1);
+    const columns = reopened.store.sqlite.prepare('PRAGMA table_info(promo_redemptions)').all() as {
+      name: string;
+      pk: number;
+    }[];
+    expect(columns.filter((c) => c.pk > 0).map((c) => c.name)).toEqual(['order_id', 'promo_id']);
+  });
+  it('accepts multiple codes in order, snapshots them and reserves each only once', async () => {
+    const f = await prepared();
+    await f.request('POST', '/admin/promotions', promo({ code: 'FIXED', maximumUses: 1 }), f.owner);
+    await f.request(
+      'POST',
+      '/admin/promotions',
+      promo({ code: 'QUARTER', type: 'percent', value: 2500, minimum: 480, maximumUses: 1 }),
+      f.owner,
+    );
+    const input = {
+      ...f.input,
+      promoCodes: ['fixed', 'quarter'],
+      discount: { type: 'amount', value: 10, description: '' },
+    };
+    const key = randomUUID();
+    const placed = await f.request('POST', '/orders', input, f.owner, { 'idempotency-key': key });
+    expect(placed.statusCode, placed.body).toBe(201);
+    expect(placed.json().order).toMatchObject({
+      total: 246,
+      promos: [{ code: 'FIXED' }, { code: 'QUARTER' }],
+    });
+    expect(placed.json().order.discounts.map((d: any) => [d.source, d.amount])).toEqual([
+      ['promo', 100],
+      ['promo', 95],
+      ['takeaway', 29],
+      ['manual', 10],
+    ]);
+    expect(
+      (await f.request('POST', '/orders', input, f.owner, { 'idempotency-key': key })).json().order
+        .id,
+    ).toBe(placed.json().order.id);
+    expect(f.store.sqlite.prepare('SELECT * FROM promo_redemptions').all()).toHaveLength(2);
+    const failed = await f.request('POST', '/orders', input, f.owner, {
+      'idempotency-key': randomUUID(),
+    });
+    expect(failed.json().code).toBe('PROMO_REDEEMED');
+    expect(f.store.sqlite.prepare('SELECT * FROM promo_redemptions').all()).toHaveLength(2);
+    expect(
+      (
+        await f.request(
+          'POST',
+          '/promotions/quote',
+          { ...f.input, promoCodes: ['FIXED', 'fixed'] },
+          f.owner,
+        )
+      ).json().code,
+    ).toBe('PROMO_DUPLICATE');
+  });
+  it('blocks exclusive combinations but keeps order-method and manual discounts usable', async () => {
+    const f = await prepared();
+    await f.request(
+      'POST',
+      '/admin/promotions',
+      promo({ code: 'SOLO', combinable: false }),
+      f.owner,
+    );
+    await f.request('POST', '/admin/promotions', promo({ code: 'SECOND' }), f.owner);
+    const combined = await f.request(
+      'POST',
+      '/orders',
+      { ...f.input, promoCodes: ['SOLO', 'SECOND'] },
+      f.owner,
+      { 'idempotency-key': randomUUID() },
+    );
+    expect(combined.json().code).toBe('PROMO_COMBINATION');
+    expect(f.store.sqlite.prepare('SELECT * FROM promo_redemptions').all()).toHaveLength(0);
+    f.store.settings = { ...f.store.settings, methodDiscountMode: 'dine-in' };
+    const placed = await f.request(
+      'POST',
+      '/orders',
+      {
+        ...f.input,
+        serviceMode: 'dine-in',
+        promoCodes: ['SOLO'],
+        discount: { type: 'amount', value: 10, description: '' },
+      },
+      f.owner,
+      { 'idempotency-key': randomUUID() },
+    );
+    expect(placed.json().order).toMatchObject({ total: 332, methodDiscountMode: 'dine-in' });
+    expect(placed.json().order.discounts.map((d: any) => d.source)).toEqual([
+      'promo',
+      'dine-in',
+      'manual',
+    ]);
+  });
+  it('exposes staff offers with eligibility reasons but does not publish codes in guest catalogs', async () => {
+    const f = await prepared();
+    await f.request(
+      'POST',
+      '/admin/promotions',
+      promo({ code: 'HERE', productIds: [f.product.id], serviceModes: ['dine-in'] }),
+      f.owner,
+    );
+    await f.request(
+      'POST',
+      '/admin/promotions',
+      promo({ code: 'PERSONAL', invitationIds: [f.invite.id] }),
+      f.owner,
+    );
+    const menu = (await f.request('GET', '/catalog', undefined, f.owner)).json();
+    expect(menu.promotions.find((p: any) => p.code === 'HERE')).toMatchObject({
+      valid: true,
+      serviceModes: ['dine-in'],
+    });
+    expect(menu.promotions.find((p: any) => p.code === 'PERSONAL')).toMatchObject({
+      valid: false,
+      reason: 'This promo code is only available through selected invitation links.',
+    });
+    expect(
+      (await f.request('GET', '/catalog', undefined, f.guest)).json().promotions,
+    ).toBeUndefined();
+    const wrong = await f.request(
+      'POST',
+      '/promotions/quote',
+      { ...f.input, promoCodes: ['HERE'] },
+      f.owner,
+    );
+    expect(wrong.statusCode).toBe(200);
+    expect(wrong.json().problems[0]).toMatchObject({ kind: 'method', serviceModes: ['dine-in'] });
+    expect(wrong.json().discounts.filter((d: any) => d.source === 'promo')).toEqual([]);
+    f.store.settings = { ...f.store.settings, orderMethodsEnabled: false };
+    expect(
+      (await f.request('POST', '/promotions/quote', { ...f.input, promoCodes: ['HERE'] }, f.owner))
+        .statusCode,
+    ).toBe(200);
+  });
+  it('removes one saved offer during an edit without releasing the other redemption', async () => {
+    const f = await prepared();
+    await f.request('POST', '/admin/promotions', promo({ code: 'FIRST' }), f.owner);
+    await f.request('POST', '/admin/promotions', promo({ code: 'SECOND', value: 50 }), f.owner);
+    const placed = (
+      await f.request('POST', '/orders', { ...f.input, promoCodes: ['FIRST', 'SECOND'] }, f.guest, {
+        'idempotency-key': randomUUID(),
+      })
+    ).json();
+    const headers = { 'x-order-token': placed.trackingToken };
+    const lock = (
+      await f.request(
+        'POST',
+        '/tracking/edit',
+        { version: placed.order.version },
+        undefined,
+        headers,
+      )
+    ).json();
+    const changed = await f.request(
+      'PUT',
+      '/tracking/edit',
+      { ...f.input, promoCodes: ['SECOND'], version: lock.order.version, lease: lock.lease },
+      undefined,
+      headers,
+    );
+    expect(changed.statusCode, changed.body).toBe(200);
+    expect(changed.json().promos.map((p: any) => p.code)).toEqual(['SECOND']);
+    const codes = (await f.request('GET', '/admin/promotions', undefined, f.owner)).json();
+    expect(codes.find((p: any) => p.code === 'FIRST').uses).toBe(0);
+    expect(codes.find((p: any) => p.code === 'SECOND').uses).toBe(1);
+  });
+  const promo = (overrides = {}) => ({
+    code: 'COFFEE10',
+    description: 'Opening offer',
+    type: 'amount',
+    value: 100,
+    minimum: 0,
+    maximumDiscount: null,
+    maximumUses: null,
+    startsAt: null,
+    endsAt: null,
+    productIds: [],
+    invitationIds: [],
+    enabled: true,
+    ...overrides,
+  });
+  async function prepared() {
+    const f = await fixture();
+    f.store.settings = {
+      ...f.store.settings,
+      pricesEnabled: true,
+      promoCodesEnabled: true,
+      discountsEnabled: true,
+      orderMethodsEnabled: true,
+      takeawayDiscountEnabled: true,
+      takeawayDiscountPercent: 1000,
+      detailedPreparation: true,
+    };
+    return { ...f, input: { ...f.input, serviceMode: 'takeaway' } };
+  }
+  it('applies ordered discounts authoritatively, quotes without spending a use and retries idempotently', async () => {
+    const f = await prepared();
+    expect(
+      (await f.request('POST', '/admin/promotions', promo({ maximumUses: 1 }), f.owner)).statusCode,
+    ).toBe(200);
+    const input = {
+      ...f.input,
+      promoCode: 'coffee10',
+      discount: { type: 'amount', value: 50, description: '' },
+      items: [{ ...f.input.items[0], discount: { type: 'percent', value: 1000, description: '' } }],
+    };
+    for (let i = 0; i < 2; i++)
+      expect((await f.request('POST', '/promotions/quote', input, f.owner)).json().total).toBe(258);
+    const key = randomUUID(),
+      placed = await f.request('POST', '/orders', input, f.owner, { 'idempotency-key': key });
+    expect(placed.statusCode, placed.body).toBe(201);
+    expect(placed.json().order.discounts.map((d: any) => [d.source, d.amount])).toEqual([
+      ['promo', 100],
+      ['takeaway', 38],
+      ['manual', 50],
+    ]);
+    expect(placed.json().order.items[0].discount.amount).toBe(34);
+    expect(
+      (await f.request('POST', '/orders', input, f.owner, { 'idempotency-key': key })).json().order
+        .id,
+    ).toBe(placed.json().order.id);
+    expect((await f.request('GET', '/admin/promotions', undefined, f.owner)).json()[0].uses).toBe(
+      1,
+    );
+    expect(
+      (
+        await f.request('POST', '/orders', input, f.owner, { 'idempotency-key': randomUUID() })
+      ).json().code,
+    ).toBe('PROMO_REDEEMED');
+    await f.request(
+      'POST',
+      `/orders/${placed.json().order.id}/status`,
+      { version: 1, status: 'cancelled' },
+      f.owner,
+    );
+    expect(
+      (await f.request('POST', '/orders', input, f.owner, { 'idempotency-key': randomUUID() }))
+        .statusCode,
+    ).toBe(201);
+  });
+  it('enforces dates, minimums, product scopes, invitation scopes and absolute caps', async () => {
+    const f = await prepared();
+    for (const [code, overrides, expected] of [
+      ['FUTURE', { startsAt: new Date(Date.now() + 600000).toISOString() }, 'PROMO_NOT_STARTED'],
+      ['EXPIRED', { endsAt: new Date(Date.now() - 600000).toISOString() }, 'PROMO_EXPIRED'],
+    ] as const) {
+      await f.request('POST', '/admin/promotions', promo({ code, ...overrides }), f.owner);
+      expect(
+        (
+          await f.request('POST', '/orders', { ...f.input, promoCode: code }, f.guest, {
+            'idempotency-key': randomUUID(),
+          })
+        ).json().code,
+      ).toBe(expected);
+    }
+    await f.request(
+      'POST',
+      '/admin/promotions',
+      promo({
+        code: 'INVITED',
+        invitationIds: [f.invite.id],
+        productIds: [f.product.id],
+        type: 'percent',
+        value: 5000,
+        maximumDiscount: 50,
+      }),
+      f.owner,
+    );
+    expect(
+      (
+        await f.request('POST', '/orders', { ...f.input, promoCode: 'INVITED' }, f.owner, {
+          'idempotency-key': randomUUID(),
+        })
+      ).json().code,
+    ).toBe('PROMO_INVITATION');
+    const placed = await f.request(
+      'POST',
+      '/orders',
+      { ...f.input, promoCode: 'INVITED' },
+      f.guest,
+      { 'idempotency-key': randomUUID() },
+    );
+    expect(placed.statusCode, placed.body).toBe(201);
+    expect(placed.json().order.total).toBe(387); // (480 - capped 50) - 10%
+    expect(placed.json().order.promo.invitationIds).toBeUndefined();
+    expect(
+      (
+        await f.request(
+          'POST',
+          '/admin/promotions',
+          promo({ code: 'BAD', maximumUses: 0 }),
+          f.owner,
+        )
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (
+        await f.request(
+          'POST',
+          '/admin/promotions',
+          promo({ code: 'BAD', value: 10001, type: 'percent' }),
+          f.owner,
+        )
+      ).json().code,
+    ).toBe('INVALID_DISCOUNT');
+  });
+  it('reserves the final redemption atomically, releases rejections and prevents guest administration', async () => {
+    const f = await prepared();
+    await f.request('POST', '/admin/promotions', promo({ maximumUses: 1 }), f.owner);
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        f.request('POST', '/orders', { ...f.input, promoCode: 'COFFEE10' }, f.guest, {
+          'idempotency-key': randomUUID(),
+        }),
+      ),
+    );
+    expect(results.filter((r) => r.statusCode === 201)).toHaveLength(1);
+    expect(results.filter((r) => r.json().code === 'PROMO_REDEEMED')).toHaveLength(4);
+    const placed = results.find((r) => r.statusCode === 201)!.json().order;
+    await f.request(
+      'POST',
+      `/orders/${placed.id}/status`,
+      { version: 1, status: 'rejected' },
+      f.owner,
+    );
+    expect((await f.request('GET', '/admin/promotions', undefined, f.owner)).json()[0].uses).toBe(
+      0,
+    );
+    expect((await f.request('POST', '/admin/promotions', promo(), f.guest)).statusCode).toBe(403);
+    expect((await f.request('GET', '/admin/promotions', undefined, f.guest)).statusCode).toBe(403);
+    f.store.settings = { ...f.store.settings, promoCodesEnabled: false };
+    expect(
+      (
+        await f.request('POST', '/orders', { ...f.input, promoCode: 'COFFEE10' }, f.guest, {
+          'idempotency-key': randomUUID(),
+        })
+      ).json().code,
+    ).toBe('PROMO_DISABLED');
+  });
+  it('keeps snapshots on existing orders after code changes/deletion and recalculates edits without a second use', async () => {
+    const f = await prepared();
+    await f.request('POST', '/admin/promotions', promo({ minimum: 400 }), f.owner);
+    const placed = (
+      await f.request('POST', '/orders', { ...f.input, promoCode: 'COFFEE10' }, f.guest, {
+        'idempotency-key': randomUUID(),
+      })
+    ).json();
+    const saved = (await f.request('GET', '/admin/promotions', undefined, f.owner)).json()[0];
+    const edited = await f.request(
+      'PUT',
+      `/admin/promotions/${saved.id}`,
+      { ...promo({ value: 200, minimum: 400 }), version: saved.version },
+      f.owner,
+    );
+    expect(edited.statusCode).toBe(200);
+    expect(
+      (
+        await f.request(
+          'PUT',
+          `/admin/promotions/${saved.id}`,
+          { ...promo(), version: saved.version },
+          f.owner,
+        )
+      ).json().code,
+    ).toBe('PROMO_CHANGED');
+    await f.request('DELETE', `/admin/promotions/${saved.id}`, { version: 2 }, f.owner);
+    const lock = (
+      await f.request('POST', '/tracking/edit', { version: placed.order.version }, undefined, {
+        'x-order-token': placed.trackingToken,
+      })
+    ).json();
+    const headers = { 'x-order-token': placed.trackingToken };
+    const updated = await f.request(
+      'PUT',
+      '/tracking/edit',
+      {
+        ...f.input,
+        items: [{ ...f.input.items[0], quantity: 3 }],
+        version: lock.order.version,
+        lease: lock.lease,
+      },
+      undefined,
+      headers,
+    );
+    expect(updated.statusCode, updated.body).toBe(200);
+    expect(updated.json()).toMatchObject({ total: 558, promo: { value: 100 } });
+    const lock2 = (
+      await f.request(
+        'POST',
+        '/tracking/edit',
+        { version: updated.json().version },
+        undefined,
+        headers,
+      )
+    ).json();
+    const tooSmall = {
+      ...f.input,
+      items: [{ ...f.input.items[0], quantity: 1 }],
+      version: lock2.order.version,
+      lease: lock2.lease,
+    };
+    const dormant = await f.request('PUT', '/tracking/edit', tooSmall, undefined, headers);
+    expect(dormant.statusCode, dormant.body).toBe(200);
+    expect(dormant.json().discounts.some((d: any) => d.source === 'promo')).toBe(false);
+    const newLock = (
+      await f.request(
+        'POST',
+        '/tracking/edit',
+        { version: dormant.json().version },
+        undefined,
+        headers,
+      )
+    ).json();
+    tooSmall.version = newLock.order.version;
+    tooSmall.lease = newLock.lease;
+    const removed = await f.request(
+      'PUT',
+      '/tracking/edit',
+      { ...tooSmall, promoCode: '' },
+      undefined,
+      headers,
+    );
+    expect(removed.statusCode, removed.body).toBe(200);
+    expect(removed.json().promo).toBeUndefined();
+    expect(removed.json().total).toBe(216);
+    expect(f.store.sqlite.prepare('SELECT * FROM promo_redemptions').all()).toHaveLength(0);
+  });
+});
+
+describe('first installation and public access', () => {
+  it('treats a staff guest-menu checkout as a guest request while POS remains confirmed', async () => {
+    const f = await fixture();
+    f.store.settings = {
+      ...f.store.settings,
+      acceptanceMode: 'manual',
+      invitationAcceptance: undefined,
+      autoAccept: false,
+      pickup: { ...f.store.settings.pickup, posPrefix: 'P', guestPrefix: 'G' },
+    };
+    const preview = (await f.request('GET', '/bootstrap?guest=true', undefined, f.owner)).json();
+    expect(preview.catalog.ordering.autoAccept).toBe(false);
+    expect(preview.catalog.promotions).toBeUndefined();
+    const guest = await f.request('POST', '/orders', { ...f.input, channel: 'guest' }, f.owner, {
+      'idempotency-key': randomUUID(),
+    });
+    expect(guest.json().order).toMatchObject({ status: 'pending', source: 'guest' });
+    expect(guest.json().order.pickupCode).toMatch(/^G/);
+    expect(guest.json().order.preparationStartedAt).toBeUndefined();
+    const pos = await f.request('POST', '/orders', { ...f.input, channel: 'pos' }, f.owner, {
+      'idempotency-key': randomUUID(),
+    });
+    expect(pos.json().order).toMatchObject({ status: 'accepted', source: 'pos' });
+    expect(
+      (
+        await f.request('POST', '/orders', { ...f.input, channel: 'pos' }, f.guest, {
+          'idempotency-key': randomUUID(),
+        })
+      ).statusCode,
+    ).toBe(403);
+  });
+  it('uses 12-hour staff cookies and enforces server-side expiry', async () => {
+    const f = await fixture();
+    const login = await f.request('POST', '/login', {
+      username: 'owner',
+      password: 'a-long-test-password',
+    });
+    expect(login.headers['set-cookie']).toContain('Max-Age=43200');
+    const cookie = `duckling_session=${login.cookies[0].value}`;
+    expect((await f.request('GET', '/session', undefined, cookie)).statusCode).toBe(200);
+    f.store.sqlite
+      .prepare("UPDATE sessions SET expires_at=? WHERE kind='staff'")
+      .run(new Date(Date.now() - 1).toISOString());
+    expect((await f.request('GET', '/session', undefined, cookie)).statusCode).toBe(401);
+  });
+  it('keeps invitation acceptance independent of public opening hours and preserves the global pause', async () => {
+    const f = await fixture();
+    f.store.settings = {
+      ...f.store.settings,
+      publicAccessEnabled: true,
+      acceptanceMode: 'schedule',
+      acceptanceSchedule: [],
+      outsideSchedule: 'closed',
+      invitationAcceptance: {
+        acceptanceMode: 'always',
+        acceptanceSchedule: [],
+        outsideSchedule: 'closed',
+      },
+    };
+    const entry = await f.request('POST', '/session/public');
+    const publicCookie = `duckling_session=${entry.cookies[0].value}`;
+    expect(
+      (await f.request('GET', '/catalog', undefined, publicCookie)).json().ordering.isOpen,
+    ).toBe(false);
+    expect((await f.request('GET', '/catalog', undefined, f.guest)).json().ordering).toMatchObject({
+      isOpen: true,
+      autoAccept: true,
+    });
+    const publicOrder = await f.request('POST', '/orders', f.input, publicCookie, {
+      'idempotency-key': randomUUID(),
+    });
+    expect(publicOrder.json().code).toBe('SHOP_CLOSED');
+    const invited = await f.request('POST', '/orders', f.input, f.guest, {
+      'idempotency-key': randomUUID(),
+    });
+    expect(invited.json().order.status).toBe('accepted');
+    expect(
+      (await f.request('GET', '/bootstrap?operations=true', undefined, f.owner)).json().info
+        .ordering.isOpen,
+    ).toBe(true);
+    f.store.settings = { ...f.store.settings, isOpen: false };
+    expect(
+      (
+        await f.request('POST', '/orders', f.input, f.guest, { 'idempotency-key': randomUUID() })
+      ).json().code,
+    ).toBe('SHOP_CLOSED');
+    const overlapping = {
+      ...f.store.settings,
+      invitationAcceptance: {
+        acceptanceMode: 'schedule',
+        outsideSchedule: 'closed',
+        acceptanceSchedule: [
+          { days: [1], start: '08:00', end: '12:00', mode: 'manual' },
+          { days: [1], start: '11:00', end: '13:00', mode: 'automatic' },
+        ],
+      },
+    };
+    expect((await f.request('PUT', '/admin/settings', overlapping, f.owner)).json().code).toBe(
+      'SCHEDULE_OVERLAP',
+    );
+  });
+  it('blocks an unavailable category for guests and staff, including POS hours overrides', async () => {
+    const f = await fixture();
+    const category = f.store.categories().find((c) => c.id === f.product.categoryId)!;
+    const changed = await f.request(
+      'POST',
+      `/categories/${category.id}/availability`,
+      { available: false, expected: true },
+      f.owner,
+    );
+    expect(changed.statusCode).toBe(200);
+    const product = (await f.request('GET', '/catalog', undefined, f.guest))
+      .json()
+      .products.find((p: any) => p.id === f.product.id);
+    expect(product).toMatchObject({ available: true, orderable: false, categoryUnavailable: true });
+    const input = {
+      ...f.input,
+      productHoursConfirmed: true,
+      items: [{ ...f.input.items[0], version: product.version }],
+    };
+    for (const actor of [f.guest, f.owner])
+      expect(
+        (
+          await f.request('POST', '/orders', input, actor, { 'idempotency-key': randomUUID() })
+        ).json().code,
+      ).toBe('PRODUCT_UNAVAILABLE');
+    expect(
+      (
+        await f.request(
+          'POST',
+          `/categories/${category.id}/availability`,
+          { available: false, expected: true },
+          f.owner,
+        )
+      ).json().code,
+    ).toBe('CATALOG_CHANGED');
+    expect(
+      (
+        await f.request(
+          'POST',
+          `/categories/${category.id}/availability`,
+          { available: true, expected: false },
+          f.guest,
+        )
+      ).statusCode,
+    ).toBe(403);
+    await f.request(
+      'POST',
+      `/categories/${category.id}/availability`,
+      { available: true, expected: false },
+      f.owner,
+    );
+    expect(f.store.products().find((p) => p.id === f.product.id)!.available).toBe(true);
+  });
+  it('measures recorded preparation durations rather than the configured estimate', async () => {
+    const f = await fixture();
+    expect(
+      (await f.request('GET', '/admin/preparation-reference', undefined, f.owner)).json(),
+    ).toEqual({ seconds: null, samples: 0 });
+    const placed = (
+      await f.request('POST', '/orders', f.input, f.owner, { 'idempotency-key': randomUUID() })
+    ).json().order;
+    const order = f.store.order(placed.id)!;
+    order.status = 'completed';
+    order.preparationStartedAt = '2026-12-01T10:00:00.000Z';
+    order.history.push({ status: 'ready', at: '2026-12-01T10:04:00.000Z', actor: 'owner' });
+    f.store.saveOrder(order);
+    expect(
+      (await f.request('GET', '/admin/preparation-reference', undefined, f.owner)).json(),
+    ).toEqual({ seconds: 240, samples: 1 });
+    expect(
+      (await f.request('GET', '/admin/preparation-reference', undefined, f.guest)).statusCode,
+    ).toBe(403);
+  });
+  it('crops sanitized SVG logos without rasterizing them and raster logos with transparency', async () => {
+    const f = await fixture(true);
+    const upload = (bytes: Buffer, crop: unknown, name: string) => {
+      const boundary = 'duckling-logo-crop';
+      return f.request(
+        'POST',
+        '/admin/logos',
+        Buffer.concat([
+          Buffer.from(
+            `--${boundary}\r\nContent-Disposition: form-data; name="crop"\r\n\r\n${JSON.stringify(crop)}\r\n--${boundary}\r\nContent-Disposition: form-data; name="image"; filename="${name}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+          ),
+          bytes,
+          Buffer.from(`\r\n--${boundary}--\r\n`),
+        ]),
+        f.owner,
+        { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      );
+    };
+    const crop = { x: 25, y: 0, width: 50, height: 100 };
+    const svg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><rect width="200" height="100" fill="red"/><script>alert(1)</script></svg>',
+    );
+    const vector = await upload(svg, crop, 'logo.svg');
+    expect(vector.statusCode, vector.body).toBe(200);
+    expect(vector.json().image).toMatch(/\.svg$/);
+    const saved = await readFile(
+      path.join(f.dir, 'media', path.basename(vector.json().image)),
+      'utf8',
+    );
+    expect(saved).toContain('viewBox="50 0 100 100"');
+    expect(saved).not.toContain('script');
+    const png = await sharp({
+      create: { width: 200, height: 100, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    })
+      .png()
+      .toBuffer();
+    const raster = await upload(png, crop, 'logo.png');
+    expect(raster.statusCode, raster.body).toBe(200);
+    const metadata = await sharp(
+      await readFile(path.join(f.dir, 'media', path.basename(raster.json().image))),
+    ).metadata();
+    expect(metadata).toMatchObject({ width: 100, height: 100, hasAlpha: true });
+    expect((await upload(svg, { ...crop, width: 90 }, 'logo.svg')).statusCode).toBe(400);
+  }, 15000);
+
+  it('starts with an empty menu and every feature package, public access and guest ordering disabled', async () => {
+    const f = await fixture(true);
+    const catalog = (await f.request('GET', '/catalog', undefined, f.owner)).json();
+    expect(catalog.products).toEqual([]);
+    expect(catalog.categories).toEqual([]);
+    expect(await readdir(path.join(f.dir, 'backups')).catch(() => [])).toEqual([]);
+    for (const setting of [
+      'isOpen',
+      'publicAccessEnabled',
+      'pickupDisplayEnabled',
+      'pricesEnabled',
+      'orderMethodsEnabled',
+      'discountsEnabled',
+      'takeawayDiscountEnabled',
+    ])
+      expect(catalog.settings[setting], setting).toBe(false);
+    expect((await f.request('POST', '/session/public')).statusCode).toBe(403);
+  });
+
+  it('permits public sessions only while enabled, isolates checkout keys and retains invitations', async () => {
+    const f = await fixture();
+    const settings = { ...f.store.settings, publicAccessEnabled: true };
+    expect((await f.request('PUT', '/admin/settings', settings, f.owner)).statusCode).toBe(200);
+    const first = await f.request('POST', '/session/public');
+    const second = await f.request('POST', '/session/public');
+    const a = `duckling_session=${first.cookies[0].value}`;
+    const b = `duckling_session=${second.cookies[0].value}`;
+    expect((await f.request('GET', '/catalog', undefined, a)).statusCode).toBe(200);
+    const key = { 'idempotency-key': 'same-key-different-public-sessions' };
+    const orderA = await f.request('POST', '/orders', f.input, a, key);
+    const orderB = await f.request('POST', '/orders', f.input, b, key);
+    expect(orderA.statusCode, orderA.body).toBe(201);
+    expect(orderB.statusCode, orderB.body).toBe(201);
+    expect(orderA.json().order.id).not.toBe(orderB.json().order.id);
+    expect((await f.request('POST', '/session/public', undefined, f.owner)).cookies).toHaveLength(
+      0,
+    );
+    expect((await f.request('GET', '/session', undefined, f.owner)).json().role).toBe('admin');
+    await f.request('PUT', '/admin/settings', { ...settings, publicAccessEnabled: false }, f.owner);
+    expect((await f.request('GET', '/catalog', undefined, a)).statusCode).toBe(401);
+    expect((await f.request('GET', '/catalog', undefined, f.guest)).statusCode).toBe(200);
+  });
+
+  it('preserves the menu and enabled features after reopening an existing installation', async () => {
+    const f = await fixture();
+    f.store.settings = {
+      ...f.store.settings,
+      pricesEnabled: true,
+      orderMethodsEnabled: true,
+      publicAccessEnabled: true,
+    };
+    const before = f.store.products();
+    await f.app.close();
+    const restored = await createApp({
+      dataDir: f.dir,
+      serveAssets: false,
+      scheduledBackups: false,
+    });
+    cleanup.push(() => restored.app.close());
+    expect(restored.store.products()).toEqual(before);
+    expect(restored.store.settings).toMatchObject({
+      isOpen: true,
+      pricesEnabled: true,
+      orderMethodsEnabled: true,
+      publicAccessEnabled: true,
+      pickupDisplayEnabled: true,
+    });
+  });
+});
 
 describe('discounts, methods and reasons', () => {
   it('changes only pending order methods, validates quantities and options, and updates takeaway discounts atomically', async () => {
@@ -633,9 +1634,9 @@ describe('discounts, methods and reasons', () => {
     expect(result.statusCode, result.body).toBe(201);
     expect(result.json().order).toMatchObject({
       total: 598,
-      items: [{ unitPrice: 400, discount: { amount: 80 } }],
+      items: [{ unitPrice: 400, discount: { amount: 72 } }],
       discounts: [
-        { source: 'takeaway', amount: 72 },
+        { source: 'takeaway', amount: 80 },
         { source: 'manual', amount: 50 },
       ],
     });
@@ -1819,12 +2820,82 @@ describe('customization and order editing', () => {
             cookie: `duckling_session=guess${i}`,
           })
         ).statusCode,
-      ).toBe(401);
+      ).toBe(i === 4 ? 429 : 401);
     expect((await f.request('POST', '/login/pin', { pin: '000000' })).statusCode).toBe(429);
   });
+  it('persists the five-failure PIN lock for 24 hours, including parallel guesses and spoofed headers', async () => {
+    const f = await fixture();
+    const user = (await f.request('GET', '/admin/users', undefined, f.owner)).json()[0];
+    await f.request('PUT', `/admin/users/${user.id}/pin`, { pin: '582941' }, f.owner);
+    const guesses = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        f.request('POST', '/login/pin', { pin: '000000' }, undefined, {
+          cookie: `duckling_session=guess${i}`,
+          'x-forwarded-for': `203.0.113.${i + 1}`,
+          'cf-connecting-ip': `203.0.113.${i + 1}`,
+        }),
+      ),
+    );
+    expect(guesses.filter((response) => response.statusCode === 401)).toHaveLength(4);
+    expect(guesses.filter((response) => response.statusCode === 429)).toHaveLength(6);
+    expect(guesses.find((response) => response.statusCode === 429)!.json().code).toBe('PIN_LOCKED');
+    expect(Number(guesses[4].headers['retry-after'])).toBeGreaterThan(86390);
+    expect((await f.request('POST', '/login/pin', { pin: '582941' })).statusCode).toBe(429);
+    expect(
+      (
+        await f.app.inject({
+          method: 'POST',
+          url: '/api/v1/login/pin',
+          payload: { pin: '582941' },
+          headers: { 'x-duckling-request': '1' },
+          remoteAddress: '192.0.2.20',
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (await f.request('POST', '/login', { username: 'owner', password: 'a-long-test-password' }))
+        .statusCode,
+    ).toBe(200);
+    const blockedUntil = (
+      f.store.sqlite
+        .prepare('SELECT blocked_until FROM login_attempts WHERE address=?')
+        .get('127.0.0.1') as { blocked_until: number }
+    ).blocked_until;
+    await f.app.close();
+    const restored = await createApp({
+      dataDir: f.dir,
+      serveAssets: false,
+      scheduledBackups: false,
+    });
+    cleanup.push(() => restored.app.close());
+    const login = () =>
+      restored.app.inject({
+        method: 'POST',
+        url: '/api/v1/login/pin',
+        payload: { pin: '582941' },
+        headers: { 'x-duckling-request': '1' },
+      });
+    expect((await login()).statusCode).toBe(429);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(blockedUntil - 1));
+      expect((await login()).statusCode).toBe(429);
+      vi.setSystemTime(new Date(blockedUntil + 1));
+      expect((await login()).statusCode).toBe(200);
+      expect(
+        restored.store.sqlite
+          .prepare('SELECT address FROM login_attempts WHERE address=?')
+          .get('127.0.0.1'),
+      ).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('evaluates timezone-aware schedules, midnight boundaries and manual override', () => {
     const settings = {
       ...defaultSettings,
+      isOpen: true,
       acceptanceMode: 'schedule' as const,
       timezone: 'Europe/Berlin',
       outsideSchedule: 'closed' as const,

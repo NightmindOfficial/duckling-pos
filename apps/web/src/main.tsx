@@ -1,3 +1,4 @@
+import { AppStartup, AppLoading } from './app-brand';
 import { CheckoutCelebration } from './checkout-celebration';
 import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
@@ -20,8 +21,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             <CheckoutCelebration>
               <Suspense
                 fallback={
-                  <main className="access-page" role="status">
-                    Laden …
+                  <main className="access-page">
+                    <AppLoading />
                   </main>
                 }
               >
@@ -30,9 +31,30 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
                   <Route path="/invite" element={<Invitation />} />
                   <Route path="/track" element={<Tracking />} />
                   <Route path="/receipt" element={<Receipt />} />
-                  <Route path="/login" element={<Access />} />
-                  <Route path="/setup" element={<Access setup />} />
-                  <Route path="/admin/*" element={<Admin />} />
+                  <Route
+                    path="/login"
+                    element={
+                      <AppStartup>
+                        <Access />
+                      </AppStartup>
+                    }
+                  />
+                  <Route
+                    path="/setup"
+                    element={
+                      <AppStartup>
+                        <Access setup />
+                      </AppStartup>
+                    }
+                  />
+                  <Route
+                    path="/admin/*"
+                    element={
+                      <AppStartup>
+                        <Admin />
+                      </AppStartup>
+                    }
+                  />
                   <Route path="*" element={<Shop />} />
                 </Routes>
               </Suspense>

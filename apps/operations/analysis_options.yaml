@@ -2,6 +2,9 @@ include: package:flutter_lints/flutter.yaml
 analyzer:
   exclude:
     - lib/core/generated/**
+    - build/**
+    - web/**
+    - android/**
 linter:
   rules:
     prefer_single_quotes: true

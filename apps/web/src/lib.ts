@@ -133,6 +133,10 @@ export interface CartLine {
   note: string;
 }
 export interface Draft {
+  promos?: import('@duckling/contracts').PromoSnapshot[];
+  promoCodes?: string[];
+  promo?: import('@duckling/contracts').PromoSnapshot;
+  promoCode?: string;
   serviceMode?: 'dine-in' | 'takeaway';
   lines: CartLine[];
   note: string;
@@ -189,6 +193,9 @@ export function readDraft(): Draft {
   return newDraft();
 }
 export const checkoutInput = (draft: Draft): Checkout => ({
+  channel: 'guest',
+  ...(draft.promoCodes !== undefined ? { promoCodes: draft.promoCodes } : {}),
+  ...(draft.promoCode ? { promoCode: draft.promoCode } : {}),
   ...(draft.serviceMode ? { serviceMode: draft.serviceMode } : {}),
   items: draft.lines.map((l) => ({
     productId: l.product.id,

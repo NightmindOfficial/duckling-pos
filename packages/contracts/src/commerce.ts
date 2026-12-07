@@ -74,6 +74,12 @@ export function possibleProductTags(product: Product): ProductTag[] {
 
 export const orderReasonDefinitions = [
   {
+    id: 'test-order',
+    de: 'Testbestellung',
+    en: 'Test order',
+    statuses: ['cancelled'],
+  },
+  {
     id: 'cannot-prepare',
     de: 'Produkt kann nicht zubereitet werden',
     en: 'Product cannot be prepared',

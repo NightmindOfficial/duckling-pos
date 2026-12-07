@@ -1,9 +1,12 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+
 import '../../core/l10n.dart';
 import '../../core/repository.dart';
 import '../../core/session_cubit.dart';
 import '../../core/theme.dart';
+import '../../core/browser.dart';
+import '../../core/screen_awake_cubit.dart';
 
 class ControlsState {
   final bool busy;
@@ -27,7 +30,8 @@ class ControlsCubit extends Cubit<ControlsState> {
 }
 
 class ControlsScreen extends StatelessWidget {
-  const ControlsScreen({super.key});
+  final VoidCallback? changeServer;
+  const ControlsScreen({super.key, this.changeServer});
   @override
   Widget build(BuildContext context) => BlocProvider(
     create: (_) => ControlsCubit(context.read<OperationsRepository>()),
@@ -60,6 +64,36 @@ class ControlsScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        BlocBuilder<ScreenAwakeCubit, ScreenAwakeState>(
+                          builder: (context, awake) => Column(
+                            children: [
+                              SwitchListTile.adaptive(
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(tr(context, 'Keep screen awake')),
+                                subtitle: Text(
+                                  tr(
+                                    context,
+                                    'Keep this device’s display on while the POS is open.',
+                                  ),
+                                ),
+                                value: awake.enabled,
+                                onChanged: awake.busy
+                                    ? null
+                                    : context
+                                          .read<ScreenAwakeCubit>()
+                                          .setEnabled,
+                              ),
+                              if (awake.error != null)
+                                Text(
+                                  tr(context, awake.error!),
+                                  style: TextStyle(
+                                    color: Theme.of(context).colorScheme.error,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const Divider(height: 32),
                         SwitchListTile.adaptive(
                           contentPadding: EdgeInsets.zero,
                           title: Text(tr(context, 'Accept new guest orders')),
@@ -107,6 +141,43 @@ class ControlsScreen extends StatelessWidget {
                               style: TextStyle(
                                 color: Theme.of(context).colorScheme.error,
                               ),
+                            ),
+                          ),
+                        if (changeServer != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 24),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                SelectableText(
+                                  context
+                                      .read<OperationsRepository>()
+                                      .api
+                                      .base
+                                      .origin,
+                                  style: TextStyle(
+                                    color: mutedOf(context),
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                OutlinedButton.icon(
+                                  onPressed: changeServer,
+                                  icon: const Icon(Icons.dns_outlined),
+                                  label: Text(tr(context, 'Change server')),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (snapshot.session?.role == 'admin')
+                          Padding(
+                            padding: const EdgeInsets.only(top: 24),
+                            child: OutlinedButton.icon(
+                              onPressed: openAdmin,
+                              icon: const Icon(
+                                Icons.admin_panel_settings_outlined,
+                              ),
+                              label: Text(tr(context, 'Open administration')),
                             ),
                           ),
                       ],

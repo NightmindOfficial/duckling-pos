@@ -44,6 +44,7 @@ export function CategoryEditor({
           sort: value.sort,
           color: value.color,
           availability: value.availability,
+          available: value.available !== false,
         },
         category === 'new' ? undefined : category.id,
       );

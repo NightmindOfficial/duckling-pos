@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/accessible_controls.dart';
+
 import '../../core/l10n.dart';
 import '../cart/cart_bloc.dart';
 
@@ -91,7 +94,7 @@ class _DiscountDialogState extends State<DiscountDialog> {
                 }),
               ),
               const SizedBox(height: 18),
-              SegmentedButton<String>(
+              SingleChoiceSegments<String>(
                 style: const ButtonStyle(
                   shape: WidgetStatePropertyAll(
                     RoundedRectangleBorder(

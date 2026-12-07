@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../../core/l10n.dart';
 import '../../core/models.dart';
 
@@ -44,6 +45,7 @@ class _OrderReasonDialogState extends State<OrderReasonDialog> {
       '': 'No reason',
       'cannot-prepare': 'Product cannot be prepared',
       if (cancelling) ...{
+        'test-order': 'Test order',
         'customer-request': 'Cancelled at the customer’s request',
         'mistake': 'Order entered incorrectly',
       },
@@ -56,7 +58,9 @@ class _OrderReasonDialogState extends State<OrderReasonDialog> {
       },
     };
     return AlertDialog(
-      title: Text(tr(context, cancelling ? 'Cancel order' : 'Decline order')),
+      title: Text(
+        tr(context, cancelling ? 'Cancel order' : 'Decline this order?'),
+      ),
       content: SizedBox(
         width: 460,
         child: SingleChildScrollView(
@@ -65,6 +69,16 @@ class _OrderReasonDialogState extends State<OrderReasonDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(widget.order.pickupLabel),
+              if (!cancelling)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    tr(
+                      context,
+                      'Are you sure? The guest will be notified that this order was declined.',
+                    ),
+                  ),
+                ),
               const SizedBox(height: 18),
               DropdownButtonFormField<String>(
                 initialValue: code,
@@ -113,7 +127,9 @@ class _OrderReasonDialogState extends State<OrderReasonDialog> {
               text: text.text.trim().isEmpty ? null : text.text.trim(),
             ),
           ),
-          child: Text(tr(context, 'Confirm')),
+          child: Text(
+            tr(context, cancelling ? 'Confirm' : 'Yes, decline order'),
+          ),
         ),
       ],
     );

@@ -4,6 +4,7 @@ import type { Settings } from '@duckling/contracts';
 import { useLocale } from './i18n';
 
 const groups = [
+  ['1,2,3,4', 'Mon–Thu'],
   ['1,2,3,4,5', 'Mon–Fri'],
   ['1,2,3,4,5,6', 'Mon–Sat'],
   ['5,6,0', 'Fri–Sun'],
@@ -30,6 +31,7 @@ export function daysLabel(days: number[], locale: string) {
   days = [...days].sort((a, b) => weekdayOrder(a) - weekdayOrder(b));
   const group = groups.find(([value]) => value === days.join(','));
   const names: Record<string, string> = {
+    'Mon–Thu': 'Mo–Do',
     'Mon–Fri': 'Mo–Fr',
     'Mon–Sat': 'Mo–Sa',
     'Fri–Sun': 'Fr–So',

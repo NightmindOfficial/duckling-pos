@@ -1,25 +1,36 @@
+import 'core/app_brand.dart';
 import 'features/controls/controls_screen.dart';
 import 'core/hover_account_menu.dart';
 import 'core/license_dialog.dart';
 import 'core/connection_overlay.dart';
 import 'features/pos/account_dialog.dart';
+
 import 'dart:async';
-import 'package:flutter/material.dart';
+
+import 'package:flutter/foundation.dart';
+
+import 'core/server_connection.dart';
+import 'core/accessible_controls.dart';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
+
 import 'core/venue_logo.dart';
 import 'core/models.dart';
 import 'core/pin_fields.dart';
 import 'core/order_alerts_cubit.dart';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'core/api.dart';
 import 'core/browser.dart';
 import 'core/l10n.dart';
 import 'core/repository.dart';
 import 'core/order_repository.dart';
 import 'core/session_cubit.dart';
+import 'core/screen_awake_cubit.dart';
 import 'core/theme.dart';
 import 'features/cart/cart_bloc.dart';
 import 'features/display/display_cubit.dart';
@@ -32,20 +43,34 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final preferences = await SharedPreferences.getInstance();
   runApp(
-    DucklingApp(
-      repository: OperationsRepository(DucklingApi()),
-      preferences: preferences,
+    AppStartup(
+      child: kIsWeb
+          ? DucklingApp(
+              repository: OperationsRepository(DucklingApi()),
+              preferences: preferences,
+            )
+          : ServerConnection(
+              preferences: preferences,
+              connected: (repository, changeServer) => DucklingApp(
+                key: ValueKey(repository.api.base),
+                repository: repository,
+                preferences: preferences,
+                changeServer: changeServer,
+              ),
+            ),
     ),
   );
 }
 
 class DucklingApp extends StatefulWidget {
+  final VoidCallback? changeServer;
   final OperationsRepository repository;
   final SharedPreferences preferences;
   const DucklingApp({
     super.key,
     required this.repository,
     required this.preferences,
+    this.changeServer,
   });
   @override
   State<DucklingApp> createState() => _DucklingAppState();
@@ -112,6 +137,7 @@ class _DucklingAppState extends State<DucklingApp> {
     value: widget.repository,
     child: MultiBlocProvider(
       providers: [
+        BlocProvider(create: (_) => ScreenAwakeCubit(widget.preferences)),
         BlocProvider(create: (_) => SessionCubit(widget.repository)),
         BlocProvider(create: (_) => KitchenBloc(widget.repository)),
         BlocProvider(create: (_) => OrderAlertsCubit(widget.repository)),
@@ -143,16 +169,24 @@ class _DucklingAppState extends State<DucklingApp> {
             locale: Locale(language),
             supportedLocales: const [Locale('de'), Locale('en')],
             localizationsDelegates: GlobalMaterialLocalizations.delegates,
-            builder: (context, child) => ConnectionOverlay(
-              disconnected: context.select<SessionCubit, bool>(
-                (c) => c.state.unreachable,
+            builder: (context, child) => ScreenAwakeGate(
+              authenticated: context.select<SessionCubit, bool>(
+                (c) => c.state.session?.kind == 'staff',
               ),
-              child: child!,
+              child: ConnectionOverlay(
+                disconnected: context.select<SessionCubit, bool>(
+                  (c) => c.state.unreachable,
+                ),
+                child: kIsWeb
+                    ? child!
+                    : ColoredBox(
+                        color: Theme.of(context).scaffoldBackgroundColor,
+                        child: SafeArea(child: child!),
+                      ),
+              ),
             ),
             home: loading || appearance.$1 == null
-                ? const Scaffold(
-                    body: Center(child: CircularProgressIndicator()),
-                  )
+                ? const Scaffold(body: Center(child: AppLoading()))
                 : OperationsShell(
                     preferences: widget.preferences,
                     initialFragment: initialFragment,
@@ -164,6 +198,7 @@ class _DucklingAppState extends State<DucklingApp> {
                         language,
                       );
                     },
+                    changeServer: widget.changeServer,
                   ),
           );
         },
@@ -173,6 +208,7 @@ class _DucklingAppState extends State<DucklingApp> {
 }
 
 class OperationsShell extends StatefulWidget {
+  final VoidCallback? changeServer;
   final SharedPreferences preferences;
   final String initialFragment;
   final String language;
@@ -183,6 +219,7 @@ class OperationsShell extends StatefulWidget {
     required this.initialFragment,
     required this.language,
     required this.toggleLanguage,
+    this.changeServer,
   });
   @override
   State<OperationsShell> createState() => _OperationsShellState();
@@ -211,9 +248,8 @@ class _OperationsShellState extends State<OperationsShell> {
       await context.read<OperationsRepository>().setDarkMode(!isDark(context));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
       }
     } finally {
       if (mounted) setState(() => savingTheme = false);
@@ -232,6 +268,34 @@ class _OperationsShellState extends State<OperationsShell> {
     setState(() => mode = value);
   }
 
+  void changeServer() {
+    final cart = context.read<CartBloc>().state;
+    if (cart.locked) {
+      unawaited(
+        showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(tr(context, 'Check the current order first')),
+            content: Text(
+              tr(
+                context,
+                'An order is being sent or awaiting confirmation. Resolve it before changing servers so it cannot be submitted to the wrong café.',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(tr(context, 'Close')),
+              ),
+            ],
+          ),
+        ),
+      );
+      return;
+    }
+    widget.changeServer?.call();
+  }
+
   @override
   Widget build(
     BuildContext context,
@@ -239,6 +303,7 @@ class _OperationsShellState extends State<OperationsShell> {
     builder: (context, snapshot) {
       if (snapshot.session == null) {
         return LoginScreen(
+          changeServer: widget.changeServer == null ? null : changeServer,
           pairingCode: widget.initialFragment.startsWith('/pair/')
               ? widget.initialFragment.substring(6)
               : null,
@@ -251,6 +316,14 @@ class _OperationsShellState extends State<OperationsShell> {
         return LoginScreen(pairingCode: mode.substring(5));
       }
       final chef = snapshot.session!.role == 'kitchen';
+      final soundLabel = tr(
+        context,
+        !sound
+            ? 'Sound off'
+            : soundIsReady()
+            ? 'Sound on'
+            : 'Tap to enable sound',
+      );
       final displayEnabled = snapshot.settings?.pickupDisplayEnabled ?? true;
       final requested = mode == 'display' && !displayEnabled
           ? (chef ? 'kitchen' : 'pos')
@@ -313,9 +386,8 @@ class _OperationsShellState extends State<OperationsShell> {
                 padding: EdgeInsets.symmetric(horizontal: extended ? 16 : 0),
                 decoration: BoxDecoration(
                   color: active
-                      ? Theme.of(
-                          context,
-                        ).colorScheme.primary.withValues(alpha: .12)
+                      ? Theme.of(context).colorScheme.primary
+                            .withValues(alpha: .12)
                       : Colors.transparent,
                   borderRadius: BorderRadius.circular(8),
                 ),
@@ -371,6 +443,16 @@ class _OperationsShellState extends State<OperationsShell> {
               ),
               child: Row(
                 children: [
+                  if (mobile)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: VenueLogo(
+                        path: snapshot.settings?.smallLogo ?? '',
+                        width: 34,
+                        height: 34,
+                        fallback: const AppLogo(size: 34),
+                      ),
+                    ),
                   Expanded(
                     child: Text(
                       snapshot.settings?.name ?? 'POS',
@@ -406,15 +488,8 @@ class _OperationsShellState extends State<OperationsShell> {
                     ),
                     const SizedBox(width: 14),
                   ],
-                  IconButton(
-                    tooltip: tr(
-                      context,
-                      !sound
-                          ? 'Sound off'
-                          : soundIsReady()
-                          ? 'Sound on'
-                          : 'Tap to enable sound',
-                    ),
+                  LabeledIconButton(
+                    tooltip: soundLabel,
                     icon: Icon(
                       !sound
                           ? Icons.volume_off_outlined
@@ -424,28 +499,24 @@ class _OperationsShellState extends State<OperationsShell> {
                       size: 22,
                     ),
                     onPressed: () async {
-                      if (sound && !soundIsReady()) {
+                      // Unlock listeners may finish between pressing and
+                      // releasing the button. Preserve the original intent.
+                      sound = nextSoundEnabled(sound);
+                      setSoundEnabled(sound);
+                      widget.preferences.setBool(
+                        'duckling.soundEnabled',
+                        sound,
+                      );
+                      if (sound) {
                         try {
                           await prepareSound();
                         } catch (_) {}
-                      } else {
-                        sound = !sound;
-                        setSoundEnabled(sound);
-                        widget.preferences.setBool(
-                          'duckling.soundEnabled',
-                          sound,
-                        );
-                        if (sound) {
-                          try {
-                            await prepareSound();
-                          } catch (_) {}
-                        }
                       }
                       if (mounted) setState(() {});
                     },
                   ),
                   if (mobile)
-                    IconButton(
+                    LabeledIconButton(
                       tooltip: tr(
                         context,
                         isDark(context)
@@ -460,6 +531,9 @@ class _OperationsShellState extends State<OperationsShell> {
                       onPressed: savingTheme ? null : toggleTheme,
                     ),
                   HoverAccountMenu(
+                    changeServer: widget.changeServer == null
+                        ? null
+                        : changeServer,
                     license: () => showDialog<void>(
                       context: context,
                       builder: (_) => AppLicenseDialog(
@@ -485,7 +559,9 @@ class _OperationsShellState extends State<OperationsShell> {
               'orders' => const KitchenScreen(allOrders: true),
               'kitchen' => const KitchenScreen(),
               'display' => const DisplayScreen(),
-              'controls' => const ControlsScreen(),
+              'controls' => ControlsScreen(
+                changeServer: widget.changeServer == null ? null : changeServer,
+              ),
               _ => const PosScreen(),
             },
           ),
@@ -585,6 +661,8 @@ class _OperationsShellState extends State<OperationsShell> {
                               ? 'POS'
                               : item.$1 == 'display'
                               ? 'Display'
+                              : item.$1 == 'controls'
+                              ? 'Controls'
                               : item.$3,
                         ),
                       ),
@@ -607,10 +685,8 @@ class _OperationsShellState extends State<OperationsShell> {
                         children: [
                           const SizedBox(height: 23),
                           VenueLogo(
-                            path:
-                                snapshot.settings?.smallLogo.isNotEmpty == true
-                                ? snapshot.settings!.smallLogo
-                                : snapshot.settings?.logo ?? '',
+                            path: snapshot.settings?.smallLogo ?? '',
+                            fallback: const AppLogo(size: 50),
                             width: extended ? 150 : 54,
                             height: 50,
                           ),
@@ -618,12 +694,12 @@ class _OperationsShellState extends State<OperationsShell> {
                           for (final item in modes) destination(item),
                           const Spacer(),
                           if (snapshot.session!.role == 'admin')
-                            IconButton(
+                            LabeledIconButton(
                               onPressed: openAdmin,
                               tooltip: tr(context, 'Open administration'),
                               icon: const Icon(Icons.settings_outlined),
                             ),
-                          IconButton(
+                          LabeledIconButton(
                             tooltip: tr(
                               context,
                               isDark(context)
@@ -696,8 +772,9 @@ class _StaffClockState extends State<StaffClock> {
 }
 
 class LoginScreen extends StatefulWidget {
+  final VoidCallback? changeServer;
   final String? pairingCode;
-  const LoginScreen({super.key, this.pairingCode});
+  const LoginScreen({super.key, this.pairingCode, this.changeServer});
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
@@ -762,7 +839,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await context.read<SessionCubit>().pair(widget.pairingCode!);
       setRoute('display');
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) setState(() => error = tr(context, e.toString()));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -784,7 +861,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          error = e.toString();
+          error = tr(context, e.toString());
           if (pinMode) password.clear();
         });
       }
@@ -812,7 +889,10 @@ class _LoginScreenState extends State<LoginScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               VenueLogo(
-                path: context.watch<SessionCubit>().state.settings?.logo ?? '',
+                path:
+                    context.watch<SessionCubit>().state.settings?.smallLogo ??
+                    '',
+                fallback: const AppLogo(size: 90),
                 width: 240,
                 height: 90,
               ),
@@ -845,7 +925,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     style: const TextStyle(color: Colors.red),
                   ),
                 ),
-              SegmentedButton<bool>(
+              SingleChoiceSegments<bool>(
                 segments: [
                   ButtonSegment(
                     value: false,
@@ -987,6 +1067,12 @@ class _LoginScreenState extends State<LoginScreen> {
                 onPressed: openAdmin,
                 child: Text(tr(context, 'Open administration')),
               ),
+              if (widget.changeServer != null)
+                TextButton.icon(
+                  onPressed: widget.changeServer,
+                  icon: const Icon(Icons.dns_outlined),
+                  label: Text(tr(context, 'Change server')),
+                ),
               Text(
                 productVersion,
                 textAlign: TextAlign.center,

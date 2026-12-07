@@ -3,6 +3,181 @@ import { api } from './api';
 
 export type Locale = 'de' | 'en';
 const de: Record<string, string> = {
+  'This promo code is disabled.': 'Dieser Promo-Code ist deaktiviert.',
+  'This promo code uses a different currency.': 'Dieser Promo-Code gilt für eine andere Währung.',
+  'This promo code is not valid yet.': 'Dieser Promo-Code ist noch nicht gültig.',
+  'This promo code has expired.': 'Dieser Promo-Code ist abgelaufen.',
+  'This promo code is only available through selected invitation links.':
+    'Dieser Promo-Code ist nur über ausgewählte Einladungslinks einlösbar.',
+  'This promo code has reached its redemption limit.':
+    'Dieser Promo-Code wurde bereits maximal oft eingelöst.',
+  'This promo code is only available for takeaway orders.':
+    'Dieser Promo-Code gilt nur für Bestellungen zum Mitnehmen.',
+  'This promo code is only available for dine-in orders.':
+    'Dieser Promo-Code gilt nur für Bestellungen für hier.',
+  'This promo code does not exist.': 'Dieser Promo-Code existiert nicht.',
+  'This promo code cannot be combined with other promo codes.':
+    'Dieser Promo-Code kann nicht mit anderen Promo-Codes kombiniert werden.',
+  'The minimum order value for this promo code has not been reached.':
+    'Der Mindestbestellwert für diesen Promo-Code ist noch nicht erreicht.',
+  'This promo code requires eligible products in the basket.':
+    'Für diesen Promo-Code müssen passende Produkte im Warenkorb liegen.',
+  'This promo code does not reduce the remaining eligible amount.':
+    'Dieser Promo-Code reduziert den verbleibenden berechtigten Betrag nicht weiter.',
+  'Each promo code can only be used once per order.':
+    'Jeder Promo-Code kann pro Bestellung nur einmal verwendet werden.',
+  'This promo code is unavailable.': 'Dieser Promo-Code ist nicht verfügbar.',
+  'This promo code does not apply to this basket.':
+    'Dieser Promo-Code ist auf diesen Warenkorb nicht anwendbar.',
+  'Promo codes are applied from top to bottom to the remaining eligible amount.':
+    'Promo-Codes werden von oben nach unten auf den jeweils verbleibenden berechtigten Betrag angewendet.',
+  'Dine-in discount': 'Für-Hier-Rabatt',
+  'An existing order can keep or remove its promo codes. Use a new order to redeem another code.':
+    'Bestehende Bestellungen können ihre Promo-Codes behalten oder entfernen. Andere Codes können nur bei einer neuen Bestellung eingelöst werden.',
+  'The currency changed. Remove the promo codes or place a separate order.':
+    'Die Währung wurde geändert. Entferne die Promo-Codes oder gib eine neue Bestellung auf.',
+  'Promo code management': 'Promo-Code-Verwaltung',
+  'Combine with other promo codes': 'Mit anderen Promo-Codes kombinierbar',
+  'Disabling combination only excludes other promo codes. Order-method and manual discounts still apply.':
+    'Wenn deaktiviert, sind nur andere Promo-Codes ausgeschlossen. Bestellmethoden-Rabatte und manuelle Rabatte sind weiterhin möglich.',
+  'Promo codes apply in the selected order, then the order-method discount, then manual discounts. Cancelled and declined orders release their redemptions.':
+    'Promo-Codes werden in der ausgewählten Reihenfolge angewendet, danach der Bestellmethoden-Rabatt und zuletzt manuelle Rabatte. Stornierte und abgelehnte Bestellungen geben ihre Einlösungen wieder frei.',
+  'Eligible order methods': 'Zulässige Bestellmethoden',
+  'Automatic order-method discount': 'Automatischer Bestellmethoden-Rabatt',
+  'Order-method discount': 'Bestellmethoden-Rabatt',
+  'Discounted order method': 'Rabattierte Bestellmethode',
+  'Automatically discount orders for one selected order method.':
+    'Gewähre automatisch einen Rabatt für eine ausgewählte Bestellmethode.',
+  'This main switch pauses both public ordering and invitation links. It does not change their rules.':
+    'Dieser Hauptschalter pausiert öffentliche Bestellungen und Einladungslinks. Die jeweiligen Regeln bleiben erhalten.',
+  'Choose whose orders you want to configure. The cards always show both effective rules.':
+    'Wähle, für welche Bestellungen du die Annahme einstellen möchtest. Beide Karten zeigen dir jederzeit die jeweils wirksamen Regeln.',
+  'Opening-hours schedule': 'Zeitplan mit Öffnungszeiten',
+  'Access without an invitation is enabled.': 'Zugriff ohne Einladung ist aktiviert.',
+  'Public access is disabled under Access.': 'Öffentlicher Zugriff ist unter Zugriff deaktiviert.',
+  'Uses separate invitation rules.': 'Verwendet eigene Einladungsregeln.',
+  'Follows the public rules.': 'Übernimmt die öffentlichen Regeln.',
+  'Public ordering rules': 'Annahme für öffentlichen Zugriff',
+  'Invitation ordering rules': 'Annahme über Einladungslinks',
+  'Use the public rules for invitations': 'Öffentliche Regeln für Einladungen übernehmen',
+  'Changes to public rules also apply to invitations. Turn off sharing above to configure invitations independently.':
+    'Änderungen an den öffentlichen Regeln gelten auch für Einladungen. Deaktiviere die Übernahme oben, um Einladungen unabhängig einzustellen.',
+  'Edit public rules': 'Öffentliche Regeln bearbeiten',
+  'These rules apply only to invitation links. Public opening hours remain independent.':
+    'Diese Regeln gelten nur für Einladungslinks. Die öffentlichen Öffnungszeiten bleiben davon unabhängig.',
+  'Periods use the business timezone and may cross midnight. Guests see their applicable opening hours in the menu header.':
+    'Zeiträume verwenden die Geschäftszeitzone und können über Mitternacht gehen. Gäste sehen die für sie geltenden Öffnungszeiten oben auf der Bestellseite.',
+  'For all guest orders': 'Für alle Gastbestellungen',
+  'POS orders are confirmed by the barista when submitted. Orders from the guest menu always follow the applicable acceptance rules, even when a team member is signed in.':
+    'POS-Bestellungen bestätigt der Barista beim Abschicken. Bestellungen im Gast-Menü folgen immer den jeweiligen Annahmeregeln – auch wenn ein Teammitglied angemeldet ist.',
+  Code: 'Code',
+  'Description (optional)': 'Beschreibung (optional)',
+  'Fixed amount': 'Fester Betrag',
+  Percentage: 'Prozentual',
+  'The minimum uses the complete basket before discounts. Product restrictions limit the deduction to matching positions.':
+    'Der Mindestbestellwert gilt für den gesamten Warenkorb vor Rabatten. Bei einer Produkteinschränkung wird der Rabatt nur auf passende Positionen angewendet.',
+  'Ordering access': 'Bestellzugriff',
+  'Public ordering': 'Öffentlicher Zugriff',
+  'Invitation links': 'Einladungslinks',
+  'Separate rules for invitations': 'Eigene Regeln für Einladungen',
+  'Pausing guest orders affects both public access and invitation links.':
+    'Die Bestellpause gilt für öffentliche Zugriffe und Einladungslinks.',
+  'Public access is disabled. Configure it under Access to allow ordering without an invitation.':
+    'Öffentlicher Zugriff ist deaktiviert. Unter Zugriff kannst du Bestellungen ohne Einladung freigeben.',
+  'Invitation links currently follow the public acceptance rules. Editing a rule below creates separate rules.':
+    'Einladungen verwenden derzeit die öffentlichen Annahmeregeln. Wenn du unten eine Regel änderst, werden eigene Regeln angelegt.',
+  'Measured average preparation time': 'Bisherige durchschnittliche Zubereitungszeit',
+  'No completed preparation times recorded yet.':
+    'Bisher sind keine abgeschlossenen Zubereitungszeiten erfasst.',
+  'From preparation start to ready, across all recorded orders. Complex orders and workload also affect this average.':
+    'Vom Zubereitungsstart bis zur Abholbereitschaft, über alle erfassten Bestellungen. Komplexität und Auslastung beeinflussen diesen Durchschnitt.',
+  'Use as target service time': 'Als Ziel-Servicezeit übernehmen',
+  minutes: 'Minuten',
+  'Promo codes': 'Promo-Codes',
+  'Promo code': 'Promo-Code',
+  'New promo code': 'Neuer Promo-Code',
+  'Edit promo code': 'Promo-Code bearbeiten',
+  'Manage promo codes': 'Promo-Codes verwalten',
+  'Save promo code': 'Promo-Code speichern',
+  'All promo codes': 'Alle Promo-Codes',
+  'Promo code settings': 'Promo-Code-Einstellungen',
+  'Offer codes with limits, validity periods and product or invitation restrictions.':
+    'Erstelle Codes mit Mengenlimits, Gültigkeitszeiträumen und Einschränkungen auf Produkte oder Einladungen.',
+  'One code per order. Promo code first, then takeaway discount, then manual discounts. Cancelled and declined orders release their redemption.':
+    'Ein Code pro Bestellung. Zuerst wird der Promo-Code angerechnet, danach der To-Go-Rabatt und zuletzt manuelle Rabatte. Stornierte und abgelehnte Bestellungen geben die Einlösung wieder frei.',
+  'Codes keep their original conditions on existing orders.':
+    'Bestehende Bestellungen behalten ihre ursprünglichen Rabattbedingungen.',
+  Conditions: 'Bedingungen',
+  Eligibility: 'Einlösbarkeit',
+  'Discount type': 'Rabattart',
+  'Discount amount': 'Rabattbetrag',
+  'Minimum order value': 'Mindestbestellwert',
+  'Limit maximum discount': 'Maximalabzug begrenzen',
+  'Maximum discount': 'Maximalabzug',
+  'Limit redemptions': 'Einlösungen begrenzen',
+  'Maximum number of orders': 'Maximale Anzahl an Bestellungen',
+  'Valid from (optional)': 'Gültig ab (optional)',
+  'Valid until (optional)': 'Gültig bis (optional)',
+  'Dates use this device’s timezone. An empty start or end is unlimited.':
+    'Datumsangaben verwenden die Zeitzone dieses Geräts. Ein leerer Beginn oder ein leeres Ende ist unbegrenzt.',
+  'Applies to': 'Rabatt gilt für',
+  'Entire order': 'Gesamte Bestellung',
+  'Selected products': 'Ausgewählte Produkte',
+  'Who can redeem?': 'Wer darf einlösen?',
+  Everyone: 'Alle',
+  'Selected invitations': 'Ausgewählte Einladungen',
+  'No active invitations.': 'Keine aktiven Einladungen.',
+  'Choose at least one product or invitation for each restricted selection.':
+    'Wähle für jede Einschränkung mindestens ein Produkt bzw. eine Einladung aus.',
+  'No promo codes yet. Create your first code.':
+    'Noch keine Promo-Codes. Erstelle deinen ersten Code.',
+  redemptions: 'Einlösungen',
+  'Delete promo code?': 'Promo-Code löschen?',
+  'Existing orders keep their discount. This code can no longer be redeemed.':
+    'Bestehende Bestellungen behalten ihren Rabatt. Der Code kann nicht mehr eingelöst werden.',
+  'Enter code': 'Code eingeben',
+  Apply: 'Anwenden',
+  'Applied code': 'Angewendeter Code',
+  'Keep code': 'Code behalten',
+  'Remove code': 'Code entfernen',
+  'The discount will be removed when you save.': 'Der Rabatt wird beim Speichern entfernt.',
+  'The promo code requires eligible products and its minimum order value. Update the cart or remove the code.':
+    'Für diesen Promo-Code müssen passende Produkte und der Mindestbestellwert im Warenkorb sein. Passe den Warenkorb an oder entferne den Code.',
+  'This promo code is invalid, expired or not available for this order.':
+    'Dieser Promo-Code ist ungültig, abgelaufen oder für diese Bestellung nicht verfügbar.',
+  'Promo codes are not enabled.': 'Promo-Codes sind nicht aktiviert.',
+  'The end must be after the start.': 'Das Ende muss nach dem Beginn liegen.',
+  'This promo code changed. Reload and try again.':
+    'Der Promo-Code wurde geändert. Lade die Daten neu und versuche es erneut.',
+  'This code has already been used. Choose another code.':
+    'Dieser Code wurde bereits verwendet. Wähle einen anderen Code.',
+  'Choose existing products.': 'Wähle vorhandene Produkte aus.',
+  'Choose active invitations.': 'Wähle aktive Einladungen aus.',
+  'An existing order can keep or remove its promo code. Use a new order to redeem another code.':
+    'Du kannst den Promo-Code dieser Bestellung behalten oder entfernen. Ein anderer Code kann nur bei einer neuen Bestellung eingelöst werden.',
+  'This category is currently unavailable.': 'Diese Kategorie ist momentan nicht verfügbar.',
+  'Link preview': 'Link-Vorschau',
+  'Preview title': 'Vorschautitel',
+  'Preview description': 'Vorschaubeschreibung',
+  'Link preview example': 'Beispiel der Link-Vorschau',
+  'Your café website': 'Deine Café-Website',
+  'Choose the title and description shown when someone shares a link to your café. Empty fields use the business name and subtitle. Chat apps may cache older previews.':
+    'Lege Titel und Beschreibung für geteilte Links zu deiner Kaffeebar fest. Leere Felder verwenden Geschäftsname und Untertitel. Chat-Apps können ältere Vorschauen zwischenspeichern.',
+  'PIN sign-in is blocked for this IP for 24 hours. Use your password instead.':
+    'Die PIN-Anmeldung ist für diese IP-Adresse 24 Stunden gesperrt. Nutze stattdessen dein Passwort.',
+  Access: 'Zugriff',
+  'Original proportions': 'Originalformat',
+  'Use original': 'Original verwenden',
+  'Crop logo': 'Logo zuschneiden',
+  'Image could not be loaded.': 'Das Bild konnte nicht geladen werden.',
+  'Public menu access': 'Öffentlicher Zugriff auf die Bestellseite',
+  'Choose who can open your menu. Personal invitation links work with either access mode.':
+    'Lege fest, wer deine Karte öffnen kann. Persönliche Einladungslinks funktionieren in beiden Modi weiterhin.',
+  'Allow guests to open the menu without an invitation. Guest ordering must also be enabled to place orders.':
+    'Gäste können die Karte ohne Einladung öffnen. Zum Bestellen müssen zusätzlich Gastbestellungen aktiviert sein.',
+  'Start with a category': 'Lege zuerst eine Kategorie an',
+  'Create your first category below, then add products to it.':
+    'Erstelle unten deine erste Kategorie. Anschließend kannst du ihr Produkte hinzufügen.',
   Login: 'Login',
   Accepted: 'Angenommen',
   'No matching orders': 'Keine passenden Bestellungen',
@@ -762,8 +937,6 @@ Object.assign(de, {
   'Editing has ended — your barista is already preparing your order.':
     'Bearbeitungsfrist abgelaufen – dein Barista bereitet bereits zu.',
   'The PIN is incorrect.': 'Die PIN ist nicht korrekt.',
-  'Too many attempts. Try again in 15 minutes.':
-    'Zu viele Versuche. Bitte versuche es in 15 Minuten erneut.',
   'Automatically accept on schedule': 'Öffnungszeiten und Annahmeregeln',
   'Business details': 'Geschäftsdaten',
   'Business name': 'Geschäftsname',
@@ -788,8 +961,8 @@ Object.assign(de, {
   'Acceptance mode': 'Annahmemodus',
   'Manually accept': 'Manuell annehmen',
   'Always automatically accept': 'Immer automatisch annehmen',
-  'Times use the business timezone. Overnight periods continue into the following day. Guests can view this schedule in the shop footer.':
-    'Es gilt die Zeitzone des Geschäfts. Zeiträume über Mitternacht laufen am Folgetag weiter. Gäste können den Zeitplan im Footer des Shops ansehen.',
+  'Times use the business timezone. Overnight periods continue into the following day. Guests can view these opening hours in the shop header.':
+    'Es gilt die Zeitzone des Geschäfts. Zeiträume über Mitternacht laufen am Folgetag weiter. Gäste können diese Öffnungszeiten im Header der Bestellseite ansehen.',
   Day: 'Wochentag',
   From: 'Von',
   Until: 'Bis',
@@ -901,6 +1074,37 @@ Object.assign(de, {
   'Preparation time (seconds, optional)': 'Zubereitungsdauer (Sekunden, optional)',
   'No estimate': 'Keine Schätzung',
   'Default active': 'Vorausgewählt',
+});
+Object.assign(de, {
+  'Mon–Thu': 'Mo–Do',
+  'Test order': 'Testbestellung',
+  'Show on guest product cards': 'Auf Produktkarten im Gast-Menü anzeigen',
+  'Apply automatically': 'Automatisch hinzufügen',
+  'Added when all conditions are met. Customers cannot remove automatic codes.':
+    'Wird hinzugefügt, sobald alle Bedingungen erfüllt sind. Automatische Codes können Gäste nicht entfernen.',
+  'Show a promo badge on eligible guest products and offer the code in their configurator.':
+    'Zeigt ein Promo-Tag bei passenden Produkten im Gast-Menü und bietet den Code im Konfigurator an.',
+  'Automatically applied': 'Automatisch angewendet',
+  'Applied automatically when eligible': 'Wird bei erfüllten Bedingungen automatisch angewendet',
+  'Apply this promo code': 'Diesen Promo-Code anwenden',
+  Promo: 'Promo',
+  'The code stays selected and has no effect for the other order method.':
+    'Der Code bleibt ausgewählt und hat bei der anderen Bestellmethode keine Wirkung.',
+  'Only to take away': 'Nur zum Mitnehmen',
+  'Only for here': 'Nur für hier',
+});
+Object.assign(de, {
+  'Products and categories': 'Produkte und Kategorien',
+  'Entire category': 'Ganze Kategorie',
+  'Entire category, including future products':
+    'Ganze Kategorie, einschließlich zukünftiger Produkte',
+  'Choose at least one product or category, and an invitation for each restricted selection.':
+    'Wähle mindestens ein Produkt oder eine Kategorie und bei eingeschränktem Zugriff mindestens eine Einladung.',
+  'Your existing codes stay selected.': 'Deine bisherigen Codes bleiben ausgewählt.',
+  'The matching products are already free. No discount is needed.':
+    'Die passenden Produkte sind bereits gratis. Ein Rabatt ist nicht nötig.',
+  'Codes apply in the displayed order. Automatic codes stay selected.':
+    'Codes gelten in der gezeigten Reihenfolge. Automatische Codes bleiben ausgewählt.',
 });
 const LocaleContext = createContext<{
   locale: Locale;

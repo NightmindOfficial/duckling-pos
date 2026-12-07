@@ -56,7 +56,7 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
       document.head.append(favicon);
     }
     favicon.removeAttribute('type');
-    favicon.href = settings.smallLogo || '/icon.svg';
+    favicon.href = settings.smallLogo || '/branding/logo.svg';
   }, [settings]);
   return <BrandingContext.Provider value={settings}>{children}</BrandingContext.Provider>;
 }

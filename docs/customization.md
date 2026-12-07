@@ -1,5 +1,7 @@
 # Customize and operate your café
 
+In **Settings → Business details → Link preview**, set the title and description used when sharing café links in chat apps. Empty fields fall back to the business name and subtitle. The server includes Open Graph and Twitter metadata in the initial HTML, including invitation pages, without exposing order details or private link fragments. Saving takes effect on the next page request; chat apps may retain their own cached preview. Browser tabs still distinguish administration from operations.
+
 ## Product quantity limits
 
 In **Products → Edit product → Order restrictions**, configure the permitted order methods, quantity limits and ordering periods together. Optionally set a maximum per product and order. The count combines every configuration, note and basket position, including accepted additions to a running order. Declined additions do not consume the allowance. Existing products remain unlimited unless configured.
@@ -203,3 +205,11 @@ Contains alcohol is an opt-in product/option property with its own identifier an
 The administration header stays visible while browsing. In Settings, the form content scrolls independently; section navigation and save controls stay in view. Narrow screens use a horizontal section strip. Switching sections resets the form scroll position without discarding unsaved values. Feature-package cards group status, primary switches, dependencies and coming-soon settings.
 
 When automatic rejection is enabled, pending POS tickets show the acceptance countdown instead of elapsed age. The warning window is the final 20% of the deadline, capped at 60 seconds; the final five seconds are critical. Amber/red ticket pulses and separate one-shot warning/critical sounds draw attention. Muting and reduced-motion preferences still apply. Guest editing defers the sounds until staff can act; after the deadline the server rejects the request when its editing lease permits it. Disabling the policy restores elapsed age. Preparation timing and recurring preparation-overdue sounds remain independent.
+
+## Application branding
+
+The Duckling POS mark is distinct from venue branding. Favicons use the small venue logo, with the application mark as fallback. The POS uses the small logo or the app mark; administration uses the full logo or the app mark, retaining a small software credit when a full venue logo is present. The update section also identifies the software. Guest pages and receipts never use application artwork as their visible venue fallback.
+
+The 1.4-second intro runs once when opening staff interfaces. Loading indicators use the provided looping animation and respect reduced-motion preferences. Flutter bundles animated WebP derivatives so native loading works offline without a video-player dependency. Web staff interfaces use the original muted, inline MP4s.
+
+Original artwork and videos are in `assets/branding`; the 4096-pixel store artwork is retained there without loading it in the application. Run `node scripts/branding.mjs` after changing the logo to regenerate launcher and web icons and copy runtime assets. Use `node scripts/branding.mjs --animations` with FFmpeg installed when changing the MP4s. Commit the originals and generated runtime assets together.

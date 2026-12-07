@@ -55,6 +55,7 @@ describe('cart rules', () => {
       lines: [{ id: 'line', product, quantity: 2, optionIds: ['oat'], note: 'Warm' }],
     };
     expect(checkoutInput(draft)).toEqual({
+      channel: 'guest',
       items: [{ productId: 'coffee', version: 3, quantity: 2, optionIds: ['oat'], note: 'Warm' }],
       note: 'Hello',
     });

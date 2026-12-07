@@ -23,6 +23,14 @@ The workflow runs on PRs targeting `release`, `dev` or `development`, pushes to 
 
 PR checks validate GitHub's proposed merge. After merging, the release run builds and tests the final commit and produces its publication artifacts. Release images and manifests are bound to that final checked commit.
 
+## Preview to stable
+
+Use a new prerelease version such as `npm run version:set -- 1.1.0-rc.2`, complete its changelog notes and generated contracts, then merge the checked PR into `release`. CI publishes the prerelease and version image, then advances the `preview` GHCR tag. `stable` remains unchanged. Pushes to `dev` alone do not publish.
+
+For the stable release, keep the tested feature changes, set `npm run version:set -- 1.1.0`, update notes/contracts and merge through the same checks. This publishes a separate stable version and advances `stable`. Keep the old RC release and its tag intact. Editing GitHub's prerelease checkbox alone does not change the embedded app version, deployment package or Docker update channel and is not the promotion process for this project.
+
+Preview installations follow `ghcr.io/nightmindofficial/duckling-pos:preview`. To return to stable, change their Compose image to `ghcr.io/nightmindofficial/duckling-pos:stable`, remove an explicit `UPDATE_CHANNEL=preview` override (or set it to `stable`), then pull and recreate the container. `preview` does not automatically become the stable tag. A preview containing newer database migrations must not be downgraded to an older stable image; switch when the matching stable release is available.
+
 ## What CI checks
 
 - Release notes, canonical SemVer, changed shipped files and tag history.

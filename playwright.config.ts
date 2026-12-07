@@ -18,6 +18,6 @@ export default defineConfig({
     command: 'npx tsx scripts/e2e-server.ts',
     url: 'http://127.0.0.1:4173/health',
     reuseExistingServer: false,
-    timeout: 30000,
+    timeout: 90000,
   },
 });

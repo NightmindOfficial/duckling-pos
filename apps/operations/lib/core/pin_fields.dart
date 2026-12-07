@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+
 import 'l10n.dart';
 
 class PinFields extends StatefulWidget {
@@ -60,7 +61,9 @@ class _PinFieldsState extends State<PinFields> {
     final result = widget.value.padRight(6).split('');
     result[index] = digits.isEmpty ? ' ' : digits;
     widget.onChanged(result.join().trimRight());
-    if (digits.isNotEmpty && index < 5) nodes[index + 1].requestFocus();
+    if (digits.isNotEmpty && index < 5) {
+      nodes[index + 1].requestFocus();
+    }
   }
 
   @override

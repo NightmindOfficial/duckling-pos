@@ -1,11 +1,32 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
+import { withSitePreview } from '../server/src/site-preview';
 
 const browserContracts = ['client', 'defaults', 'version', 'schedule', 'status'];
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'duckling-link-preview',
+      apply: 'serve',
+      transformIndexHtml: {
+        order: 'pre',
+        async handler(html) {
+          try {
+            const response = await fetch('http://127.0.0.1:3000/api/v1/info', {
+              signal: AbortSignal.timeout(300),
+            });
+            if (response.ok) return withSitePreview(html, (await response.json()).settings);
+          } catch {
+            // Vite can start before the backend; leave its loading page usable.
+          }
+          return html;
+        },
+      },
+    },
+  ],
   resolve: {
     alias: browserContracts.map((name) => ({
       find: `@duckling/contracts/${name}`,

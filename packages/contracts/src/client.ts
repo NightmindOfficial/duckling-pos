@@ -18,6 +18,7 @@ export class ApiError extends Error {
     public status: number,
     public code: string,
     message: string,
+    public details?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -25,6 +26,7 @@ export class ApiError extends Error {
 export class DucklingClient {
   private reads = new Map<string, Promise<unknown>>();
   private redemptions = new Map<string, Promise<Session>>();
+  private publicEntry?: Promise<{ ok: boolean }>;
   private generation = 0;
   revision?: number;
   private startup?: Promise<Bootstrap>;
@@ -67,12 +69,25 @@ export class DucklingClient {
         response.status,
         value.code ?? 'REQUEST_FAILED',
         value.error ?? 'Request failed',
+        value.details,
       );
     return value as T;
   }
   session = () => this.request<Session>('/session');
-  bootstrap = () => {
-    const pending = this.request<Bootstrap>('/bootstrap').then((snapshot) => {
+  enterPublic = () => {
+    if (this.publicEntry) return this.publicEntry;
+    const pending = this.request<{ ok: boolean }>('/session/public', { method: 'POST' }).finally(
+      () => {
+        if (this.publicEntry === pending) this.publicEntry = undefined;
+      },
+    );
+    this.publicEntry = pending;
+    return pending;
+  };
+  bootstrap = (guestView = false) => {
+    const pending = this.request<Bootstrap>(
+      guestView ? '/bootstrap?guest=true' : '/bootstrap',
+    ).then((snapshot) => {
       this.revision = snapshot.revision;
       return snapshot;
     });

@@ -1,8 +1,13 @@
+import 'cart_pricing.dart';
+export 'cart_pricing.dart';
+
 import 'dart:convert';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
+
 import '../../core/api.dart';
 import '../../core/order_repository.dart';
 import '../../core/models.dart';
@@ -121,6 +126,8 @@ List<CartQuantityViolation> cartQuantityViolations(
 }
 
 class CartState {
+  final List<Map<String, dynamic>>? promoSelections;
+  final Map<String, dynamic>? promo;
   final Map<String, dynamic>? discount;
   final String serviceMode;
   final List<CartLine> lines;
@@ -132,6 +139,8 @@ class CartState {
   final int? orderNumber;
   final String? pickupCode;
   const CartState({
+    this.promoSelections,
+    this.promo,
     this.discount,
     this.serviceMode = 'dine-in',
     this.lines = const [],
@@ -145,21 +154,48 @@ class CartState {
     this.orderNumber,
     this.pickupCode,
   });
+  List<Map<String, dynamic>> get selectedPromos =>
+      promoSelections ?? (promo == null ? [] : [promo!]);
   bool get locked => busy || pending != null;
   int get subtotal => lines.fold(0, (sum, l) => sum + l.total);
-  int totalWith({int takeawayPercent = 0, bool manual = true}) {
-    final base = lines.fold<int>(
-      0,
-      (sum, l) => sum + (manual ? l.total : l.unitPrice * l.quantity),
-    );
-    final afterTakeaway = base - (base * takeawayPercent / 10000).round();
-    return afterTakeaway -
-        (manual ? cartDiscountAmount(afterTakeaway, discount) : 0);
-  }
+  CartPrices pricing({
+    int takeawayPercent = 0,
+    bool manual = true,
+    bool promos = true,
+    bool methodsEnabled = true,
+  }) => priceCart(
+    lines
+        .map(
+          (line) => (
+            productId: line.product.id,
+            base: line.unitPrice * line.quantity,
+            discount: manual ? line.discount : null,
+          ),
+        )
+        .toList(),
+    promotions: promos ? selectedPromos : [],
+    serviceMode: methodsEnabled ? serviceMode : null,
+    takeawayPercent: takeawayPercent,
+    manual: manual ? discount : null,
+  );
+  int totalWith({
+    int takeawayPercent = 0,
+    bool manual = true,
+    bool promos = true,
+    bool methodsEnabled = true,
+  }) => pricing(
+    takeawayPercent: takeawayPercent,
+    manual: manual,
+    promos: promos,
+    methodsEnabled: methodsEnabled,
+  ).total;
 
   int get total => totalWith();
   int get count => lines.fold(0, (sum, l) => sum + l.quantity);
   Map<String, dynamic> get checkout => {
+    'channel': 'pos',
+    'promoCodes': selectedPromos.map((p) => p['code']).toList(),
+    if (promo != null) 'promoCode': promo!['code'],
     if (discount != null) 'discount': discount,
     'items': lines
         .map(
@@ -204,9 +240,10 @@ class PreferencesDraftStorage implements DraftStorage {
 sealed class CartEvent {}
 
 class AddLine extends CartEvent {
+  final List<Map<String, dynamic>> promos;
   final CartLine line;
   final Catalog? catalog;
-  AddLine(this.line, {this.catalog});
+  AddLine(this.line, {this.catalog, this.promos = const []});
 }
 
 class SetQuantity extends CartEvent {
@@ -223,11 +260,13 @@ class SetNote extends CartEvent {
 
 class SubmitCart extends CartEvent {
   final bool includeDiscounts;
+  final bool includePromos;
   final bool includeServiceMode;
   final bool closedOrderingConfirmed;
   final bool productHoursConfirmed;
   SubmitCart({
     this.includeDiscounts = false,
+    this.includePromos = false,
     this.includeServiceMode = false,
     this.closedOrderingConfirmed = false,
     this.productHoursConfirmed = false,
@@ -241,6 +280,16 @@ class ReviewCatalog extends CartEvent {
 
 class DismissReceipt extends CartEvent {}
 
+class SetCartPromos extends CartEvent {
+  final List<Map<String, dynamic>> promos;
+  SetCartPromos(this.promos);
+}
+
+class SetCartPromo extends CartEvent {
+  final Map<String, dynamic>? promo;
+  SetCartPromo(this.promo);
+}
+
 class SetCartDiscount extends CartEvent {
   final String? lineId;
   final Map<String, dynamic>? discount;
@@ -252,7 +301,13 @@ class SetServiceMode extends CartEvent {
   SetServiceMode(this.mode);
 }
 
+class SyncPromotions extends CartEvent {
+  final Catalog catalog;
+  SyncPromotions(this.catalog);
+}
+
 class CartBloc extends Bloc<CartEvent, CartState> {
+  Catalog? _catalog;
   final OrderSubmissionRepository orders;
   final DraftStorage storage;
   static const _uuid = Uuid();
@@ -267,9 +322,11 @@ class CartBloc extends Bloc<CartEvent, CartState> {
           event.productHoursConfirmed,
           event.includeServiceMode,
           event.includeDiscounts,
+          event.includePromos,
         );
         return;
       }
+      if (event is SyncPromotions) _catalog = event.catalog;
       if (state.locked) return;
       if (event is DismissReceipt) {
         emit(
@@ -279,11 +336,18 @@ class CartBloc extends Bloc<CartEvent, CartState> {
             key: state.key,
             serviceMode: state.serviceMode,
             discount: state.discount,
+            promo: state.promo,
+            promoSelections: state.selectedPromos,
           ),
         );
         return;
       }
       var discount = state.discount;
+      var promos = event is SetCartPromos
+          ? event.promos
+          : event is SetCartPromo
+          ? (event.promo == null ? <Map<String, dynamic>>[] : [event.promo!])
+          : state.selectedPromos;
       var lines = state.lines;
       var note = state.note;
       String? error;
@@ -373,7 +437,7 @@ class CartBloc extends Bloc<CartEvent, CartState> {
               (line) => event.catalog.products.any(
                 (product) =>
                     product.id == line.product.id &&
-                    product.available &&
+                    product.isAvailable &&
                     !product.archived,
               ),
             )
@@ -400,8 +464,52 @@ class CartBloc extends Bloc<CartEvent, CartState> {
             .toList();
         lines = mergeCartLines(lines);
       }
+      if (event is AddLine && error == null) {
+        final combined = [...promos];
+        for (final promo in event.promos) {
+          if (!combined.any((p) => p['code'] == promo['code'])) {
+            combined.add(promo);
+          }
+        }
+        promos = combined;
+      }
+      if (catalog != null) _catalog = catalog;
+      if (event is ReviewCatalog) _catalog = event.catalog;
+      final mode = event is SetServiceMode ? event.mode : state.serviceMode;
+      final currentCatalog = _catalog;
+      if (currentCatalog != null) {
+        promos = automaticCartPromos(
+          lines
+              .map(
+                (l) => (
+                  productId: l.product.id,
+                  base: l.unitPrice * l.quantity,
+                  discount: l.discount,
+                ),
+              )
+              .toList(),
+          promos,
+          currentCatalog.settings.pricesEnabled &&
+                  currentCatalog.settings.promoCodesEnabled == true
+              ? (currentCatalog.promotions ?? [])
+                    .map((p) => p.toJson())
+                    .toList()
+              : [],
+          currentCatalog.settings.orderMethodsEnabled ? mode : null,
+        );
+      }
+      if (lines.isEmpty) {
+        promos = [];
+        discount = null;
+      }
+      if (event is SyncPromotions &&
+          jsonEncode(promos) == jsonEncode(state.selectedPromos)) {
+        return;
+      }
       final next = CartState(
         discount: discount,
+        promo: promos.firstOrNull,
+        promoSelections: promos,
         serviceMode: event is SetServiceMode ? event.mode : state.serviceMode,
         lines: List.unmodifiable(lines),
         note: note,
@@ -427,6 +535,14 @@ class CartBloc extends Bloc<CartEvent, CartState> {
             ),
           ),
           note: raw['note'] ?? '',
+          promoSelections: raw['promos'] == null
+              ? null
+              : (raw['promos'] as List)
+                    .map((p) => Map<String, dynamic>.from(p))
+                    .toList(),
+          promo: raw['promo'] == null
+              ? null
+              : Map<String, dynamic>.from(raw['promo']),
           discount: raw['discount'] == null
               ? null
               : Map<String, dynamic>.from(raw['discount']),
@@ -445,6 +561,8 @@ class CartBloc extends Bloc<CartEvent, CartState> {
 
   Future<void> _persist(CartState value) => storage.save({
     if (value.discount != null) 'discount': value.discount,
+    if (value.promo != null) 'promo': value.promo,
+    'promos': value.selectedPromos,
     'serviceMode': value.serviceMode,
     'lines': value.lines.map((l) => l.toJson()).toList(),
     'note': value.note,
@@ -457,6 +575,7 @@ class CartBloc extends Bloc<CartEvent, CartState> {
     bool productHoursConfirmed,
     bool includeServiceMode,
     bool includeDiscounts,
+    bool includePromos,
   ) async {
     if (state.busy || state.lines.isEmpty) return;
     final before = state;
@@ -474,6 +593,8 @@ class CartBloc extends Bloc<CartEvent, CartState> {
           key: before.key,
           serviceMode: before.serviceMode,
           discount: before.discount,
+          promo: before.promo,
+          promoSelections: before.selectedPromos,
           error:
               '${v.product.name}: maximum ${v.limit} per order across all configurations.',
           errorCode: 'PRODUCT_QUANTITY_LIMIT',
@@ -491,6 +612,8 @@ class CartBloc extends Bloc<CartEvent, CartState> {
           error: quantityLimitMessage,
           serviceMode: before.serviceMode,
           discount: before.discount,
+          promo: before.promo,
+          promoSelections: before.selectedPromos,
         ),
       );
       return;
@@ -503,6 +626,10 @@ class CartBloc extends Bloc<CartEvent, CartState> {
           if (closedOrderingConfirmed) 'closedOrderingConfirmed': true,
           if (productHoursConfirmed) 'productHoursConfirmed': true,
         };
+    if (before.pending == null && !includePromos) {
+      body.remove('promoCode');
+      body.remove('promoCodes');
+    }
     if (before.pending == null && !includeDiscounts) {
       body.remove('discount');
       for (final line in body['items'] as List) {
@@ -511,6 +638,8 @@ class CartBloc extends Bloc<CartEvent, CartState> {
     }
     final sending = CartState(
       discount: before.discount,
+      promo: before.promo,
+      promoSelections: before.selectedPromos,
       lines: before.lines,
       note: before.note,
       key: before.key,
@@ -535,6 +664,8 @@ class CartBloc extends Bloc<CartEvent, CartState> {
           error is ApiException && error.status >= 400 && error.status < 500;
       final failed = CartState(
         discount: before.discount,
+        promo: before.promo,
+        promoSelections: before.selectedPromos,
         lines: before.lines,
         note: before.note,
         key: before.key,

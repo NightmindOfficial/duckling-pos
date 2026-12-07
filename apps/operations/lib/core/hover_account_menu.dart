@@ -1,11 +1,14 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+
+import 'package:material_ui/material_ui.dart';
+
 import 'l10n.dart';
 
 class HoverAccountMenu extends StatefulWidget {
   final String username;
   final bool compact;
   final VoidCallback account, logout, license;
+  final VoidCallback? changeServer;
   const HoverAccountMenu({
     super.key,
     required this.username,
@@ -13,6 +16,7 @@ class HoverAccountMenu extends StatefulWidget {
     required this.account,
     required this.logout,
     required this.license,
+    this.changeServer,
   });
   @override
   State<HoverAccountMenu> createState() => _HoverAccountMenuState();
@@ -63,6 +67,12 @@ class _HoverAccountMenuState extends State<HoverAccountMenu> {
               onPressed: widget.logout,
               child: Text(tr(context, 'Sign out')),
             ),
+            if (widget.changeServer != null)
+              MenuItemButton(
+                leadingIcon: const Icon(Icons.dns_outlined, size: 18),
+                onPressed: widget.changeServer,
+                child: Text(tr(context, 'Change server')),
+              ),
             MenuItemButton(
               onPressed: widget.license,
               child: Text(

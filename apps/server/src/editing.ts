@@ -1,3 +1,5 @@
+import { orderPromos } from '@duckling/contracts';
+import { checkoutCodes, syncPromoRedemptions } from './promotions.js';
 import type { Checkout, Order } from '@duckling/contracts';
 import { digest, sameSecret, secret } from './auth.js';
 import type { Store } from './db.js';
@@ -142,6 +144,31 @@ export function finishEdit(
         order.updatedAt = new Date().toISOString();
         store.audit('guest', 'order.addition_requested', id);
       } else {
+        const savedPromos = orderPromos(order);
+        const requestedCodes =
+          input.promoCodes !== undefined || input.promoCode !== undefined
+            ? checkoutCodes(input)
+            : savedPromos.map((p) => p.code);
+        requireThat(
+          requestedCodes.every((code) => savedPromos.some((p) => p.code === code)),
+          409,
+          'PROMO_CHANGED',
+          'An existing order can keep or remove its promo codes. Use a new order to redeem another code.',
+        );
+        const retained = savedPromos.filter((p) => p.automatic || requestedCodes.includes(p.code));
+        order.promos = retained;
+        if (retained[0]) order.promo = retained[0];
+        else delete order.promo;
+        for (const removed of savedPromos.filter((p) => !requestedCodes.includes(p.code)))
+          store.sqlite
+            .prepare('DELETE FROM promo_redemptions WHERE order_id=? AND promo_id=?')
+            .run(id, removed.id);
+        requireThat(
+          !retained.length || order.currency === store.settings.currency,
+          409,
+          'CURRENCY_CHANGED',
+          'The currency changed. Remove the promo codes or place a separate order.',
+        );
         const originals = order.items;
         order.items = orderItems(store, input);
         order.items.forEach((item) => {
@@ -176,13 +203,18 @@ export function finishEdit(
           order.serviceMode = serviceMode;
           if (
             order.pricesEnabled &&
-            serviceMode === 'takeaway' &&
+            serviceMode === (store.settings.methodDiscountMode ?? 'takeaway') &&
             store.settings.takeawayDiscountEnabled
-          )
+          ) {
             order.takeawayDiscountPercent = store.settings.takeawayDiscountPercent;
-          else delete order.takeawayDiscountPercent;
+            order.methodDiscountMode = store.settings.methodDiscountMode ?? 'takeaway';
+          } else {
+            delete order.takeawayDiscountPercent;
+            delete order.methodDiscountMode;
+          }
         }
-        repriceOrder(order);
+        const pricing = repriceOrder(order);
+        syncPromoRedemptions(store, order, pricing.promoAmounts);
         order.updatedAt = new Date().toISOString();
         store.audit('guest', 'order.edited', id);
       }
@@ -226,7 +258,8 @@ export function decideAddition(
     );
     if (decision === 'accepted') {
       order.items.push(...addition.items);
-      repriceOrder(order);
+      const pricing = repriceOrder(order);
+      syncPromoRedemptions(store, order, pricing.promoAmounts);
       if (addition.note) order.note = [order.note, addition.note].filter(Boolean).join('\n');
       const elapsed = order.preparationStartedAt
         ? Math.max(0, (Date.now() - Date.parse(order.preparationStartedAt)) / 1000)

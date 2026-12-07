@@ -64,7 +64,7 @@ test('invitation → checkout → Flutter preparation → pickup → printable r
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await signIn(page);
-  await page.getByRole('button', { name: 'Invitations', exact: true }).click();
+  await page.getByRole('button', { name: 'Access', exact: true }).click();
   await page.getByLabel('Invitation name').fill('Coffee together');
   await page.getByRole('button', { name: 'Create invitation' }).click();
   const share = await page.locator('.share-link').inputValue();
@@ -149,9 +149,15 @@ test('an ambiguous checkout survives reload and is never duplicated', async ({ p
   await expect(guest.getByRole('dialog', { name: 'Check your order', exact: true })).toContainText(
     'Your order may have arrived.',
   );
+  const settings = await (await page.request.get('/api/v1/admin/settings')).json();
+  await page.request.put('/api/v1/admin/settings', {
+    headers: protection,
+    data: { ...settings, isOpen: false },
+  });
   await guest.reload();
   await guest.locator('.desktop-basket').getByRole('button', { name: 'Check order again' }).click();
   await expect(guest).toHaveURL(/\/track#/);
+  await page.request.put('/api/v1/admin/settings', { headers: protection, data: settings });
   const after = (await (await page.request.get('/api/v1/orders?history=true')).json()).length;
   expect(after).toBe(before + 1);
   guest.once('dialog', (dialog) => dialog.accept());

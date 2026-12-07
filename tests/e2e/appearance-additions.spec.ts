@@ -152,7 +152,7 @@ test('appearance controls, invitation spacing, logo gradients and single-line re
     .selectOption('compact');
   await page.getByRole('button', { name: 'Save settings', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Invitations', exact: true }).click();
+  await page.getByRole('button', { name: 'Access', exact: true }).click();
   const form = page.locator('.invitation-form');
   await form.getByLabel('Invitation name', { exact: true }).fill('Whitespace');
   await form.getByLabel('Display name', { exact: true }).fill('Müller');
@@ -273,7 +273,7 @@ test('display languages fade and idle guest sessions require their invitation ag
   await expect(operations.getByText('Your coffee is waiting', { exact: false })).toBeVisible({
     timeout: 10000,
   });
-  await expect(operations.getByLabel('Display Test Cafe', { exact: false })).toBeVisible();
+  await expect(operations.getByText('Display Test Cafe', { exact: true })).toBeVisible();
   const logoUpload = await page.request.post('/api/v1/admin/logos', {
     headers,
     multipart: {

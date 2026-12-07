@@ -4,10 +4,29 @@
   "start_url": "/operations/",
   "scope": "/operations/",
   "display": "standalone",
-  "background_color": "#faf8f2",
+  "background_color": "#fff8e9",
   "theme_color": "#204f40",
-  "description": "Point of sale, kitchen and pickup displays for your café.",
+  "description": "Point of sale, kitchen and pickup displays for your caf\u00e9.",
   "orientation": "any",
   "prefer_related_applications": false,
-  "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}]
+  "icons": [
+    {
+      "src": "icons/Icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/Icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/Icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
 }

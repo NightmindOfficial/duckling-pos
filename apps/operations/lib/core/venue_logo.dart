@@ -1,5 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+
+import 'backend.dart';
 
 class VenueLogo extends StatelessWidget {
   final String path;
@@ -24,7 +26,7 @@ class VenueLogo extends StatelessWidget {
     if (path.isEmpty) {
       return SizedBox(width: width, height: height, child: placeholder);
     }
-    final url = Uri.base.resolve(path).toString();
+    final url = backendOrigin.resolve(path).toString();
     return SizedBox(
       width: width,
       height: height,

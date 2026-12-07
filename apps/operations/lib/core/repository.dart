@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:web_socket_channel/web_socket_channel.dart';
+
 import 'api.dart';
 import 'models.dart';
 import 'connection_monitor.dart';
@@ -241,7 +243,7 @@ class OperationsRepository {
     final uri = api.base
         .resolve('events')
         .replace(scheme: api.base.scheme == 'https' ? 'wss' : 'ws');
-    final channel = WebSocketChannel.connect(uri);
+    final channel = api.connectEvents(uri);
     _socket = channel;
     channel.ready
         .then((_) {
@@ -321,6 +323,11 @@ class OperationsRepository {
 
   Future<void> availability(Product product, bool available) async {
     await api.availability(product, available);
+    await refresh();
+  }
+
+  Future<void> categoryAvailability(Category category, bool available) async {
+    await api.categoryAvailability(category, available);
     await refresh();
   }
 
