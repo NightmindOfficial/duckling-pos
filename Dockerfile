@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 ARG OPERATIONS_BUILD=source
 ARG FLUTTER_BUILD_PLATFORM=linux/amd64
-FROM --platform=$FLUTTER_BUILD_PLATFORM ubuntu:24.04 AS operations-source
+FROM --platform=$FLUTTER_BUILD_PLATFORM ubuntu:24.10 AS operations-source
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git unzip zip xz-utils libglu1-mesa libatomic1 && rm -rf /var/lib/apt/lists/*
 # Official SDK archive, pinned and verified. Only the build stage needs x64;
 # runtime images remain native on both amd64 and arm64.
