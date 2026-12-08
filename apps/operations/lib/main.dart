@@ -48,18 +48,23 @@ Future<void> main() async {
             repository: OperationsRepository(DucklingApi()),
             preferences: preferences,
           )
-        : AppStartup(
-            child: ServerConnection(
-              preferences: preferences,
-              connected: (repository, changeServer) => DucklingApp(
-                key: ValueKey(repository.api.base),
-                repository: repository,
-                preferences: preferences,
-                changeServer: changeServer,
-              ),
-            ),
-          ),
+        : nativeApplication(preferences),
   );
+}
+
+Widget nativeApplication(SharedPreferences preferences) {
+  final connection = ServerConnection(
+    preferences: preferences,
+    connected: (repository, changeServer) => DucklingApp(
+      key: ValueKey(repository.api.base),
+      repository: repository,
+      preferences: preferences,
+      changeServer: changeServer,
+    ),
+  );
+  return defaultTargetPlatform == TargetPlatform.android
+      ? connection
+      : AppStartup(readiness: nativeStartupReady, child: connection);
 }
 
 class DucklingApp extends StatefulWidget {
@@ -170,20 +175,33 @@ class _DucklingAppState extends State<DucklingApp> {
             locale: Locale(language),
             supportedLocales: const [Locale('de'), Locale('en')],
             localizationsDelegates: GlobalMaterialLocalizations.delegates,
-            builder: (context, child) => ScreenAwakeGate(
-              authenticated: context.select<SessionCubit, bool>(
-                (c) => c.state.session?.kind == 'staff',
-              ),
-              child: ConnectionOverlay(
-                disconnected: context.select<SessionCubit, bool>(
-                  (c) => c.state.unreachable,
-                ),
-                child: kIsWeb
-                    ? child!
-                    : ColoredBox(
-                        color: Theme.of(context).scaffoldBackgroundColor,
-                        child: SafeArea(child: child!),
+            builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+              value:
+                  (Theme.of(context).brightness == Brightness.dark
+                          ? SystemUiOverlayStyle.light
+                          : SystemUiOverlayStyle.dark)
+                      .copyWith(
+                        statusBarColor: Colors.transparent,
+                        systemNavigationBarColor: Colors.transparent,
+                        systemNavigationBarDividerColor: Colors.transparent,
+                        systemStatusBarContrastEnforced: false,
+                        systemNavigationBarContrastEnforced: false,
                       ),
+              child: ScreenAwakeGate(
+                authenticated: context.select<SessionCubit, bool>(
+                  (c) => c.state.session?.kind == 'staff',
+                ),
+                child: ConnectionOverlay(
+                  disconnected: context.select<SessionCubit, bool>(
+                    (c) => c.state.unreachable,
+                  ),
+                  child: kIsWeb
+                      ? child!
+                      : ColoredBox(
+                          color: Theme.of(context).scaffoldBackgroundColor,
+                          child: SafeArea(child: child!),
+                        ),
+                ),
               ),
             ),
             home: loading || appearance.$1 == null
@@ -643,6 +661,7 @@ class _OperationsShellState extends State<OperationsShell> {
           bottomNavigationBar: mobile
               ? NavigationBar(
                   height: 70,
+                  labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
                   selectedIndex: modes.indexWhere(
                     (item) => item.$1 == selected,
                   ),
@@ -655,16 +674,7 @@ class _OperationsShellState extends State<OperationsShell> {
                           label: Text('${badge(item.$1)}'),
                           child: Icon(item.$2),
                         ),
-                        label: tr(
-                          context,
-                          item.$1 == 'pos'
-                              ? 'POS'
-                              : item.$1 == 'display'
-                              ? 'Display'
-                              : item.$1 == 'controls'
-                              ? 'Controls'
-                              : item.$3,
-                        ),
+                        label: tr(context, item.$3),
                       ),
                   ],
                 )
@@ -833,7 +843,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> login() async {
     if (busy) return;
-    if (!form.currentState!.validate()) return;
+    if (pinMode) {
+      if (!RegExp(r'^\d{6}$').hasMatch(password.text)) return;
+    } else if (!form.currentState!.validate()) {
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
@@ -864,209 +878,320 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(30),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget brand({bool compact = false}) => Row(
+    mainAxisAlignment: MainAxisAlignment.center,
+    children: [
+      VenueLogo(
+        path: context.watch<SessionCubit>().state.settings?.smallLogo ?? '',
+        fallback: AppLogo(size: compact ? 44 : 64),
+        width: compact ? 48 : 72,
+        height: compact ? 48 : 72,
+      ),
+      const SizedBox(width: 14),
+      Flexible(
+        child: Text(
+          context.watch<SessionCubit>().state.settings?.name ?? 'POS',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontFamily: 'Lora', fontSize: compact ? 24 : 30),
+        ),
+      ),
+    ],
+  );
+
+  Widget modes() => SingleChoiceSegments<bool>(
+    segments: [
+      ButtonSegment(value: false, label: Text(tr(context, 'Password'))),
+      ButtonSegment(
+        value: true,
+        label: Text(
+          MediaQuery.sizeOf(context).width < 600
+              ? 'PIN'
+              : tr(context, 'Quick PIN login'),
+          semanticsLabel: tr(context, 'Quick PIN login'),
+          maxLines: 1,
+        ),
+      ),
+    ],
+    selected: {pinMode},
+    onSelectionChanged: (selection) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      setState(() {
+        pinMode = selection.first;
+        password.clear();
+        error = null;
+      });
+    },
+  );
+
+  Widget links() => Row(
+    children: [
+      Expanded(
+        child: TextButton(
+          onPressed: openAdmin,
+          child: Text(
+            tr(context, 'Open administration'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ),
+      if (widget.changeServer != null)
+        Expanded(
+          child: TextButton.icon(
+            onPressed: widget.changeServer,
+            icon: const Icon(Icons.dns_outlined, size: 18),
+            label: Text(
+              tr(context, 'Change server'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+    ],
+  );
+
+  Widget failure() => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Text(
+      error!,
+      maxLines: 3,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: Theme.of(context).colorScheme.error,
+        fontSize: 15,
+      ),
+    ),
+  );
+
+  Widget pad() => LayoutBuilder(
+    builder: (context, bounds) {
+      final height = bounds.maxHeight.clamp(40.0, 304.0).toDouble();
+      return Center(
+        child: SizedBox(
+          height: height,
+          child: GridView.count(
+            key: const ValueKey('login-pin-pad'),
+            padding: EdgeInsets.zero,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisCount: 3,
+            childAspectRatio:
+                ((bounds.maxWidth - 16) / 3) / ((height - 24) / 4),
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
             children: [
-              VenueLogo(
-                path:
-                    context.watch<SessionCubit>().state.settings?.smallLogo ??
-                    '',
-                fallback: const AppLogo(size: 90),
-                width: 240,
-                height: 90,
-              ),
-              Text(
-                context.watch<SessionCubit>().state.settings?.name ?? 'POS',
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontFamily: 'Lora', fontSize: 34),
-              ),
-              const SizedBox(height: 40),
-              Text(
-                tr(
-                  context,
-                  widget.pairingCode != null && busy
-                      ? 'Pairing display…'
-                      : 'Welcome back',
-                ),
-                style: Theme.of(context).textTheme.headlineLarge,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                tr(context, 'A good day starts here.'),
-                style: TextStyle(color: mutedOf(context)),
-              ),
-              const SizedBox(height: 30),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 20),
-                  child: Text(
-                    error!,
-                    style: const TextStyle(color: Colors.red),
+              for (final key in [
+                '1',
+                '2',
+                '3',
+                '4',
+                '5',
+                '6',
+                '7',
+                '8',
+                '9',
+                'C',
+                '0',
+                'delete',
+              ])
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: Size.zero,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
-                ),
-              SingleChoiceSegments<bool>(
-                segments: [
-                  ButtonSegment(
-                    value: false,
-                    label: Text(tr(context, 'Password')),
-                  ),
-                  ButtonSegment(
-                    value: true,
-                    label: Text(tr(context, 'Quick PIN login')),
-                  ),
-                ],
-                selected: {pinMode},
-                onSelectionChanged: (selection) => setState(() {
-                  pinMode = selection.first;
-                  password.clear();
-                  error = null;
-                }),
-              ),
-              const SizedBox(height: 22),
-              Form(
-                key: form,
-                child: Column(
-                  children: [
-                    if (!pinMode)
-                      TextFormField(
-                        controller: username,
-                        autofillHints: const [AutofillHints.username],
-                        decoration: InputDecoration(
-                          labelText: tr(context, 'Username'),
-                        ),
-                        validator: (value) => value == null || value.isEmpty
-                            ? tr(context, 'Required')
-                            : null,
-                      ),
-                    const SizedBox(height: 20),
-                    if (pinMode)
-                      PinFields(
-                        value: password.text,
-                        enabled: !busy,
-                        onChanged: changePin,
-                      )
-                    else
-                      TextFormField(
-                        controller: password,
-                        onChanged: (_) => setState(() {}),
-                        obscureText: true,
-                        autofillHints: pinMode
-                            ? null
-                            : const [AutofillHints.password],
-                        keyboardType: pinMode
-                            ? TextInputType.number
-                            : TextInputType.visiblePassword,
-                        inputFormatters: pinMode
-                            ? [
-                                FilteringTextInputFormatter.digitsOnly,
-                                LengthLimitingTextInputFormatter(6),
-                              ]
-                            : null,
-                        decoration: InputDecoration(
-                          labelText: tr(
-                            context,
-                            pinMode ? 'Your 6-digit PIN' : 'Password',
-                          ),
-                        ),
-                        onFieldSubmitted: (_) {
-                          if (!busy) unawaited(login());
+                  onPressed: busy
+                      ? null
+                      : () {
+                          if (key == 'C') {
+                            changePin('');
+                          } else if (key == 'delete') {
+                            if (password.text.isNotEmpty) {
+                              changePin(
+                                password.text.substring(
+                                  0,
+                                  password.text.length - 1,
+                                ),
+                              );
+                            }
+                          } else if (password.text.length < 6) {
+                            changePin('${password.text}$key');
+                          }
                         },
-                        validator: (value) => value == null || value.isEmpty
-                            ? tr(context, 'Required')
-                            : null,
-                      ),
-                  ],
+                  child: key == 'delete'
+                      ? Icon(
+                          Icons.backspace_outlined,
+                          semanticLabel: tr(context, 'Delete digit'),
+                        )
+                      : Text(key, style: const TextStyle(fontSize: 25)),
                 ),
-              ),
-              if (pinMode)
-                Padding(
-                  padding: const EdgeInsets.only(top: 20),
-                  child: GridView.count(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    crossAxisCount: 3,
-                    childAspectRatio: 1.9,
-                    mainAxisSpacing: 10,
-                    crossAxisSpacing: 10,
-                    children: [
-                      for (final key in [
-                        '1',
-                        '2',
-                        '3',
-                        '4',
-                        '5',
-                        '6',
-                        '7',
-                        '8',
-                        '9',
-                        'C',
-                        '0',
-                        'delete',
-                      ])
-                        OutlinedButton(
-                          onPressed: busy
-                              ? null
-                              : () {
-                                  if (key == 'C') {
-                                    changePin('');
-                                  } else if (key == 'delete') {
-                                    if (password.text.isNotEmpty) {
-                                      changePin(
-                                        password.text.substring(
-                                          0,
-                                          password.text.length - 1,
-                                        ),
-                                      );
-                                    }
-                                  } else if (password.text.length < 6) {
-                                    changePin('${password.text}$key');
-                                  }
-                                },
-                          child: key == 'delete'
-                              ? Icon(
-                                  Icons.backspace_outlined,
-                                  semanticLabel: tr(context, 'Delete digit'),
-                                )
-                              : Text(key, style: const TextStyle(fontSize: 24)),
-                        ),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 25),
-              FilledButton(
-                onPressed:
-                    busy ||
-                        (pinMode && !RegExp(r'^\d{6}$').hasMatch(password.text))
-                    ? null
-                    : login,
-                child: Text(tr(context, busy ? 'Connecting…' : 'Sign in')),
-              ),
-              const SizedBox(height: 15),
-              TextButton(
-                onPressed: openAdmin,
-                child: Text(tr(context, 'Open administration')),
-              ),
-              if (widget.changeServer != null)
-                TextButton.icon(
-                  onPressed: widget.changeServer,
-                  icon: const Icon(Icons.dns_outlined),
-                  label: Text(tr(context, 'Change server')),
-                ),
-              Text(
-                productVersion,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: mutedOf(context)),
-              ),
             ],
           ),
         ),
+      );
+    },
+  );
+
+  Widget pinInputs() => Form(
+    key: form,
+    child: PinFields(
+      value: password.text,
+      enabled: !busy,
+      onChanged: changePin,
+      showKeyboard: false,
+      compact: true,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final compact = bounds.maxHeight < 700;
+          if (pinMode) {
+            final landscape = bounds.maxHeight < 540 && bounds.maxWidth >= 650;
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: landscape ? 780 : 400),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      brand(compact: true),
+                      const SizedBox(height: 12),
+                      if (!compact) ...[
+                        Text(
+                          tr(context, 'Welcome back'),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      if (landscape)
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    modes(),
+                                    const SizedBox(height: 14),
+                                    pinInputs(),
+                                    if (error != null) failure(),
+                                    links(),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 32),
+                              Expanded(child: pad()),
+                            ],
+                          ),
+                        )
+                      else ...[
+                        modes(),
+                        const SizedBox(height: 14),
+                        pinInputs(),
+                        if (error != null) failure(),
+                        const SizedBox(height: 12),
+                        Expanded(child: pad()),
+                        const SizedBox(height: 8),
+                        links(),
+                      ],
+                      if (busy) const LinearProgressIndicator(minHeight: 3),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
+          return Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    brand(),
+                    const SizedBox(height: 28),
+                    Text(
+                      tr(
+                        context,
+                        widget.pairingCode != null && busy
+                            ? 'Pairing display…'
+                            : 'Welcome back',
+                      ),
+                      style: Theme.of(context).textTheme.headlineLarge,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      tr(context, 'A good day starts here.'),
+                      style: TextStyle(color: mutedOf(context)),
+                    ),
+                    const SizedBox(height: 24),
+                    modes(),
+                    if (error != null) failure(),
+                    const SizedBox(height: 20),
+                    Form(
+                      key: form,
+                      child: Column(
+                        children: [
+                          TextFormField(
+                            controller: username,
+                            autofillHints: const [AutofillHints.username],
+                            decoration: InputDecoration(
+                              labelText: tr(context, 'Username'),
+                            ),
+                            validator: (value) => value == null || value.isEmpty
+                                ? tr(context, 'Required')
+                                : null,
+                          ),
+                          const SizedBox(height: 20),
+                          TextFormField(
+                            controller: password,
+                            obscureText: true,
+                            autofillHints: const [AutofillHints.password],
+                            keyboardType: TextInputType.visiblePassword,
+                            decoration: InputDecoration(
+                              labelText: tr(context, 'Password'),
+                            ),
+                            onFieldSubmitted: (_) {
+                              if (!busy) unawaited(login());
+                            },
+                            validator: (value) => value == null || value.isEmpty
+                                ? tr(context, 'Required')
+                                : null,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    FilledButton(
+                      onPressed: busy ? null : login,
+                      child: Text(
+                        tr(context, busy ? 'Connecting…' : 'Sign in'),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    links(),
+                    Text(
+                      productVersion,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: mutedOf(context)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
       ),
     ),
   );

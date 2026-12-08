@@ -4,6 +4,22 @@ import 'package:intl/intl.dart';
 import 'dart:math' as math;
 
 const translations = <String, String>{
+  'Menu updated': 'Karte aktualisiert',
+  'Please review your order': 'Bitte Bestellung prüfen',
+  'Check the order method above.': 'Bitte Bestellmethode prüfen.',
+  'Check item quantities above.': 'Bitte Mengen prüfen.',
+
+  'This installation needs initial setup. Ask your administrator to finish setup in the browser.': 'Diese Installation muss zuerst eingerichtet werden. Bitte deine Administration, die Einrichtung im Browser abzuschließen.',
+  'Edit item': 'Position bearbeiten',
+  'Connect to server': 'Mit Server verbinden',
+  'Enter the address you use to open Duckling POS in a browser.':
+      'Gib die Adresse ein, unter der ihr Duckling POS im Browser öffnet.',
+  'Where do I find the address?': 'Wo finde ich die Adresse?',
+  'Use the same address as the browser version. If you do not know it, ask your team.': 'Es ist dieselbe Adresse wie im Browser. Falls du sie nicht kennst, frag in deinem Team nach.',
+  'Setup guide': 'Einrichtungsanleitung',
+  'Development only': 'Nur für die Entwicklung',
+  'Could not open the setup guide.':
+      'Die Einrichtungsanleitung konnte nicht geöffnet werden.',
   'POS appearance settings': 'POS-Gestaltungseinstellungen',
   'The matching products are already free. No discount is needed.':
       'Die passenden Produkte sind bereits gratis. Ein Rabatt ist nicht nötig.',

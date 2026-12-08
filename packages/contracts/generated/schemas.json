@@ -240,6 +240,136 @@
                   "closedCategory"
                 ],
                 "properties": {
+                  "notFound": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "title",
+                      "text",
+                      "titleEn",
+                      "textEn",
+                      "icon",
+                      "style",
+                      "alignment",
+                      "animation",
+                      "showCode",
+                      "actionLabel",
+                      "actionLabelEn"
+                    ],
+                    "properties": {
+                      "title": {
+                        "maxLength": 160,
+                        "type": "string"
+                      },
+                      "text": {
+                        "maxLength": 400,
+                        "type": "string"
+                      },
+                      "titleEn": {
+                        "maxLength": 160,
+                        "type": "string"
+                      },
+                      "textEn": {
+                        "maxLength": 400,
+                        "type": "string"
+                      },
+                      "icon": {
+                        "anyOf": [
+                          {
+                            "const": "coffee",
+                            "type": "string"
+                          },
+                          {
+                            "const": "bag",
+                            "type": "string"
+                          },
+                          {
+                            "const": "invitation",
+                            "type": "string"
+                          },
+                          {
+                            "const": "clock",
+                            "type": "string"
+                          },
+                          {
+                            "const": "menu",
+                            "type": "string"
+                          },
+                          {
+                            "const": "compass",
+                            "type": "string"
+                          },
+                          {
+                            "const": "sparkles",
+                            "type": "string"
+                          },
+                          {
+                            "const": "none",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "style": {
+                        "anyOf": [
+                          {
+                            "const": "soft",
+                            "type": "string"
+                          },
+                          {
+                            "const": "outlined",
+                            "type": "string"
+                          },
+                          {
+                            "const": "minimal",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "alignment": {
+                        "anyOf": [
+                          {
+                            "const": "center",
+                            "type": "string"
+                          },
+                          {
+                            "const": "left",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "animation": {
+                        "anyOf": [
+                          {
+                            "const": "orbit",
+                            "type": "string"
+                          },
+                          {
+                            "const": "search",
+                            "type": "string"
+                          },
+                          {
+                            "const": "float",
+                            "type": "string"
+                          },
+                          {
+                            "const": "none",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "showCode": {
+                        "type": "boolean"
+                      },
+                      "actionLabel": {
+                        "maxLength": 80,
+                        "type": "string"
+                      },
+                      "actionLabelEn": {
+                        "maxLength": 80,
+                        "type": "string"
+                      }
+                    }
+                  },
                   "emptyCart": {
                     "additionalProperties": false,
                     "type": "object",
@@ -289,6 +419,14 @@
                           },
                           {
                             "const": "menu",
+                            "type": "string"
+                          },
+                          {
+                            "const": "compass",
+                            "type": "string"
+                          },
+                          {
+                            "const": "sparkles",
                             "type": "string"
                           },
                           {
@@ -379,6 +517,14 @@
                             "type": "string"
                           },
                           {
+                            "const": "compass",
+                            "type": "string"
+                          },
+                          {
+                            "const": "sparkles",
+                            "type": "string"
+                          },
+                          {
                             "const": "none",
                             "type": "string"
                           }
@@ -463,6 +609,14 @@
                           },
                           {
                             "const": "menu",
+                            "type": "string"
+                          },
+                          {
+                            "const": "compass",
+                            "type": "string"
+                          },
+                          {
+                            "const": "sparkles",
                             "type": "string"
                           },
                           {
@@ -553,6 +707,14 @@
                             "type": "string"
                           },
                           {
+                            "const": "compass",
+                            "type": "string"
+                          },
+                          {
+                            "const": "sparkles",
+                            "type": "string"
+                          },
+                          {
                             "const": "none",
                             "type": "string"
                           }
@@ -640,6 +802,14 @@
                             "type": "string"
                           },
                           {
+                            "const": "compass",
+                            "type": "string"
+                          },
+                          {
+                            "const": "sparkles",
+                            "type": "string"
+                          },
+                          {
                             "const": "none",
                             "type": "string"
                           }
@@ -724,6 +894,14 @@
                           },
                           {
                             "const": "menu",
+                            "type": "string"
+                          },
+                          {
+                            "const": "compass",
+                            "type": "string"
+                          },
+                          {
+                            "const": "sparkles",
                             "type": "string"
                           },
                           {
@@ -4832,6 +5010,136 @@
                       "closedCategory"
                     ],
                     "properties": {
+                      "notFound": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "title",
+                          "text",
+                          "titleEn",
+                          "textEn",
+                          "icon",
+                          "style",
+                          "alignment",
+                          "animation",
+                          "showCode",
+                          "actionLabel",
+                          "actionLabelEn"
+                        ],
+                        "properties": {
+                          "title": {
+                            "maxLength": 160,
+                            "type": "string"
+                          },
+                          "text": {
+                            "maxLength": 400,
+                            "type": "string"
+                          },
+                          "titleEn": {
+                            "maxLength": 160,
+                            "type": "string"
+                          },
+                          "textEn": {
+                            "maxLength": 400,
+                            "type": "string"
+                          },
+                          "icon": {
+                            "anyOf": [
+                              {
+                                "const": "coffee",
+                                "type": "string"
+                              },
+                              {
+                                "const": "bag",
+                                "type": "string"
+                              },
+                              {
+                                "const": "invitation",
+                                "type": "string"
+                              },
+                              {
+                                "const": "clock",
+                                "type": "string"
+                              },
+                              {
+                                "const": "menu",
+                                "type": "string"
+                              },
+                              {
+                                "const": "compass",
+                                "type": "string"
+                              },
+                              {
+                                "const": "sparkles",
+                                "type": "string"
+                              },
+                              {
+                                "const": "none",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "style": {
+                            "anyOf": [
+                              {
+                                "const": "soft",
+                                "type": "string"
+                              },
+                              {
+                                "const": "outlined",
+                                "type": "string"
+                              },
+                              {
+                                "const": "minimal",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "alignment": {
+                            "anyOf": [
+                              {
+                                "const": "center",
+                                "type": "string"
+                              },
+                              {
+                                "const": "left",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "animation": {
+                            "anyOf": [
+                              {
+                                "const": "orbit",
+                                "type": "string"
+                              },
+                              {
+                                "const": "search",
+                                "type": "string"
+                              },
+                              {
+                                "const": "float",
+                                "type": "string"
+                              },
+                              {
+                                "const": "none",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "showCode": {
+                            "type": "boolean"
+                          },
+                          "actionLabel": {
+                            "maxLength": 80,
+                            "type": "string"
+                          },
+                          "actionLabelEn": {
+                            "maxLength": 80,
+                            "type": "string"
+                          }
+                        }
+                      },
                       "emptyCart": {
                         "additionalProperties": false,
                         "type": "object",
@@ -4881,6 +5189,14 @@
                               },
                               {
                                 "const": "menu",
+                                "type": "string"
+                              },
+                              {
+                                "const": "compass",
+                                "type": "string"
+                              },
+                              {
+                                "const": "sparkles",
                                 "type": "string"
                               },
                               {
@@ -4971,6 +5287,14 @@
                                 "type": "string"
                               },
                               {
+                                "const": "compass",
+                                "type": "string"
+                              },
+                              {
+                                "const": "sparkles",
+                                "type": "string"
+                              },
+                              {
                                 "const": "none",
                                 "type": "string"
                               }
@@ -5055,6 +5379,14 @@
                               },
                               {
                                 "const": "menu",
+                                "type": "string"
+                              },
+                              {
+                                "const": "compass",
+                                "type": "string"
+                              },
+                              {
+                                "const": "sparkles",
                                 "type": "string"
                               },
                               {
@@ -5145,6 +5477,14 @@
                                 "type": "string"
                               },
                               {
+                                "const": "compass",
+                                "type": "string"
+                              },
+                              {
+                                "const": "sparkles",
+                                "type": "string"
+                              },
+                              {
                                 "const": "none",
                                 "type": "string"
                               }
@@ -5232,6 +5572,14 @@
                                 "type": "string"
                               },
                               {
+                                "const": "compass",
+                                "type": "string"
+                              },
+                              {
+                                "const": "sparkles",
+                                "type": "string"
+                              },
+                              {
                                 "const": "none",
                                 "type": "string"
                               }
@@ -5316,6 +5664,14 @@
                               },
                               {
                                 "const": "menu",
+                                "type": "string"
+                              },
+                              {
+                                "const": "compass",
+                                "type": "string"
+                              },
+                              {
+                                "const": "sparkles",
                                 "type": "string"
                               },
                               {

@@ -48,6 +48,19 @@ export const defaultSettings: Settings = {
         showIcon: true,
       },
       placeholders: {
+        notFound: {
+          title: 'Diese Seite hat sich verlaufen.',
+          titleEn: 'This page wandered off.',
+          text: 'Diese Seite gibt es nicht oder der Link ist nicht mehr aktuell.',
+          textEn: 'This page does not exist, or the link is no longer up to date.',
+          icon: 'compass',
+          style: 'soft',
+          alignment: 'center',
+          animation: 'orbit',
+          showCode: true,
+          actionLabel: 'Zur Startseite',
+          actionLabelEn: 'Back to home',
+        },
         closedCategory: {
           title: 'Diese Kategorie macht gerade eine Pause.',
           text: 'Du kannst dir die Produkte bereits ansehen. Zum Bestellen steht diese Kategorie nach der Öffnung bereit.',

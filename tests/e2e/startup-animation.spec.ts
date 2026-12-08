@@ -31,8 +31,11 @@ for (const path of ['/admin', '/operations/']) {
       await expect(shell).toBeVisible();
       await expect(shell.locator('.boot-intro')).not.toHaveAttribute('poster', /.+/);
       await expect.poll(() => blocked).toBeGreaterThan(0);
-      await expect(shell.locator('img')).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/);
-      await expect(shell.locator('img')).not.toBeVisible();
+      await expect(shell.locator('.boot-art>img')).toHaveAttribute(
+        'src',
+        /^data:image\/svg\+xml;base64,/,
+      );
+      await expect(shell.locator('.boot-art>img')).not.toBeVisible();
       await expect
         .poll(() =>
           shell.locator('.boot-intro').evaluate((node: HTMLVideoElement) => node.currentTime),
@@ -40,6 +43,8 @@ for (const path of ['/admin', '/operations/']) {
         .toBeGreaterThan(0.1);
       await expect(shell.locator('.boot-loop')).toHaveJSProperty('loop', true);
       await expect(shell.locator('.boot-loop')).toHaveClass(/is-playing/);
+      await expect(shell.locator('.boot-wordmark')).toHaveAttribute('aria-label', 'Duckling POS');
+      await expect(shell.locator('.boot-wordmark')).toHaveCSS('opacity', '1');
       await expect(shell).toBeVisible();
       const beforeUI = await page.evaluate(() => ({
         firstPaint: performance.getEntriesByName('first-contentful-paint')[0]?.startTime,
@@ -96,6 +101,23 @@ test('the intro hands over to its loading loop until administration data is read
     release();
     await expect(shell).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+    const timings = await page.evaluate(() => {
+      const time = (name: string) => performance.getEntriesByName(name).at(-1)!.startTime;
+      return {
+        ready: time('duckling.app.ready'),
+        introFinished: time('duckling.intro.finished'),
+        fade: time('duckling.boot.fade'),
+        hidden: time('duckling.boot.hidden'),
+      };
+    });
+    expect(timings.ready).toBeGreaterThan(timings.introFinished);
+    // Readiness interrupts the loop immediately; only the short fade remains.
+    expect(timings.fade - timings.ready).toBeLessThan(100);
+    expect(timings.hidden - timings.ready).toBeLessThan(700);
+    await test.info().attach('startup-timings', {
+      body: JSON.stringify(timings),
+      contentType: 'application/json',
+    });
   } finally {
     release();
   }
@@ -131,6 +153,7 @@ test('reconnect animation stays entirely inside its frame on desktop and phone',
   await expect(popup).toBeVisible({ timeout: 25000 });
   await expect(popup.locator('h2')).toHaveText('Connection interrupted');
   const video = popup.locator('video');
+  await expect(popup.locator('.boot-wordmark')).toHaveCount(0);
   await expect(video).toHaveJSProperty('paused', false);
   await expect
     .poll(() => video.evaluate((node: HTMLVideoElement) => node.readyState))

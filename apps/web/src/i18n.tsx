@@ -1112,6 +1112,15 @@ Object.assign(de, {
 });
 Object.assign(de, {
   Dashboard: 'Dashboard',
+  '404 page': '404-Seite',
+  Compass: 'Kompass',
+  Sparkles: 'Funkeln',
+  Orbit: 'Umlaufbahn',
+  Searching: 'Suchbewegung',
+  Floating: 'Schwebend',
+  'Show 404 code': '404 anzeigen',
+  'Button label (German)': 'Button-Text (Deutsch)',
+  'Button label (English)': 'Button-Text (Englisch)',
   'Team management': 'Teamverwaltung',
   'Page not found': 'Seite nicht gefunden',
   'Nothing brewing here.': 'Hier brüht gerade nichts.',

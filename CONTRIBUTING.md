@@ -16,6 +16,7 @@ Run the checks below. Format TypeScript/React/CSS/docs with `npx prettier --writ
 ## Checks
 
 ```sh
+npm run build -w @duckling/contracts
 npm run check
 npm run security:check
 npm test

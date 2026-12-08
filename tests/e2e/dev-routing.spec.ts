@@ -30,17 +30,17 @@ test('Vite redirects closed setup and serves the same branded 404 as production'
     const setup = await page.request.get(`${origin}/setup`, { maxRedirects: 0 });
     expect(setup.status()).toBe(302);
     await page.goto(`${origin}/setup`);
-    await expect(page).toHaveURL(`${origin}/login`);
-    await expect(page.getByRole('heading', { name: 'Welcome back', exact: true })).toBeVisible();
+    await expect(page).toHaveURL(`${origin}/admin`);
+    await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
     const response = await page.goto(`${origin}/sdbaiabgs`);
     expect(response?.status()).toBe(404);
     await expect(
-      page.getByRole('heading', { name: 'Nothing brewing here.', exact: true }),
+      page.getByRole('heading', { name: 'This page wandered off.', exact: true }),
     ).toBeVisible();
     await expect(page).toHaveTitle(/^404 ·/);
     expect((await page.request.get(`${origin}/branding/logo.svg`)).status()).toBe(200);
     expect((await page.request.get(`${origin}/api/v1/missing`)).status()).toBe(404);
-    await page.getByRole('link', { name: 'Back to menu', exact: true }).click();
+    await page.getByRole('link', { name: 'Back to home', exact: true }).click();
     await expect(page).toHaveURL(`${origin}/`);
     await expect(page).not.toHaveTitle(/^404 ·/);
   } finally {

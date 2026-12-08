@@ -12,7 +12,13 @@ test('slow background requests do not block input and startup only reloads for n
     (
       await page.request.put('/api/v1/admin/settings', {
         headers: protection,
-        data: { ...currentSettings, acceptanceMode: 'manual', isOpen: true, pricesEnabled: false },
+        data: {
+          ...currentSettings,
+          acceptanceMode: 'manual',
+          isOpen: true,
+          pricesEnabled: false,
+          locale: 'en',
+        },
       })
     ).ok(),
   ).toBeTruthy();
@@ -30,6 +36,7 @@ test('slow background requests do not block input and startup only reloads for n
   });
   const timings: object[] = [];
   async function measure(screen: Page, route: string, pos: boolean) {
+    await screen.addInitScript(() => localStorage.setItem('duckling.locale', 'en'));
     const counts = new Map<string, number>();
     let snapshotRevision: number | undefined, handshakeRevision: number | undefined;
     let invalidations = 0;
@@ -104,18 +111,17 @@ test('slow background requests do not block input and startup only reloads for n
       .getByRole('button', { name: /^Espresso/ })
       .first()
       .click();
-    await screen.getByRole('button', { name: 'Hinzufügen', exact: true }).waitFor();
+    await screen.getByRole('button', { name: 'Add to order', exact: true }).waitFor();
     const dialogMs = Date.now() - start;
     expect(dialogMs).toBeLessThan(1500);
     if (!pos) {
-      await screen.getByLabel('Notiz', { exact: true }).fill('Sofort reagierende Eingabe');
-      await expect(screen.getByLabel('Notiz', { exact: true })).toHaveValue(
+      await screen.getByLabel('Note', { exact: true }).fill('Sofort reagierende Eingabe');
+      await expect(screen.getByLabel('Note', { exact: true })).toHaveValue(
         'Sofort reagierende Eingabe',
       );
       await expect(screen.locator('.connection-dialog')).not.toBeVisible();
       expect(await screen.evaluate(() => (window as any).__lostPopups)).toBe(0);
-    } else
-      await expect(screen.getByText('Verbindung unterbrochen', { exact: true })).toHaveCount(0);
+    } else await expect(screen.getByText('Connection interrupted', { exact: true })).toHaveCount(0);
     timings.push({
       screen: pos ? 'POS' : 'guest',
       dialogMs,
@@ -130,6 +136,10 @@ test('slow background requests do not block input and startup only reloads for n
     await measure(page, '/operations/', true);
   } finally {
     await guestContext.close();
+    await page.request.put('/api/v1/admin/settings', {
+      headers: protection,
+      data: currentSettings,
+    });
   }
   await testInfo.attach('responsiveness', {
     body: JSON.stringify(timings, null, 2),

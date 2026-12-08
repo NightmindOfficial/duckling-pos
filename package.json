@@ -1,6 +1,6 @@
 {
   "name": "duckling-pos",
-  "version": "1.1.0-rc.2",
+  "version": "1.1.0-rc.3",
   "private": true,
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
@@ -27,6 +27,7 @@
     "test": "npm run test -w @duckling/server && npm run test -w @duckling/web",
     "check": "npm run check --workspaces --if-present && npm run check:e2e",
     "check:e2e": "tsc --project tsconfig.e2e.json",
+    "docs:screenshots": "tsx scripts/screenshots.ts",
     "security:check": "npm audit --audit-level=moderate",
     "contracts": "npm run build -w @duckling/contracts && tsx scripts/generate-contracts.ts",
     "start": "npm run start -w @duckling/server",

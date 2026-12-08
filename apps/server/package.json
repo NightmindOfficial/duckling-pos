@@ -1,6 +1,6 @@
 {
   "name": "@duckling/server",
-  "version": "1.1.0-rc.2",
+  "version": "1.1.0-rc.3",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,7 +12,7 @@
     "restore": "tsx src/restore.ts"
   },
   "dependencies": {
-    "@duckling/contracts": "1.1.0-rc.2",
+    "@duckling/contracts": "1.1.0-rc.3",
     "@fastify/cookie": "^11.0.2",
     "@fastify/multipart": "^9.3.0",
     "@fastify/rate-limit": "^10.3.0",

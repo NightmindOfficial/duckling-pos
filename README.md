@@ -9,7 +9,7 @@ Self-hosted ordering for cafés and home coffee bars.
 Take orders at the counter or through a guest link, prepare them at the bar, and let guests follow their order in the browser.
 
 [![License: Source-available](https://img.shields.io/badge/license-Source--available-176b53)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.1.0--rc.2-176b53)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.0--rc.3-176b53)](CHANGELOG.md)
 [![Release downloads](https://img.shields.io/github/downloads/NightmindOfficial/duckling-pos/total?label=release%20downloads&color=176b53)](https://github.com/NightmindOfficial/duckling-pos/releases)
 [![Docker](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white)](docs/operations.md)
 [![Flutter](https://img.shields.io/badge/Operations-Flutter%20%2F%20BLoC-02569B?logo=flutter)](apps/operations)
@@ -17,6 +17,9 @@ Take orders at the counter or through a guest link, prepare them at the bar, and
 [**Install**](#install) · [**First setup**](#first-setup) · [**Screens**](#screens) · [**Updates**](#updates) · [**Help**](#help)
 
 </div>
+
+> [!NOTE]
+> **1.1 preview:** Android POS, public guest access and promo codes are ready for testing. Use a separate installation to try the preview before upgrading your café. [Install a preview](docs/operations.md#preview-releases).
 
 <a href="docs/screenshots/readme/pos-light.png">
   <picture>
@@ -90,7 +93,7 @@ Using an existing reverse proxy or tunnel? Follow the [hosting guide](docs/opera
 
 Under **Settings → Feature packages**, enable prices, for-here/takeaway choices or the pickup display when you need them. All packages are off on new installations. Interfaces are available in English and German.
 
-**Android POS:** the native app includes counter orders, orders, kitchen and the optional pickup display. Enter your server's HTTPS address, then use your existing staff login or PIN. [Android builds and Play Console setup](docs/android.md).
+**Android POS (preview):** the native app includes counter orders, orders, kitchen and the optional pickup display. Enter your server's HTTPS address, then use your existing staff login or PIN. The launcher name is **Duckling**. Android testing and builds currently run from a source checkout; GitHub releases contain the web/Docker installation. See the [Android guide](docs/android.md).
 
 ```mermaid
 flowchart LR
@@ -112,21 +115,21 @@ Guest acceptance can be automatic or handled by the barista. Guests can edit pen
 
 <table>
   <tr>
-    <td width="50%">
+    <td width="50%" valign="top">
       <a href="docs/screenshots/readme/guest-menu.png"><img src="docs/screenshots/readme/guest-menu.png" alt="English guest menu with Signature Picks, categories and a basket" width="720"></a>
       <br><strong>Guest ordering</strong><br>Product options, notes and a saved basket.
     </td>
-    <td width="50%">
+    <td width="50%" valign="top">
       <a href="docs/screenshots/readme/kitchen.png"><img src="docs/screenshots/readme/kitchen.png" alt="English kitchen view with orders in preparation and ready for pickup" width="720"></a>
       <br><strong>Kitchen</strong><br>Preparation times, order notes and handover controls.
     </td>
   </tr>
   <tr>
-    <td width="50%">
+    <td width="50%" valign="top">
       <a href="docs/screenshots/readme/tracking.png"><img src="docs/screenshots/readme/tracking.png" alt="English order tracker showing preparation progress and order details" width="720"></a>
       <br><strong>Live tracking</strong><br>Each guest follows their own order.
     </td>
-    <td width="50%">
+    <td width="50%" valign="top">
       <a href="docs/screenshots/readme/pickup-display.png"><img src="docs/screenshots/readme/pickup-display.png" alt="English pickup display showing preparing and ready order codes" width="720"></a>
       <br><strong>Pickup display</strong><br>A paired, read-only screen for the room.
     </td>
@@ -138,11 +141,11 @@ Guest acceptance can be automatic or handled by the barista. Guests can edit pen
 
 <table>
   <tr>
-    <td width="30%">
+    <td width="30%" valign="top">
       <a href="docs/screenshots/readme/guest-mobile.png"><img src="docs/screenshots/readme/guest-mobile.png" alt="The English guest basket on a phone" width="260"></a>
       <br><strong>On a phone</strong><br>The same ordering interface, sized for touch.
     </td>
-    <td width="70%">
+    <td width="70%" valign="top">
       <a href="docs/screenshots/readme/administration.png"><img src="docs/screenshots/readme/administration.png" alt="English product administration with categories, availability and Signature Picks switches" width="900"></a>
       <br><strong>Administration</strong><br>Manage products, options, opening hours and branding.
     </td>
@@ -154,6 +157,8 @@ Guest acceptance can be automatic or handled by the barista. Guests can edit pen
 ## Updates
 
 Docker installations announce available updates in administration. **Settings → System** shows the installed version, release notes and a manual update check. Installation happens on your Docker host.
+
+Stable installations follow `:stable`; preview installations follow `:preview`. Choose the image tag in your Compose file. The administration screen reports the configured channel; it does not switch the running container. See [update channels](docs/operations.md#update-channels).
 
 1. Pause guest orders under **POS → Operations controls**, then finish the queue.
 2. Download a backup under **Settings → System** and keep a copy outside the Docker host.
@@ -190,7 +195,7 @@ Keep the same project name, data volume and `.env`. Reload open browser tabs aft
 <details>
 <summary><strong>Payments, receipts and printers</strong></summary>
 
-Version 1.1.0-rc.2 handles ordering, preparation and pickup. It does not process payments or provide fiscal cash-register functions. Receipts are printable order confirmations; direct thermal-printer integration is not included.
+Duckling POS handles ordering, preparation and pickup. It does not process payments or provide fiscal cash-register functions. Receipts are printable order confirmations; direct thermal-printer integration is not included.
 
 </details>
 
@@ -218,18 +223,13 @@ Devices need a connection to your server. Guests and staff can use phones, table
 <details>
 <summary><strong>Run from a checkout</strong></summary>
 
-Use Node.js 26, npm and Flutter 3.50.1 / Dart 3.14.0.
+Use Node.js 26, npm and Flutter 3.50.1 / Dart 3.14.0. The Flutter wrapper uses `FLUTTER_ROOT` from `.env.local` when set, otherwise the SDK on your PATH.
 
 ```sh
 npm ci
 cp .env.example .env
-npm run build -w @duckling/contracts
-
-cd apps/operations
-flutter pub get
-flutter build web --release --base-href /operations/ --no-web-resources-cdn --pwa-strategy=none
-cd ../..
-
+node scripts/flutter.mjs pub get --enforce-lockfile
+npm run build:pos
 npm run dev
 ```
 
@@ -237,7 +237,7 @@ Open [localhost:5173](http://localhost:5173). React and the backend reload durin
 
 For testing on a tablet on the same network, run `PUBLIC_ORIGIN=http://<computer-LAN-IP>:5173 npm run dev:lan` in Bash and open that address on the tablet. Keep this development server on your trusted local network.
 
-For native Android testing, start a tablet emulator in Android Studio and run `npm run dev:android` alongside `npm run dev`. The app uses `http://10.0.2.2:5173` to reach the development server. An optional `FLUTTER_ROOT` in the ignored `.env.local` selects a project-specific SDK. See the [Android guide](docs/android.md) for emulator setup and local AAB builds.
+For native Android testing, start an emulator in Android Studio and run `npm run dev:android` alongside `npm run dev`. Debug builds suggest `http://10.0.2.2:5173` for the development server. See the [Android guide](docs/android.md) for emulator setup and local AAB builds, and [verification](docs/verification.md) for release checks.
 
 </details>
 

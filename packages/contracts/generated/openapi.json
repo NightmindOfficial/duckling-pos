@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Duckling POS API",
-    "version": "1.1.0-rc.2"
+    "version": "1.1.0-rc.3"
   },
   "components": {
     "schemas": {}
@@ -944,6 +944,170 @@
                                         "closedCategory"
                                       ],
                                       "properties": {
+                                        "notFound": {
+                                          "additionalProperties": false,
+                                          "type": "object",
+                                          "required": [
+                                            "title",
+                                            "text",
+                                            "titleEn",
+                                            "textEn",
+                                            "icon",
+                                            "style",
+                                            "alignment",
+                                            "animation",
+                                            "showCode",
+                                            "actionLabel",
+                                            "actionLabelEn"
+                                          ],
+                                          "properties": {
+                                            "title": {
+                                              "maxLength": 160,
+                                              "type": "string"
+                                            },
+                                            "text": {
+                                              "maxLength": 400,
+                                              "type": "string"
+                                            },
+                                            "titleEn": {
+                                              "maxLength": 160,
+                                              "type": "string"
+                                            },
+                                            "textEn": {
+                                              "maxLength": 400,
+                                              "type": "string"
+                                            },
+                                            "icon": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "coffee"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "bag"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "invitation"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "clock"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "menu"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "compass"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "sparkles"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "style": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "soft"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "outlined"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "minimal"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "alignment": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "center"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "left"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "animation": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "orbit"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "search"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "float"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "showCode": {
+                                              "type": "boolean"
+                                            },
+                                            "actionLabel": {
+                                              "maxLength": 80,
+                                              "type": "string"
+                                            },
+                                            "actionLabelEn": {
+                                              "maxLength": 80,
+                                              "type": "string"
+                                            }
+                                          }
+                                        },
                                         "emptyCart": {
                                           "additionalProperties": false,
                                           "type": "object",
@@ -1003,6 +1167,18 @@
                                                   "type": "string",
                                                   "enum": [
                                                     "menu"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "compass"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "sparkles"
                                                   ]
                                                 },
                                                 {
@@ -1117,6 +1293,18 @@
                                                 {
                                                   "type": "string",
                                                   "enum": [
+                                                    "compass"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "sparkles"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "none"
                                                   ]
                                                 }
@@ -1221,6 +1409,18 @@
                                                   "type": "string",
                                                   "enum": [
                                                     "menu"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "compass"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "sparkles"
                                                   ]
                                                 },
                                                 {
@@ -1335,6 +1535,18 @@
                                                 {
                                                   "type": "string",
                                                   "enum": [
+                                                    "compass"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "sparkles"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "none"
                                                   ]
                                                 }
@@ -1444,6 +1656,18 @@
                                                 {
                                                   "type": "string",
                                                   "enum": [
+                                                    "compass"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "sparkles"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "none"
                                                   ]
                                                 }
@@ -1548,6 +1772,18 @@
                                                   "type": "string",
                                                   "enum": [
                                                     "menu"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "compass"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "sparkles"
                                                   ]
                                                 },
                                                 {
@@ -4021,6 +4257,170 @@
                                         "closedCategory"
                                       ],
                                       "properties": {
+                                        "notFound": {
+                                          "additionalProperties": false,
+                                          "type": "object",
+                                          "required": [
+                                            "title",
+                                            "text",
+                                            "titleEn",
+                                            "textEn",
+                                            "icon",
+                                            "style",
+                                            "alignment",
+                                            "animation",
+                                            "showCode",
+                                            "actionLabel",
+                                            "actionLabelEn"
+                                          ],
+                                          "properties": {
+                                            "title": {
+                                              "maxLength": 160,
+                                              "type": "string"
+                                            },
+                                            "text": {
+                                              "maxLength": 400,
+                                              "type": "string"
+                                            },
+                                            "titleEn": {
+                                              "maxLength": 160,
+                                              "type": "string"
+                                            },
+                                            "textEn": {
+                                              "maxLength": 400,
+                                              "type": "string"
+                                            },
+                                            "icon": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "coffee"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "bag"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "invitation"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "clock"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "menu"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "compass"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "sparkles"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "style": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "soft"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "outlined"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "minimal"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "alignment": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "center"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "left"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "animation": {
+                                              "anyOf": [
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "orbit"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "search"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "float"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "none"
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "showCode": {
+                                              "type": "boolean"
+                                            },
+                                            "actionLabel": {
+                                              "maxLength": 80,
+                                              "type": "string"
+                                            },
+                                            "actionLabelEn": {
+                                              "maxLength": 80,
+                                              "type": "string"
+                                            }
+                                          }
+                                        },
                                         "emptyCart": {
                                           "additionalProperties": false,
                                           "type": "object",
@@ -4080,6 +4480,18 @@
                                                   "type": "string",
                                                   "enum": [
                                                     "menu"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "compass"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "sparkles"
                                                   ]
                                                 },
                                                 {
@@ -4194,6 +4606,18 @@
                                                 {
                                                   "type": "string",
                                                   "enum": [
+                                                    "compass"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "sparkles"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "none"
                                                   ]
                                                 }
@@ -4298,6 +4722,18 @@
                                                   "type": "string",
                                                   "enum": [
                                                     "menu"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "compass"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "sparkles"
                                                   ]
                                                 },
                                                 {
@@ -4412,6 +4848,18 @@
                                                 {
                                                   "type": "string",
                                                   "enum": [
+                                                    "compass"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "sparkles"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "none"
                                                   ]
                                                 }
@@ -4521,6 +4969,18 @@
                                                 {
                                                   "type": "string",
                                                   "enum": [
+                                                    "compass"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "sparkles"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
                                                     "none"
                                                   ]
                                                 }
@@ -4625,6 +5085,18 @@
                                                   "type": "string",
                                                   "enum": [
                                                     "menu"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "compass"
+                                                  ]
+                                                },
+                                                {
+                                                  "type": "string",
+                                                  "enum": [
+                                                    "sparkles"
                                                   ]
                                                 },
                                                 {
@@ -8553,6 +9025,170 @@
                                     "closedCategory"
                                   ],
                                   "properties": {
+                                    "notFound": {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "title",
+                                        "text",
+                                        "titleEn",
+                                        "textEn",
+                                        "icon",
+                                        "style",
+                                        "alignment",
+                                        "animation",
+                                        "showCode",
+                                        "actionLabel",
+                                        "actionLabelEn"
+                                      ],
+                                      "properties": {
+                                        "title": {
+                                          "maxLength": 160,
+                                          "type": "string"
+                                        },
+                                        "text": {
+                                          "maxLength": 400,
+                                          "type": "string"
+                                        },
+                                        "titleEn": {
+                                          "maxLength": 160,
+                                          "type": "string"
+                                        },
+                                        "textEn": {
+                                          "maxLength": 400,
+                                          "type": "string"
+                                        },
+                                        "icon": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "coffee"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "bag"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "invitation"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "clock"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "menu"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "compass"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "sparkles"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "none"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "style": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "soft"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "outlined"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "minimal"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "alignment": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "center"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "left"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "animation": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "orbit"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "search"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "float"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "none"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "showCode": {
+                                          "type": "boolean"
+                                        },
+                                        "actionLabel": {
+                                          "maxLength": 80,
+                                          "type": "string"
+                                        },
+                                        "actionLabelEn": {
+                                          "maxLength": 80,
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
                                     "emptyCart": {
                                       "additionalProperties": false,
                                       "type": "object",
@@ -8612,6 +9248,18 @@
                                               "type": "string",
                                               "enum": [
                                                 "menu"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "compass"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "sparkles"
                                               ]
                                             },
                                             {
@@ -8726,6 +9374,18 @@
                                             {
                                               "type": "string",
                                               "enum": [
+                                                "compass"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "sparkles"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
                                                 "none"
                                               ]
                                             }
@@ -8830,6 +9490,18 @@
                                               "type": "string",
                                               "enum": [
                                                 "menu"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "compass"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "sparkles"
                                               ]
                                             },
                                             {
@@ -8944,6 +9616,18 @@
                                             {
                                               "type": "string",
                                               "enum": [
+                                                "compass"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "sparkles"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
                                                 "none"
                                               ]
                                             }
@@ -9053,6 +9737,18 @@
                                             {
                                               "type": "string",
                                               "enum": [
+                                                "compass"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "sparkles"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
                                                 "none"
                                               ]
                                             }
@@ -9157,6 +9853,18 @@
                                               "type": "string",
                                               "enum": [
                                                 "menu"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "compass"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "sparkles"
                                               ]
                                             },
                                             {
@@ -19583,6 +20291,170 @@
                                     "closedCategory"
                                   ],
                                   "properties": {
+                                    "notFound": {
+                                      "additionalProperties": false,
+                                      "type": "object",
+                                      "required": [
+                                        "title",
+                                        "text",
+                                        "titleEn",
+                                        "textEn",
+                                        "icon",
+                                        "style",
+                                        "alignment",
+                                        "animation",
+                                        "showCode",
+                                        "actionLabel",
+                                        "actionLabelEn"
+                                      ],
+                                      "properties": {
+                                        "title": {
+                                          "maxLength": 160,
+                                          "type": "string"
+                                        },
+                                        "text": {
+                                          "maxLength": 400,
+                                          "type": "string"
+                                        },
+                                        "titleEn": {
+                                          "maxLength": 160,
+                                          "type": "string"
+                                        },
+                                        "textEn": {
+                                          "maxLength": 400,
+                                          "type": "string"
+                                        },
+                                        "icon": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "coffee"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "bag"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "invitation"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "clock"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "menu"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "compass"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "sparkles"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "none"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "style": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "soft"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "outlined"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "minimal"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "alignment": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "center"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "left"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "animation": {
+                                          "anyOf": [
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "orbit"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "search"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "float"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "none"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "showCode": {
+                                          "type": "boolean"
+                                        },
+                                        "actionLabel": {
+                                          "maxLength": 80,
+                                          "type": "string"
+                                        },
+                                        "actionLabelEn": {
+                                          "maxLength": 80,
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
                                     "emptyCart": {
                                       "additionalProperties": false,
                                       "type": "object",
@@ -19642,6 +20514,18 @@
                                               "type": "string",
                                               "enum": [
                                                 "menu"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "compass"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "sparkles"
                                               ]
                                             },
                                             {
@@ -19756,6 +20640,18 @@
                                             {
                                               "type": "string",
                                               "enum": [
+                                                "compass"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "sparkles"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
                                                 "none"
                                               ]
                                             }
@@ -19860,6 +20756,18 @@
                                               "type": "string",
                                               "enum": [
                                                 "menu"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "compass"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "sparkles"
                                               ]
                                             },
                                             {
@@ -19974,6 +20882,18 @@
                                             {
                                               "type": "string",
                                               "enum": [
+                                                "compass"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "sparkles"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
                                                 "none"
                                               ]
                                             }
@@ -20083,6 +21003,18 @@
                                             {
                                               "type": "string",
                                               "enum": [
+                                                "compass"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "sparkles"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
                                                 "none"
                                               ]
                                             }
@@ -20187,6 +21119,18 @@
                                               "type": "string",
                                               "enum": [
                                                 "menu"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "compass"
+                                              ]
+                                            },
+                                            {
+                                              "type": "string",
+                                              "enum": [
+                                                "sparkles"
                                               ]
                                             },
                                             {
@@ -26205,6 +27149,170 @@
                               "closedCategory"
                             ],
                             "properties": {
+                              "notFound": {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "title",
+                                  "text",
+                                  "titleEn",
+                                  "textEn",
+                                  "icon",
+                                  "style",
+                                  "alignment",
+                                  "animation",
+                                  "showCode",
+                                  "actionLabel",
+                                  "actionLabelEn"
+                                ],
+                                "properties": {
+                                  "title": {
+                                    "maxLength": 160,
+                                    "type": "string"
+                                  },
+                                  "text": {
+                                    "maxLength": 400,
+                                    "type": "string"
+                                  },
+                                  "titleEn": {
+                                    "maxLength": 160,
+                                    "type": "string"
+                                  },
+                                  "textEn": {
+                                    "maxLength": 400,
+                                    "type": "string"
+                                  },
+                                  "icon": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "coffee"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "bag"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "invitation"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "clock"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "menu"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "compass"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "sparkles"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "none"
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  "style": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "soft"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "outlined"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "minimal"
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  "alignment": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "center"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "left"
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  "animation": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "orbit"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "search"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "float"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "none"
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  "showCode": {
+                                    "type": "boolean"
+                                  },
+                                  "actionLabel": {
+                                    "maxLength": 80,
+                                    "type": "string"
+                                  },
+                                  "actionLabelEn": {
+                                    "maxLength": 80,
+                                    "type": "string"
+                                  }
+                                }
+                              },
                               "emptyCart": {
                                 "additionalProperties": false,
                                 "type": "object",
@@ -26264,6 +27372,18 @@
                                         "type": "string",
                                         "enum": [
                                           "menu"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "compass"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "sparkles"
                                         ]
                                       },
                                       {
@@ -26378,6 +27498,18 @@
                                       {
                                         "type": "string",
                                         "enum": [
+                                          "compass"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "sparkles"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
                                           "none"
                                         ]
                                       }
@@ -26482,6 +27614,18 @@
                                         "type": "string",
                                         "enum": [
                                           "menu"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "compass"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "sparkles"
                                         ]
                                       },
                                       {
@@ -26596,6 +27740,18 @@
                                       {
                                         "type": "string",
                                         "enum": [
+                                          "compass"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "sparkles"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
                                           "none"
                                         ]
                                       }
@@ -26705,6 +27861,18 @@
                                       {
                                         "type": "string",
                                         "enum": [
+                                          "compass"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "sparkles"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
                                           "none"
                                         ]
                                       }
@@ -26809,6 +27977,18 @@
                                         "type": "string",
                                         "enum": [
                                           "menu"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "compass"
+                                        ]
+                                      },
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "sparkles"
                                         ]
                                       },
                                       {

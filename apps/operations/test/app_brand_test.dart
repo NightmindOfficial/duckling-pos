@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:duckling_operations/core/app_brand.dart';
+import 'package:duckling_operations/core/branding.g.dart';
 
 class StatefulApplication extends StatefulWidget {
   final VoidCallback started, stopped;
@@ -33,7 +35,7 @@ class _ApplicationState extends State<StatefulApplication> {
 
 void main() {
   testWidgets(
-    'startup works outside MaterialApp and reveals the initialized app after one intro',
+    'startup completes its intro before revealing the initialized app',
     (tester) async {
       var starts = 0, stops = 0;
       await tester.pumpWidget(
@@ -45,8 +47,16 @@ void main() {
         ),
       );
       expect(find.byType(AppStartup), findsOneWidget);
+      final image = tester.widget<Image>(find.byType(Image).first);
+      image.frameBuilder!(
+        tester.element(find.byType(Image).first),
+        const SizedBox(),
+        nativeIntroFrameCount - 1,
+        false,
+      );
+      await tester.pump(const Duration(milliseconds: 50));
       await tester.pump(const Duration(milliseconds: 1400));
-      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.pump();
       expect(find.byType(AnimatedOpacity), findsNothing);
       expect(find.text('Ready'), findsOneWidget);
@@ -67,11 +77,41 @@ void main() {
       ),
     );
     expect(find.byType(AppLogo), findsOneWidget);
-    final image = tester.widget<Image>(find.byType(Image));
-    expect(
-      (image.image as AssetImage).assetName,
-      'assets/branding/logo-512.png',
-    );
+    expect(find.byType(SvgPicture), findsOneWidget);
+    expect(find.text('Duckling POS'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+  testWidgets('startup keeps loading until the initialized app is ready', (
+    tester,
+  ) async {
+    final ready = ValueNotifier(false);
+    addTearDown(ready.dispose);
+    await tester.pumpWidget(
+      AppStartup(
+        readiness: ready,
+        child: const MaterialApp(home: Text('Ready')),
+      ),
+    );
+    final image = tester.widget<Image>(find.byType(Image).first);
+    image.frameBuilder!(
+      tester.element(find.byType(Image).first),
+      const SizedBox(),
+      nativeIntroFrameCount - 1,
+      false,
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump();
+    expect(find.byType(AppLoading), findsOneWidget);
+    expect(
+      tester.widget<AnimatedOpacity>(find.byType(AnimatedOpacity)).opacity,
+      1,
+    );
+    ready.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(AnimatedOpacity), findsNothing);
+    expect(find.text('Ready'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

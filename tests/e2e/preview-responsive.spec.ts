@@ -75,7 +75,7 @@ test('tablet POS keeps a side cart while phone portrait has usable search and a 
       .getByRole('button', { name: /^Espresso/ })
       .first()
       .click();
-    await page.getByRole('button', { name: 'Add to order', exact: true }).click();
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
     await page.getByRole('button', { name: 'View order', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Order', exact: true })).toBeVisible();
     await expect(page.getByRole('group', { name: /^Espresso / }).first()).toBeVisible();

@@ -92,6 +92,7 @@ import { PinLogin } from './pin';
 import { ActiveOrders, rememberOrder } from './active-orders';
 import { OrderEditor } from './order-edit';
 import { ReceiptContent } from './receipt';
+import { returnFromReceipt, printReceipt } from './receipt-actions';
 import { TrackerAnimation } from './tracker-animation';
 import { TrackerSound } from './tracker-sound';
 import { useBranding, applyBranding } from './branding';
@@ -152,8 +153,17 @@ export function Invitation() {
 export function Access({ setup = false }: { setup?: boolean }) {
   const { t } = useLocale(),
     navigate = useNavigate(),
-    info = useResource(() => api.info());
-  useStartupReady(!!info.data || !!info.error);
+    info = useResource(async () => {
+      const [details, session] = await Promise.all([
+        api.info(),
+        api.session().catch((error: unknown) => {
+          if (error instanceof ApiError && error.status === 401) return null;
+          throw error;
+        }),
+      ]);
+      return { ...details, session };
+    });
+  useStartupReady(!!info.error || (!!info.data && info.data.session?.kind !== 'staff'));
   const [username, setUsername] = useState(''),
     [password, setPassword] = useState(''),
     [code, setCode] = useState(''),
@@ -161,8 +171,13 @@ export function Access({ setup = false }: { setup?: boolean }) {
     [busy, setBusy] = useState(false),
     [pinMode, setPinMode] = useState(false);
   const configure = info.data?.setupRequired === true;
+  const signedInSession = info.data?.session?.kind === 'staff' ? info.data.session : null;
+  useEffect(() => {
+    if (signedInSession && signedInSession.role !== 'admin')
+      location.replace(`/operations/#/${signedInSession.role === 'kitchen' ? 'kitchen' : 'pos'}`);
+  }, [signedInSession]);
   function signedIn(session: Session) {
-    if (session.role === 'admin') navigate('/admin');
+    if (session.role === 'admin') navigate('/admin', { replace: true });
     else location.assign(`/operations/#/${session.role === 'kitchen' ? 'kitchen' : 'pos'}`);
   }
   async function submit(event: FormEvent) {
@@ -196,6 +211,14 @@ export function Access({ setup = false }: { setup?: boolean }) {
         ) : (
           <AppLoading />
         )}
+      </main>
+    );
+  if (signedInSession)
+    return signedInSession.role === 'admin' ? (
+      <Navigate to="/admin" replace />
+    ) : (
+      <main className="access-page">
+        <AppLoading />
       </main>
     );
   if (setup && !configure) return <Navigate to="/login" replace />;
@@ -1835,12 +1858,16 @@ function LiveReceipt({ id, token }: { id: string | null; token: string }) {
   return (
     <div className="receipt-page">
       <div className="print-controls">
-        <button className="secondary" onClick={() => history.back()}>
+        <button className="secondary" onClick={returnFromReceipt}>
           <ChevronLeft size={18} />
           {t('Back')}
         </button>
         <Language />
-        <button className="primary" onClick={() => window.print()}>
+        <button
+          className="primary"
+          onClick={printReceipt}
+          disabled={!order || !info.data || !!resource.error}
+        >
           <Printer size={18} />
           {t('Print receipt')}
         </button>

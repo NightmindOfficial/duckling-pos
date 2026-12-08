@@ -56,9 +56,11 @@ export function Switch({
 export function Brand({
   small = false,
   appFallback = false,
+  showFallbackIcon = true,
 }: {
   small?: boolean;
   appFallback?: boolean;
+  showFallbackIcon?: boolean;
 }) {
   const settings = useBranding();
   const logo = small ? settings.smallLogo || settings.logo : settings.logo;
@@ -68,9 +70,9 @@ export function Brand({
         <img className="brand-logo" src={logo} alt={settings.name} />
       ) : appFallback ? (
         <AppLogo />
-      ) : (
+      ) : showFallbackIcon ? (
         <Coffee size={34} aria-hidden="true" />
-      )}
+      ) : null}
       {(!logo || small) && (
         <span>
           {settings.name}

@@ -1,7 +1,7 @@
 name: duckling_operations
 description: Touch-first POS, kitchen and pickup displays for Duckling POS.
 publish_to: none
-version: 1.1.0-rc.2+24
+version: 1.1.0-rc.3+25
 environment:
   sdk: ^3.14.0
 dependencies:
@@ -37,6 +37,7 @@ flutter:
     - assets/sounds/
     - assets/fonts/Lora_LICENSE.txt
     - assets/fonts/Roboto_LICENSE.txt
+    - assets/fonts/Outfit_LICENSE.txt
   fonts:
     - family: Roboto
       fonts:

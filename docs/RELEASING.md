@@ -1,91 +1,80 @@
-# Releases and versions
+# Releasing Duckling POS
 
-Duckling ships its server and web clients together under one `MAJOR.MINOR.PATCH` version. Flutter's build number increments separately. SemVer prereleases such as `1.0.0-rc.6` use the **preview** image channel; stable versions use **stable**. Version tags are `v1.0.0-rc.6`, and Docker version tags omit the leading `v`. No manual Git tag is needed.
+Merge a checked version into **`release`** to publish it. The workflow creates the Git tag, GitHub Release, deployment downloads and GHCR images. A push to `dev` alone does not publish.
 
-This adapts the tested-artifact and draft-release approach of [ASN Labeler](https://github.com/NightmindOfficial/asn-labeler/blob/main/docs/RELEASING.md) to a single web product. Server and browser clients are updated as one installation.
+## Prepare a version
 
-Before publishing, review `LICENSE` and `NOTICE`. The current source-available terms permit unmodified self-hosting and require written permission for code changes, redistribution and reuse. Keep third-party licenses and earlier grants intact. The image includes those terms at `/license.txt` and credits at `/notice.txt`; this change does not revoke earlier AGPL grants or relicense third-party components.
+1. Finish changes on `dev` or a feature branch, including dependency updates.
+2. Set a new version with `npm run version:set -- VERSION`. This updates workspaces, lockfile, contracts version, Flutter version/build, README shield and source-build tag. Skip this step if the intended, unpublished version is already set.
+3. Write the matching `CHANGELOG.md` section, covering changes since the last published release and upgrade instructions. Unpublished development candidates do not need separate release notes.
+4. If schemas or the product version changed, run `npm run contracts`, then format `apps/operations/lib/core/generated` with the selected Dart SDK. Commit the generated files.
+5. Run the [verification checks](verification.md). For Android changes, also try a physical device; emulator Debug timings do not predict release performance.
+6. Commit and push, then open a PR targeting `release`. Wait for **CI gate** and review the result before merging.
 
-Released images include their publishing repository for automatic admin update notices. Checks run after startup and hourly, confirm that the published release's image digest matches the promoted GHCR channel, and can be requested manually under **Settings → System**. The repository and package must be public. Installation remains a separate Docker pull/redeploy or guarded host update; no Docker socket is exposed to the application. See [operations](operations.md#updates) for optional controls and pinned-version deployments.
+All components share one SemVer product version. Compatible features increment the minor version; fixes increment the patch; incompatible API or deployment changes require a major version. Flutter's numeric build increases separately. Published versions and image contents are immutable.
 
-## Normal release
+## Publish a preview
 
-1. Start a fresh feature branch from current `release`, or work on `dev`/`development`. Pull before starting the next release.
-2. For shipped changes, run `npm run version:set -- 1.0.0-rc.7` (choose the intended version). This updates workspace manifests/lockfile, contract version, Flutter version/build, README and source-build tag together. Replace the TODO changelog entry with actual changes and configuration/migration instructions.
-3. Run `npm run contracts`, then `dart format apps/operations/lib/core/generated`. Commit generated contracts along with source. Run the checks in CONTRIBUTING.
-4. Push and open a PR to `release`. **CI gate** must pass. Titles and commit messages do not determine release versions.
-5. Merge. The `release` run repeats validation, builds and tests the web clients and both Linux image architectures, then creates a GitHub Release automatically if the version is pending.
-6. Confirm **Publish release / Publish tested artifacts** succeeded. Check the expected version, downloads and GHCR channel. Only then update installations.
+Use a prerelease version such as **`1.1.0-rc.3`**. Keep that version while it remains unpublished. Further changes after publication need a new version, such as `1.1.0-rc.4`.
 
-A source/configuration change requires a newer version than the PR base and latest reachable release. Before the repository's first version tag, pre-publication corrections may keep the initial version, so final fixes can still ship as 1.0.0. Existing registry images and published assets remain immutable, including in this initial-release case. Documentation, tests and release tools alone can merge without a release. Version numbers cannot go backwards or reuse a published version for new shipped content. After 1.0, incompatible public API, deployment/configuration or compatibility changes require a major bump; compatible features a minor bump, fixes a patch bump. Build metadata is deliberately excluded from release filenames/tags.
+After merging into `release`, the workflow validates the final commit, builds and tests both image architectures, then publishes:
 
-The workflow runs on PRs targeting `release`, `dev` or `development`, pushes to `release`, and manual **Run workflow**. A push to a development branch updates its open PR checks; it does not start a duplicate branch run. Without an open PR, use **Run workflow** to check a development branch on demand. Only a `release` push/manual run can publish. Tags do not trigger another release pipeline. First `release` push can publish the initial candidate; prepare GitHub settings before doing it.
+| Artifact                       | Preview example                                                                                  |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Git tag and GitHub prerelease  | `v1.1.0-rc.3`                                                                                    |
+| Immutable multi-platform image | `ghcr.io/nightmindofficial/duckling-pos:1.1.0-rc.3`                                              |
+| Moving image channel           | `ghcr.io/nightmindofficial/duckling-pos:preview`                                                 |
+| Downloads                      | Deployment ZIP, source ZIP, Compose files, environment template, updater, manifest and checksums |
 
-PR checks validate GitHub's proposed merge. After merging, the release run builds and tests the final commit and produces its publication artifacts. Release images and manifests are bound to that final checked commit.
+No manual tag or GitHub draft is required. The preview does not move `stable` or become GitHub's Latest stable release. Do not advance `release` again while publication is still running.
 
-## Preview to stable
+Confirm **Publish tested artifacts** succeeded. Check the prerelease, downloads and an anonymous image pull before asking users to update. Android APKs/AABs are not uploaded to GitHub; [Android bundles](android.md#local-release-bundle) are built locally and uploaded to Play Console separately.
 
-Use a new prerelease version such as `npm run version:set -- 1.1.0-rc.2`, complete its changelog notes and generated contracts, then merge the checked PR into `release`. CI publishes the prerelease and version image, then advances the `preview` GHCR tag. `stable` remains unchanged. Pushes to `dev` alone do not publish.
+```mermaid
+flowchart LR
+    dev["Commit on dev"] --> pr["PR to release"]
+    pr --> gate["CI gate"]
+    gate --> merge["Merge"]
+    merge --> checks["Validate final commit and images"]
+    checks --> publish["Publish version and downloads"]
+    publish --> channel["Advance preview or stable"]
+```
 
-For the stable release, keep the tested feature changes, set `npm run version:set -- 1.1.0`, update notes/contracts and merge through the same checks. This publishes a separate stable version and advances `stable`. Keep the old RC release and its tag intact. Editing GitHub's prerelease checkbox alone does not change the embedded app version, deployment package or Docker update channel and is not the promotion process for this project.
+## Publish stable after a preview
 
-Preview installations follow `ghcr.io/nightmindofficial/duckling-pos:preview`. To return to stable, change their Compose image to `ghcr.io/nightmindofficial/duckling-pos:stable`, remove an explicit `UPDATE_CHANNEL=preview` override (or set it to `stable`), then pull and recreate the container. `preview` does not automatically become the stable tag. A preview containing newer database migrations must not be downgraded to an older stable image; switch when the matching stable release is available.
+Keep the tested feature changes, set `npm run version:set -- 1.1.0`, write stable notes, remove the README preview notice and regenerate contracts. Merge through the same PR checks. This publishes a new stable release and advances `:stable`; the RC remains available unchanged.
 
-## What CI checks
+Changing the RC's GitHub prerelease checkbox leaves its embedded version, Docker images and deployment downloads unchanged. Use a new stable version instead. Preview installations remain on `:preview` until their administrator switches the image tag. Move them to the matching stable release rather than downgrading to an older stable database schema.
 
-- Release notes, canonical SemVer, changed shipped files and tag history.
-- Release automation tests, TypeScript, backend/web tests, formatting and generated-contract drift.
-- npm security advisories, including development dependencies; moderate and higher findings stop CI.
-- Flutter analysis/widget/BLoC tests and a release web build.
-- Full Chromium E2E suite, plus Firefox Vite/connectivity/responsiveness regressions.
-- Native Linux amd64 and arm64 container builds, startup, persistent restart, offline backup and restoration. CI builds Flutter once and uses the same web artifact for both images.
-- A single **CI gate** fails if any preceding job failed, was cancelled or skipped.
+## CI and publication
 
-Actions are pinned to reviewed commit SHAs; Dependabot proposes updates. Default job permissions are read-only. Only publication receives `contents: write` and `packages: write`, using the built-in `GITHUB_TOKEN`.
+PRs targeting `release`, `dev` or `development` run validation. Pushes to `release` and manual **Run workflow** runs also validate; only a `release` push/manual run can publish. Development pushes with an open PR update that PR's checks, without a second branch run. Git tags do not trigger another pipeline.
 
-## Dependency maintenance
+CI checks release metadata, TypeScript, unit/integration tests, generated contracts, formatting, dependency advisories, Flutter analysis/tests, Android compilation and browser flows. Both Linux `amd64` and `arm64` images are tested for startup, persistent restart and backup/restore. Write permissions are confined to the publishing job, which uses `GITHUB_TOKEN`.
 
-Dependabot checks for routine version updates monthly and groups minor/patch updates into at most one open PR per ecosystem, targeting `dev`. These integration PRs run all application/container checks without requiring a product version bump and cannot publish. Set the version and release notes once when preparing `dev` for `release`; PRs targeting `release` retain the strict version-bump requirement. Review major upgrades manually. Update the Flutter SDK image in `Dockerfile` together with the SDK version in CI; SDK image updates are excluded from Dependabot.
+Publication uses the exact tested image archives from the same run. It uploads immutable version images, verifies a draft's downloads and publishes the GitHub Release before promoting the moving image channel. Update notices require the release and promoted GHCR digest to agree. The image includes `LICENSE`, `NOTICE` and its corresponding source archive.
 
-The configuration takes effect after it reaches the default branch (`release`). Existing PRs may remain open. For an update you want to test, change its base to `dev` in GitHub and wait for the full checks before merging. Review the dependency changelog for breaking changes and try the affected flows locally; green CI does not replace that review. Keep major/SDK upgrades separate. Nothing merges automatically.
+## Retry a failed publication
 
-GitHub's security updates, when enabled, still target the default branch and have their own PR limit. The limit above applies only to routine version updates and does not disable security alerts or security updates. Security fixes targeting `release` still need a product version bump; alternatively integrate them through `dev` and promptly prepare a patch release.
+Inspect the failed job, draft and registry state, then rerun **failed jobs** while the original artifacts remain available (seven days). A successful rerun can finish a missing channel promotion without changing a published release.
 
-Merge dependency changes through the normal release process, including a version bump when they affect shipped code. Finish or recover a pending release before advancing `release` with unrelated maintenance changes: the publisher refuses to promote an obsolete commit.
+A rerun uses the original commit's workflow and scripts. A publisher fix therefore needs a new `release` run. If immutable images or a release already exist, investigate before rebuilding; rebuilding the same commit can produce different bytes. Never delete or overwrite a published version to make a retry pass. Use a new version if the original artifacts cannot be recovered safely.
 
-Run `npm run security:check` and `flutter pub outdated --show-all` before release, and review SDK advisories separately. A clean package audit does not cover the Flutter SDK, Node.js itself or container OS packages.
+## Inspect downloads locally
 
-## Publication and downloads
-
-The publish job downloads artifacts from **the same successful run** and loads the exact tested image archives. It never rebuilds an image. Version and commit OCI labels are checked before upload. Registry image names derive from `GITHUB_REPOSITORY`; there is no hard-coded publisher account.
-
-1. Publish immutable amd64/arm64 version images and their multi-platform manifest. Existing version tags must contain the same tested content; conflicting content is refused.
-2. Create a GitHub release **draft** for the checked commit. Upload known assets, then verify names, sizes and available GitHub SHA-256 digests. Unknown draft assets or a different target commit stop the run. Published release assets are never changed.
-3. Verify `release` is still the checked commit, then publish. Prereleases stay marked as prereleases and do not become GitHub Latest.
-4. Only after the matching release exists, promote its image to `preview` or `stable`. A prerelease never moves `stable`.
-
-Each release includes a deployment ZIP, complete source ZIP, ready-to-use Compose/environment/proxy/updater files, release notes, `release-manifest.json` and `SHA256SUMS.txt`. The manifest binds version, repository, checked commit and artifact hashes. It is an integrity record, not a digital signature. CI provenance is marked separately from local packaging.
-
-New PR commits cancel superseded checks. Release concurrency keeps in-progress runs intact. The publisher checks whether `release` advanced before upload/publication/promotion; an obsolete queued run cannot move the update channel. GitHub and GHCR are separate services, so a version image can exist before its GitHub Release. The channel is the final promotion boundary.
-
-## Retry and recovery
-
-If publication fails, inspect the failed job, draft and registry state. Retry **failed jobs**, reusing the same tested artifacts while they are retained (seven days). A matching published release remains unchanged; the job can complete a missing channel promotion. Do not delete/repoint version tags or replace a published release's files.
-
-Re-running a job uses the original commit's workflow and scripts. A fix to the publisher therefore needs a new `release` run. If the failed run already pushed immutable version images or published a release, investigate that state before rebuilding; a tooling fix does not authorize replacing existing version content.
-
-A complete rebuild can produce different bytes even from the same source commit. Conflicting existing image bytes are refused. If artifacts expired, dependencies changed, or the draft belongs to another commit, investigate and release a new version. If `release` advanced during upload, the draft stays unpublished; inspect it and bump the next shipped release. Do not force an obsolete run to publish.
-
-## Local package inspection
+After building the clients and server:
 
 ```sh
-npm run build
 npm run source
 npm run release:check
 npm run release:test
-npm run release:package -- --repository YOUR_OWNER/YOUR_REPOSITORY
+npm run release:package -- --repository NightmindOfficial/duckling-pos
 ```
 
-Artifacts appear under `dist/releases/<version>/`. The command publishes nothing. CI refuses packaging a dirty checkout or mismatched commit. Production publication additionally requires the manifest's CI flag, repository and exact workflow SHA. Container image testing requires Docker; see `scripts/docker-smoke.mjs`.
+Files appear under `dist/releases/<version>/`. This publishes nothing. Local packages are inspection artifacts; only CI packages are bound to a clean, checked publishing commit. The manifest records version, repository, commit and SHA-256 hashes; it is not a digital signature.
 
-See [operations](operations.md) for installation and updates.
+## Dependency maintenance
+
+Dependabot groups routine minor/patch updates monthly, targeting `dev`. Review changes, wait for checks, and try affected flows before merging. Major or SDK upgrades need separate review. Integration PRs do not require a product-version bump; the release PR does when shipped content changed.
+
+GitHub security updates can still target the default branch (`release`). Integrate those through `dev` and prepare a prompt patch release, or include the required version bump in their release PR. Dependency audits do not cover the Flutter SDK, Node runtime or container OS.

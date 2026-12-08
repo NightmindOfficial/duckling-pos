@@ -1,18 +1,74 @@
+import { defaultSettings } from '@duckling/contracts/defaults';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Coffee, ShoppingBag, Mail, Clock, Search } from 'lucide-react';
+import {
+  Coffee,
+  ShoppingBag,
+  Mail,
+  Clock,
+  Search,
+  Compass,
+  Sparkles,
+  ArrowRight,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
 import type { Settings } from '@duckling/contracts';
 import { useLocale } from './i18n';
 
 type Placeholders = Settings['appearance']['guest']['placeholders'];
-type Placeholder = Placeholders[keyof Placeholders];
+type Placeholder = NonNullable<Placeholders[keyof Placeholders]>;
+type NotFoundValue = NonNullable<Placeholders['notFound']>;
+export const defaultNotFound = defaultSettings.appearance.guest.placeholders.notFound!;
 const icons: Record<string, typeof Coffee> = {
   coffee: Coffee,
   bag: ShoppingBag,
   invitation: Mail,
   clock: Clock,
   menu: Search,
+  compass: Compass,
+  sparkles: Sparkles,
 };
+export function NotFoundPlaceholder({
+  value,
+  preview = false,
+}: {
+  value: NotFoundValue;
+  preview?: boolean;
+}) {
+  const { locale } = useLocale();
+  const Icon = value.icon === 'none' ? undefined : icons[value.icon];
+  const title = locale === 'en' ? value.titleEn || value.title : value.title;
+  const text = locale === 'en' ? value.textEn || value.text : value.text;
+  const action = locale === 'en' ? value.actionLabelEn || value.actionLabel : value.actionLabel;
+  return (
+    <section
+      className={`not-found-content not-found-${value.alignment} not-found-${value.style} not-found-${value.animation}`}
+    >
+      <div className="not-found-art" aria-hidden="true">
+        <i className="lost-orbit" />
+        <i className="lost-dot dot-one" />
+        <i className="lost-dot dot-two" />
+        <i className="lost-dot dot-three" />
+        {value.showCode && <span>404</span>}
+        {Icon && <Icon className="lost-symbol" size={72} strokeWidth={1.5} />}
+      </div>
+      {title && <h1>{title}</h1>}
+      {text && <p>{text}</p>}
+      {action &&
+        (preview ? (
+          <button className="primary" type="button">
+            {action}
+            <ArrowRight size={19} />
+          </button>
+        ) : (
+          <Link className="primary" to="/">
+            {action}
+            <ArrowRight size={19} />
+          </Link>
+        ))}
+    </section>
+  );
+}
 export function GuestPlaceholder({
   value,
   compact = false,
@@ -60,6 +116,7 @@ export function GuestPlaceholderEditor({
   const { t } = useLocale();
   const [selected, setSelected] = useState<keyof Placeholders>('emptyCart');
   const labels = {
+    notFound: '404 page',
     emptyCart: 'Empty basket',
     invitation: 'Invitation required',
     invalidInvitation: 'Invalid invitation',
@@ -67,7 +124,8 @@ export function GuestPlaceholderEditor({
     closed: 'Guest ordering paused',
     closedCategory: 'Closed category',
   };
-  const current = value[selected];
+  const notFound = value.notFound ?? defaultNotFound;
+  const current = value[selected] ?? defaultNotFound;
   const field = <K extends keyof Placeholder>(key: K, next: Placeholder[K]) =>
     change({ ...value, [selected]: { ...current, [key]: next } });
   return (
@@ -130,6 +188,8 @@ export function GuestPlaceholderEditor({
               invitation: 'Invitation',
               clock: 'Clock',
               menu: 'Search',
+              compass: 'Compass',
+              sparkles: 'Sparkles',
               none: 'None',
             }).map(([id, label]) => (
               <option value={id} key={id}>
@@ -168,11 +228,69 @@ export function GuestPlaceholderEditor({
           </select>
         </label>
       </div>
+      {selected === 'notFound' && (
+        <div className="form-grid">
+          <label>
+            {t('Animation')}
+            <select
+              aria-label={t('Animation')}
+              value={notFound.animation}
+              onChange={(e) =>
+                change({
+                  ...value,
+                  notFound: {
+                    ...notFound,
+                    animation: e.target.value as NotFoundValue['animation'],
+                  },
+                })
+              }
+            >
+              {Object.entries({
+                orbit: 'Orbit',
+                search: 'Searching',
+                float: 'Floating',
+                none: 'None',
+              }).map(([id, label]) => (
+                <option key={id} value={id}>
+                  {t(label)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="setting-toggle">
+            <span>{t('Show 404 code')}</span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={notFound.showCode}
+              onChange={(e) =>
+                change({ ...value, notFound: { ...notFound, showCode: e.target.checked } })
+              }
+            />
+          </label>
+          {(['actionLabel', 'actionLabelEn'] as const).map((key) => (
+            <label key={key}>
+              {t(key === 'actionLabel' ? 'Button label (German)' : 'Button label (English)')}
+              <input
+                maxLength={80}
+                value={notFound[key]}
+                onChange={(e) =>
+                  change({ ...value, notFound: { ...notFound, [key]: e.target.value } })
+                }
+              />
+            </label>
+          ))}
+        </div>
+      )}
       <div className="placeholder-preview">
-        <GuestPlaceholder
-          value={current}
-          className={selected === 'closed' ? 'ordering-paused-placeholder' : ''}
-        />
+        {selected === 'notFound' ? (
+          <NotFoundPlaceholder value={notFound} preview />
+        ) : (
+          <GuestPlaceholder
+            value={current}
+            className={selected === 'closed' ? 'ordering-paused-placeholder' : ''}
+          />
+        )}
       </div>
       {selected === 'closedCategory' && (
         <label className="setting-toggle">

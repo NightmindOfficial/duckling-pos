@@ -12,7 +12,18 @@ import 'api.dart';
 import 'backend.dart';
 import 'repository.dart';
 import 'theme.dart';
-import 'l10n.dart';
+import 'server_welcome.dart';
+
+String initialServerAddress(String? saved, {bool development = kDebugMode}) {
+  if (saved != null && saved.trim().isNotEmpty) {
+    try {
+      return serverOrigin(saved, allowDevelopmentHttp: development).toString();
+    } on FormatException {
+      if (development) return saved;
+    }
+  }
+  return development ? 'http://10.0.2.2:5173' : '';
+}
 
 class ServerState {
   final OperationsRepository? repository;
@@ -47,6 +58,11 @@ class ServerCubit extends Cubit<ServerState> {
           info['settings']['name'] is! String) {
         throw const FormatException(
           'This address is not a Duckling POS server.',
+        );
+      }
+      if (info['setupRequired'] == true) {
+        throw const FormatException(
+          'This installation needs initial setup. Ask your administrator to finish setup in the browser.',
         );
       }
       if (previous != null && previous.api.base.origin == origin.origin) {
@@ -101,14 +117,13 @@ class _ServerConnectionState extends State<ServerConnection> {
     apiFactory: widget.apiFactory,
   );
   late final address = TextEditingController(
-    text:
-        widget.preferences.getString('duckling.server') ??
-        (kDebugMode ? 'http://10.0.2.2:5173' : ''),
+    text: initialServerAddress(widget.preferences.getString('duckling.server')),
   );
   @override
   void initState() {
     super.initState();
-    if (widget.preferences.getString('duckling.server')?.isNotEmpty == true) {
+    if (widget.preferences.getString('duckling.server')?.isNotEmpty == true &&
+        address.text.isNotEmpty) {
       unawaited(cubit.connect(address.text));
     }
   }
@@ -124,142 +139,31 @@ class _ServerConnectionState extends State<ServerConnection> {
   Widget build(BuildContext context) => BlocBuilder<ServerCubit, ServerState>(
     bloc: cubit,
     builder: (context, state) {
+      if (state.repository == null && !state.busy) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => markNativeStartupReady(),
+        );
+      }
       final editor = MaterialApp(
         title: 'Duckling POS',
         debugShowCheckedModeBanner: false,
         theme: ducklingTheme(green, false),
         locale: Locale(
-          widget.preferences.getString('duckling.language') ?? 'de',
+          widget.preferences.getString('duckling.language') ??
+              (WidgetsBinding.instance.platformDispatcher.locale.languageCode ==
+                      'de'
+                  ? 'de'
+                  : 'en'),
         ),
         supportedLocales: const [Locale('de'), Locale('en')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: SafeArea(
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(28),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 480),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (changing)
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: TextButton.icon(
-                              onPressed: state.busy
-                                  ? null
-                                  : () => setState(() => changing = false),
-                              icon: const Icon(Icons.arrow_back),
-                              label: Text(tr(context, 'Back to POS')),
-                            ),
-                          ),
-                        const AppLogo(size: 80),
-                        const SizedBox(height: 24),
-                        Text(
-                          changing
-                              ? tr(context, 'Change server')
-                              : 'Duckling POS',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.headlineMedium,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          tr(
-                            context,
-                            'Connect to your café’s self-hosted server. Sign in with your staff account on the next screen.',
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 32),
-                        if (changing)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 20),
-                            child: Text(
-                              tr(
-                                context,
-                                'The current server stays connected until the new address has been verified. Switching signs you out and clears this device’s unsent basket.',
-                              ),
-                            ),
-                          ),
-                        TextField(
-                          controller: address,
-                          enabled: !state.busy,
-                          keyboardType: TextInputType.url,
-                          autocorrect: false,
-                          textInputAction: TextInputAction.go,
-                          decoration: InputDecoration(
-                            labelText: tr(context, 'Server address'),
-                            hintText: kDebugMode
-                                ? 'http://10.0.2.2:5173'
-                                : 'https://pos.example.com',
-                            prefixIcon: const Icon(Icons.dns_outlined),
-                          ),
-                          onSubmitted: (_) => unawaited(connect()),
-                        ),
-                        if (kDebugMode)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 12),
-                            child: Text(
-                              tr(
-                                context,
-                                'Emulator: use http://10.0.2.2:5173 to reach npm run dev on your computer. Local HTTP is only available in debug builds.',
-                              ),
-                              style: const TextStyle(fontSize: 14),
-                            ),
-                          ),
-                        if (state.error != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 16),
-                            child: Text(
-                              tr(context, state.error!),
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                            ),
-                          ),
-                        const SizedBox(height: 24),
-                        FilledButton.icon(
-                          onPressed: state.busy
-                              ? null
-                              : () => unawaited(connect()),
-                          icon: state.busy
-                              ? const SizedBox.square(
-                                  dimension: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.arrow_forward),
-                          label: Text(
-                            tr(
-                              context,
-                              state.busy
-                                  ? 'Connecting…'
-                                  : changing
-                                  ? 'Connect and switch'
-                                  : 'Connect',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        Text(
-                          tr(
-                            context,
-                            'Your server address and an encrypted login session are saved on this device. Change the address from the account menu or Operations controls.',
-                          ),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 14),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+        home: ServerWelcome(
+          address: address,
+          changing: changing,
+          busy: state.busy,
+          error: state.error,
+          connect: () => unawaited(connect()),
+          back: () => setState(() => changing = false),
         ),
       );
       return Stack(

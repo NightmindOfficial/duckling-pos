@@ -7,11 +7,14 @@ class PinFields extends StatefulWidget {
   final String value;
   final ValueChanged<String> onChanged;
   final bool enabled;
+  final bool showKeyboard, compact;
   const PinFields({
     super.key,
     required this.value,
     required this.onChanged,
     this.enabled = true,
+    this.showKeyboard = true,
+    this.compact = false,
   });
   @override
   State<PinFields> createState() => _PinFieldsState();
@@ -38,7 +41,13 @@ class _PinFieldsState extends State<PinFields> {
   @override
   void didUpdateWidget(PinFields old) {
     super.didUpdateWidget(old);
-    sync();
+    if (old.value != widget.value) {
+      // Controller notifications also notify the surrounding Form. Publish
+      // them after this build rather than rebuilding an ancestor mid-frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) sync();
+      });
+    }
   }
 
   @override
@@ -71,7 +80,7 @@ class _PinFieldsState extends State<PinFields> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text(tr(context, 'Your 6-digit PIN')),
-      const SizedBox(height: 12),
+      SizedBox(height: widget.compact ? 8 : 12),
       Row(
         children: [
           for (var i = 0; i < 6; i++) ...[
@@ -95,12 +104,16 @@ class _PinFieldsState extends State<PinFields> {
                   enabled: widget.enabled,
                   obscureText: true,
                   textAlign: TextAlign.center,
-                  keyboardType: TextInputType.number,
+                  keyboardType: widget.showKeyboard
+                      ? TextInputType.number
+                      : TextInputType.none,
                   autofillHints: const [],
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   style: const TextStyle(fontSize: 25),
                   decoration: InputDecoration(
-                    contentPadding: const EdgeInsets.symmetric(vertical: 15),
+                    contentPadding: EdgeInsets.symmetric(
+                      vertical: widget.compact ? 9 : 15,
+                    ),
                     counterText: '',
                     semanticCounterText: '${tr(context, 'PIN digit')} ${i + 1}',
                   ),

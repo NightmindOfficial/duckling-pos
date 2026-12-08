@@ -71,24 +71,99 @@
   opacity: 0.08;
   letter-spacing: -0.08em;
 }
-.not-found-art > svg:first-of-type {
+.not-found-art .lost-symbol {
   position: relative;
-  transform: rotate(-10deg);
-  animation: missing-cup 4s ease-in-out infinite;
+  animation: lost-compass 6s ease-in-out infinite;
 }
-.not-found-art > svg:last-of-type {
+.not-found-art .lost-orbit {
   position: absolute;
-  top: 26px;
-  right: 35px;
-  color: var(--accent-ink);
+  inset: 12px 30px;
+  border: 1px dashed color-mix(in srgb, var(--accent-ink) 25%, transparent);
+  border-radius: 50%;
+  animation: lost-orbit 24s linear infinite;
 }
-@keyframes missing-cup {
+.not-found-art .lost-dot {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent-ink);
+  opacity: 0.35;
+  animation: lost-drift 5s ease-in-out infinite;
+}
+.not-found-art .dot-one {
+  top: 20px;
+  left: 52px;
+}
+.not-found-art .dot-two {
+  bottom: 26px;
+  right: 34px;
+  animation-delay: -2s;
+  width: 6px;
+  height: 6px;
+}
+.not-found-art .dot-three {
+  bottom: 36px;
+  left: 32px;
+  animation-delay: -3.5s;
+  background: var(--gold);
+}
+.not-found-left {
+  align-items: flex-start;
+  text-align: left;
+  width: min(100%, 720px);
+  margin-inline: auto;
+}
+.not-found-outlined .not-found-art {
+  background: transparent;
+  border: 1px solid var(--line);
+}
+.not-found-minimal .not-found-art {
+  background: transparent;
+}
+.not-found-search .lost-symbol {
+  animation: lost-search 4s ease-in-out infinite;
+}
+.not-found-float .lost-symbol {
+  animation: lost-drift 4s ease-in-out infinite;
+}
+.not-found-none .not-found-art * {
+  animation: none !important;
+}
+.placeholder-preview .not-found-content {
+  padding: 28px 12px;
+}
+.placeholder-preview .not-found-content h1 {
+  font-size: 30px;
+}
+@keyframes lost-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes lost-drift {
   50% {
-    transform: translateY(-7px) rotate(3deg);
+    transform: translate(6px, -10px);
+  }
+}
+@keyframes lost-search {
+  25% {
+    transform: translate(-12px, -5px) rotate(-12deg);
+  }
+  75% {
+    transform: translate(12px, 5px) rotate(12deg);
+  }
+}
+@keyframes lost-compass {
+  25% {
+    transform: rotate(-18deg) translateY(-4px);
+  }
+  70% {
+    transform: rotate(14deg) translateY(3px);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .not-found-art > svg {
+  .not-found-art * {
     animation: none !important;
   }
 }
@@ -8215,6 +8290,12 @@ input.switch-input[type='checkbox'][role='switch']:disabled {
 }
 .app-motion-still {
   display: none;
+}
+.app-loading video {
+  mask-image:
+    linear-gradient(to right, transparent, #000 5%, #000 95%, transparent),
+    linear-gradient(to bottom, transparent, #000 5%, #000 95%, transparent);
+  mask-composite: intersect;
 }
 .app-startup {
   position: fixed;

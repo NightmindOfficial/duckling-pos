@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart';
 Uri backendOrigin = Uri.base;
 
 Uri serverOrigin(String value, {bool allowDevelopmentHttp = kDebugMode}) {
-  final uri = Uri.tryParse(value.trim());
+  final raw = value.trim();
+  final uri = Uri.tryParse(raw.contains('://') ? raw : 'https://$raw');
   final localDebug =
       allowDevelopmentHttp &&
       uri?.scheme == 'http' &&

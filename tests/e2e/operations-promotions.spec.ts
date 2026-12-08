@@ -303,7 +303,9 @@ test('mobile POS exposes administration and a persistent screen-awake switch und
     await awake.click();
     await expect(awake).toBeChecked();
     await page.reload();
-    await page.getByRole('tab', { name: 'Controls', exact: true }).click({ timeout: 60000 });
+    await page
+      .getByRole('tab', { name: 'Operations controls', exact: true })
+      .click({ timeout: 60000 });
     await expect(awake).toBeChecked({ timeout: 60000 });
     await awake.click();
     await expect(awake).not.toBeChecked();

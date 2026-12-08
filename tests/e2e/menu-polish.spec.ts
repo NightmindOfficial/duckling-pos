@@ -132,7 +132,7 @@ test('startup retries stay spaced and recovery uses the green toast', async ({ p
   await page.goto('/login');
   const dialog = page.locator('.connection-dialog[open]');
   await expect(dialog).toBeVisible({ timeout: 14000 });
-  await expect(page.locator('.app-surface')).toHaveCSS('filter', 'blur(6px)');
+  await expect(page.locator('.access-page')).toHaveCSS('filter', 'blur(6px)');
   await dialog.evaluate(async (element) => {
     await Promise.all(
       element.getAnimations().map((animation) => animation.finished.catch(() => {})),

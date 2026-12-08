@@ -12,6 +12,7 @@ val signing = Properties().apply {
 }
 
 android {
+    buildFeatures { buildConfig = true }
     namespace = "dev.nightmind.ducklingpos"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion

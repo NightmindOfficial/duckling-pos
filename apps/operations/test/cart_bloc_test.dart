@@ -57,6 +57,72 @@ CartLine line({
   note: note,
 );
 void main() {
+  test('editing a cart line preserves its position, note and discount and merges matching configurations', () async {
+    final api = DucklingApi(
+      base: Uri.parse('https://example.test/api/v1/'),
+      client: MockClient((_) async => http.Response('{}', 200)),
+    );
+    final bloc = CartBloc(RemoteOrderRepository(api), MemoryDraft());
+    final original = CartLine(
+      id: 'edit',
+      product: product,
+      quantity: 2,
+      optionIds: ['oat'],
+      note: 'Before',
+      discount: {'type': 'percent', 'value': 1000, 'description': 'Staff'},
+    );
+    bloc.add(AddLine(original));
+    await Future<void>.delayed(Duration.zero);
+    bloc.add(
+      AddLine(
+        CartLine(
+          id: 'edit',
+          product: product,
+          quantity: 3,
+          optionIds: ['oat'],
+          note: 'After',
+          discount: original.discount,
+        ),
+        replacesId: 'edit',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(bloc.state.lines.length, 1);
+    expect(bloc.state.lines.single.quantity, 3);
+    expect(bloc.state.lines.single.note, 'After');
+    expect(bloc.state.lines.single.discount, original.discount);
+    bloc.add(
+      AddLine(
+        CartLine(
+          id: 'second',
+          product: product,
+          quantity: 1,
+          optionIds: ['oat'],
+          note: 'Other',
+        ),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    bloc.add(
+      AddLine(
+        CartLine(
+          id: 'edit',
+          product: product,
+          quantity: 2,
+          optionIds: ['oat'],
+          note: 'Other',
+          discount: original.discount,
+        ),
+        replacesId: 'edit',
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(bloc.state.lines.length, 1);
+    expect(bloc.state.lines.single.quantity, 3);
+    await bloc.close();
+    api.close();
+  });
+
   test('automatic codes follow amount and method changes and cannot be removed while eligible', () async {
     final settings =
         Map<String, dynamic>.from(

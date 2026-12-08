@@ -4,18 +4,27 @@
 
 The Android app connects to your own Duckling POS server. It includes the complete operations interface: counter orders, orders, kitchen and, when enabled, the pickup display. Administration and guest ordering open in the browser.
 
+On first launch, enter the business web address provided by your administrator. The app checks it before opening the team login. Addresses entered without a scheme use HTTPS. The welcome page includes connection guidance and a link to this guide. A fresh release installation starts with an empty address; the emulator address and red development notes appear only in debug builds. Saved development HTTP addresses are not prefilled or automatically connected in a release build.
+
+PIN login uses a keypad that fits phone portrait, phone landscape and tablet layouts. It keeps the operating system keyboard closed and submits after six digits. Configured basket items can be reopened with the edit icon; saving replaces that position and consolidates identical configurations.
+
 - Application ID: `dev.nightmind.ducklingpos`.
-- Display name: **Duckling POS**.
+- Launcher name: **Duckling**. The product and store name remain **Duckling POS**.
+- Android plays the intro in a native startup view while Flutter initializes. The system splash uses the same background without first revealing the finished logo. The intro includes an animated Duckling POS wordmark, continues with the loading loop if needed, and fades into the ready interface. Launcher artwork respects the adaptive-icon safe area; system icon masks and themed-icon colours remain controlled by Android.
 - Android 7.0 / API 24 or newer; targets Android 16 / API 36.
 - Enter the server's HTTPS origin, for example `https://pos.example.com`, without `/operations/`.
 - Sign in with an existing staff account or six-digit PIN. Initial owner setup happens in the browser.
 - The session is encrypted on the device and scoped to the selected server. Change the address from the account menu or Operations controls; the new address is checked before switching. Cancelling keeps the current session and basket. Confirming a server change clears the POS cart and requires sign-in on the new server.
 - The app needs an active connection. Notifications and order sounds run while the POS is open; background push notifications are not included.
-- Receipts and tracking open with a link scoped to that order. Administration uses a separate browser login; the app never copies your staff session into the browser.
+- Receipts open inside the app using Android WebView. Both the receipt's Back button and the system Back gesture close that view and return to the POS. Print opens Android's print preview, including Save as PDF when available. Tracking opens in the browser. Both use a link scoped to that order. Administration uses a separate browser login; the app never copies your staff session into the browser.
 
 ## Test on an emulator
 
-The POS is designed for tablets, with phone portrait supported as well. Landscape tablets keep the menu and cart next to each other. Narrow windows and portrait tablets open the cart separately; phones use a full-screen cart with a close button.
+The POS is designed for tablets, with phone portrait supported as well. Landscape tablets keep the menu and cart next to each other. Phone navigation shows icons and badges with accessible names and tooltips, without wrapping text labels. Narrow windows and portrait tablets open the cart separately; phones use a full-screen cart with a close button.
+
+Phone product configuration uses the full screen. Options and notes scroll while the quantity and confirmation controls remain reachable above the keyboard. Compact carts scroll notices, positions and notes together; expandable warnings leave room for the ordered items. System bars are handled edge to edge, with one safe inset for the display cutout.
+
+The intro runs once while Flutter and server data initialize in parallel. Once both the intro and initialization are finished, the loading loop stops immediately and the interface fades in. The outlined two-colour wordmark does not need a font download. Debug Logcat entries under `DucklingStartup` report first intro frame, intro completion, application readiness and the end of the fade.
 
 Use Flutter **3.50.1**, Android Studio with the Android SDK, and Java 21 or newer supported by Gradle. Select that Flutter SDK in your IDE and put its `bin` directory on your terminal's PATH. No upload key or signed release bundle is needed for everyday testing.
 
@@ -63,7 +72,7 @@ npm run dev:android
 
 Google ATD images are an additional lightweight comparison, but do not represent the complete Android system UI or all system interactions. Use a normal emulator or a real device for system-level behavior. If Android still reports system ANRs before opening the app, inspect emulator logs and the graphics driver/Windows virtualization combination. Those system errors are independent of the POS server.
 
-## Release signing
+## Local release bundle
 
 Keep the upload keystore and its password backed up privately. They are excluded from Git, Docker contexts and source archives. Never replace a key that has already been registered in Play Console.
 

@@ -244,12 +244,23 @@ export const GuestPlaceholderSchema = object({
   titleEn: Type.String({ maxLength: 160 }),
   textEn: Type.String({ maxLength: 400 }),
   icon: Type.Union(
-    ['coffee', 'bag', 'invitation', 'clock', 'menu', 'none'].map((v) => Type.Literal(v)),
+    ['coffee', 'bag', 'invitation', 'clock', 'menu', 'compass', 'sparkles', 'none'].map((v) =>
+      Type.Literal(v),
+    ),
   ),
   style: Type.Union(['soft', 'outlined', 'minimal'].map((v) => Type.Literal(v))),
   alignment: Type.Union([Type.Literal('center'), Type.Literal('left')]),
 });
 export const GuestPlaceholdersSchema = object({
+  notFound: Type.Optional(
+    object({
+      ...GuestPlaceholderSchema.properties,
+      animation: Type.Union(['orbit', 'search', 'float', 'none'].map((v) => Type.Literal(v))),
+      showCode: Type.Boolean(),
+      actionLabel: Type.String({ maxLength: 80 }),
+      actionLabelEn: Type.String({ maxLength: 80 }),
+    }),
+  ),
   emptyCart: GuestPlaceholderSchema,
   invitation: GuestPlaceholderSchema,
   invalidInvitation: GuestPlaceholderSchema,

@@ -622,8 +622,9 @@ test('POS prompts for incompatible products and options, highlights the basket a
   await page.getByRole('button', { name: 'Change order method', exact: true }).click();
   await expect(page.getByRole('radio', { name: 'To Go', exact: true })).toBeChecked();
   await page.getByRole('radio', { name: 'For here', exact: true }).click();
+  await page.getByRole('button', { name: 'Order method conflict', exact: true }).click();
   await expect(
-    page.getByText('These items do not match the selected order method.', { exact: true }),
+    page.getByText(/Change the order method or remove the marked items before submitting\./),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Submit order', exact: true })).toBeDisabled();
   await page.screenshot({ path: 'test-results/pos-method-conflict.png' });
@@ -1241,6 +1242,7 @@ test('only image hover expands property labels and POS explains unavailable bask
     headers,
     data: { ...input, available: false },
   });
+  await ops.getByRole('button', { name: 'Menu updated', exact: true }).click();
   await expect(
     ops.getByText('The menu changed. Update and review your cart before ordering.', {
       exact: true,

@@ -211,7 +211,12 @@ test('pending guest edits lock staff actions, audio runs, visual alert appears a
   browser,
 }) => {
   await owner(page);
-  await settings(page, { acceptanceMode: 'manual', isOpen: true, detailedPreparation: false });
+  await settings(page, {
+    acceptanceMode: 'manual',
+    isOpen: true,
+    detailedPreparation: false,
+    locale: 'de',
+  });
   const active = await (await page.request.get('/api/v1/orders')).json();
   for (const o of active)
     await page.request.post(`/api/v1/orders/${o.id}/status`, {

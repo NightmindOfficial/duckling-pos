@@ -78,6 +78,7 @@ test('software branding follows admin, POS, guest and receipt rules independentl
     await expect(page.locator('.admin-sidebar .brand img')).toHaveAttribute('src', full);
     await expect(page.locator('.software-credit .app-logo')).toBeVisible();
     await operations.goto('/operations/');
+    await expect(operations.locator('#duckling-boot')).toHaveCount(0, { timeout: 60000 });
     await expect(operations.getByRole('img', { name: 'Duckling POS', exact: true })).toBeVisible({
       timeout: 60000,
     });
@@ -158,7 +159,7 @@ test('reduced-motion administration loads with a static mark and no intro or loo
   });
   try {
     await page.goto('/admin');
-    await expect(page.locator('#duckling-boot img')).toBeVisible();
+    await expect(page.locator('#duckling-boot .boot-art>img')).toBeVisible();
     await expect(page.locator('#duckling-boot .boot-intro')).not.toHaveAttribute('src', /.+/);
     release();
     await expect(page.locator('#duckling-boot')).toHaveCount(0);

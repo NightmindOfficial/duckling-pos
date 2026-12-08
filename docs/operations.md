@@ -32,6 +32,38 @@ A local host must remain reachable by that hostname from the cafe network if ope
 
 Use separate browser profiles/devices for staff, guests and the pickup display; signing in or redeeming a link changes that profile's session.
 
+### Existing proxy or Cloudflare Tunnel
+
+With an existing HTTPS proxy, use the app service without Caddy. Set the public browser address and keep the internal connection on the Docker network:
+
+```yaml
+services:
+  app:
+    image: ghcr.io/nightmindofficial/duckling-pos:stable
+    restart: unless-stopped
+    environment:
+      PUBLIC_ORIGIN: https://coffee.example.com
+      COOKIE_SECURE: 'true'
+      TRUST_PROXY: '1'
+    volumes:
+      - duckling-data:/data
+    networks:
+      default:
+        aliases: [duckling-pos]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    stop_grace_period: 45s
+    pids_limit: 256
+volumes:
+  duckling-data:
+```
+
+Use the existing Compose project and volume when adapting an installation. For a project named `duckling-pos`, join the proxy/cloudflared service to its existing `duckling-pos_default` network as an external network. The unique `duckling-pos` alias avoids collisions with other projects also using a service called `app`.
+
+In Cloudflare Tunnel, set the hostname's origin service to **`http://duckling-pos:3000`**. Port 3000 is the application's internal listening port; no host port mapping is needed when both containers share a network. Keep the existing tunnel configuration and other network memberships. `TRUST_PROXY=1` assumes one trusted proxy hop; match it to your actual proxy chain.
+
 ## Images and configuration
 
 | Setting          | Meaning                                                                                         |
@@ -45,6 +77,30 @@ Use separate browser profiles/devices for staff, guests and the pickup display; 
 HTTPS mode derives its origin and secure cookies from `DOMAIN`; local-only HTTP settings do not override it. `deploy/.env.example` is the Docker template; the root `.env.example` is for Node/Vite development. A running container uses `/data` for SQLite, media, secrets and backups, independently of the host's source `data` folder.
 
 Use `stable` for published stable versions and `preview` for release candidates. To switch channels, change the image suffix in your installed Compose file during an intentional update. Use an exact published version, such as `:1.0.0`, to pin. Version tags are never republished with different content. Moving channels are promoted only after their matching GitHub Release is published.
+
+## Preview releases
+
+Choose the candidate from [all releases](https://github.com/NightmindOfficial/duckling-pos/releases), including entries marked **Pre-release**. GitHub's `/releases/latest` link opens the latest stable version instead. Download the preview's deployment ZIP; its Compose files already use `:preview`.
+
+Try previews in a separate Compose project with its own data volume and hostname/port. For an existing installation, make a backup first and keep its current project name, volume and proxy configuration. Apply any configuration changes from the release notes.
+
+## Update channels
+
+| Image tag     | What a pull installs                              |
+| ------------- | ------------------------------------------------- |
+| `:stable`     | Latest successfully published stable image        |
+| `:preview`    | Latest successfully published prerelease image    |
+| `:1.1.0-rc.3` | That exact candidate; future pulls keep it pinned |
+
+The image tag is selected in Compose. `UPDATE_CHANNEL` only controls update notices. When left empty, the app infers `preview` from an installed prerelease version and `stable` from a stable version. Changing this variable does not change the installed image. Channel selection in administration is not implemented.
+
+For example, preview installations use:
+
+```yaml
+image: ghcr.io/nightmindofficial/duckling-pos:preview
+```
+
+To switch an existing deployment, edit that image tag, remove an obsolete `UPDATE_CHANNEL` override or align it with the chosen channel, then pull and recreate the app. Preserve the project's volume and `.env`. Return from a preview to the corresponding stable version once it is published; an older stable image may not support a newer preview's database.
 
 ## Updates
 
@@ -71,7 +127,7 @@ Keep your `.env`, Compose project name and `duckling-data` volume. Never run `do
 
 ### Guarded Linux host updater
 
-Starting with rc.6, the downloaded `update.sh` offers an optional guarded update. Requirements: Docker Compose v2, POSIX shell and `flock` (util-linux). Run it from your **existing** deployment directory with its actual Compose project name (visible in your Docker UI or `docker compose ls`):
+The downloaded `update.sh` offers an optional guarded update. Requirements: Docker Compose v2, POSIX shell and `flock` (util-linux). Run it from your **existing** deployment directory with its actual Compose project name (visible in your Docker UI or `docker compose ls`):
 
 ```sh
 # Check/download only; no service stop or installation:
@@ -86,11 +142,11 @@ The script validates the existing container/source/version, refuses downgrades o
 
 Once replacement begins, no automatic code/database rollback occurs: migrations may have run. A failed health wait leaves the new state available for inspection. Check logs and restore deliberately using the matching backup/image if needed. This is a brief maintenance update, not a zero-downtime deployment. Clients show reconnect UI during the interruption.
 
-There is no scheduling by default. You may explicitly schedule the `--apply` command on the host, but it still refuses unfinished orders. The app never receives a Docker socket. The script uses one Compose file (choose with `DUCKLING_COMPOSE_FILE`); deployments with custom multi-file overlays should use their own reviewed pull/redeploy procedure. Initial upgrades from rc.5 lack the new image labels/CLI: use an admin backup and manual pull/redeploy once before using the helper.
+There is no scheduling by default. You may explicitly schedule the `--apply` command on the host, but it still refuses unfinished orders. The app never receives a Docker socket. The script uses one Compose file (choose with `DUCKLING_COMPOSE_FILE`); deployments with custom multi-file overlays should use their own reviewed pull/redeploy procedure. Older custom images without the required labels/CLI need an admin backup and manual pull/redeploy before using this helper.
 
 ## Upgrade an existing source-built Docker installation
 
-Preserve the previous service keys (`app`, `proxy`) and volume keys (`duckling-data`, `caddy-data`, `caddy-config`) and the **same project name**. Download the release's Compose files instead of the repository placeholders; retain your `.env`. Back up via admin before the first switch from a locally built rc.5 image to GHCR. Pull and redeploy; confirm setup is **not** requested again. If it is, stop and check the volume/project mapping rather than creating another owner.
+Preserve the previous service keys (`app`, `proxy`) and volume keys (`duckling-data`, `caddy-data`, `caddy-config`) and the **same project name**. Download the release's Compose files instead of the repository placeholders; retain your `.env`. Back up via administration before switching a locally built image to GHCR. Pull and redeploy; confirm setup is **not** requested again. If it is, stop and check the volume/project mapping rather than creating another owner.
 
 For ongoing source builds, add the optional overlay:
 
@@ -108,7 +164,7 @@ The source build uses a verified official x64 Flutter SDK. ARM build hosts need 
 ## Daily use
 
 1. In **Admin → Products**, create a category first, then add products, availability, options and images. New installations have an empty menu. Prices are stored even while hidden in free mode.
-2. In **Admin → Access**, choose whether guests need an invitation or may open the menu publicly. Public access and guest ordering are initially disabled. Use **Copy link** to copy an active invitation again. Older rc.1 entries offer **Renew and copy link**, which invalidates their old URL. Revoke old invitations when appropriate.
+2. In **Admin → Access**, choose whether guests need an invitation or may open the menu publicly. Public access and guest ordering are initially disabled. Use **Copy link** to copy an active invitation again. Revoke old invitations when appropriate.
 3. Open `/operations/` on the POS device. **Orders** accepts/rejects requests and shows status, cancellation and receipt actions. **Kitchen** advances preparation and collection, and can cancel preparation orders.
 4. Create a display pairing link in **Admin → Settings** or directly on **POS → Pickup display → Pair a display**. Open it on the display device within ten minutes. It is single-use and grants read-only pickup access. Revoking displays in administration invalidates all paired display sessions. Fullscreen hides POS navigation until you leave fullscreen.
 5. Sound is enabled by default. The first click/touch/key press unlocks it when the browser blocks autoplay. The speaker control shows the state and can mute or unlock audio. New orders also generate a toast while the POS is taking another order.
@@ -149,28 +205,6 @@ npm run restore -w @duckling/server -- /absolute/path/backup.zip /absolute/path/
 - A failed migration/start needs logs and the pre-update backup. An older image alone is not a rollback for a newer database schema.
 - `SOURCE_URL` defaults to the exact source archive bundled into the image. Rebuild that archive after source changes.
 
-## Daily operations
+## Settings and daily use
 
-Under **POS → Controls**, staff can pause guest ordering and keep the current device's display awake. The screen-awake preference is stored on that device and applies while the signed-in POS is visible; switching apps or signing out releases it. Browser support requires a secure context (HTTPS, or localhost for development). On phones, administrators can also open administration here.
-
-Category availability can be switched in **Administration → Products → Categories**, or **POS → Availability → Categories**. Pausing a category blocks all of its products without overwriting their individual availability or ordering periods. Duplicated products start unavailable.
-
-**Settings → Order acceptance** shows public ordering and invitation-link policies side by side. Invitations follow the public rules until sharing is switched off. Each audience can have its own manual/automatic mode, schedule and outside-schedule behavior. When public access is disabled, only invitation rules are shown. Opening hours appear in the guest menu header. The global guest-ordering switch pauses both audiences. Guest-menu orders follow these rules even when a team member is signed in; direct POS orders are confirmed by the barista when submitted. Staff logins expire after 12 hours.
-
-**Settings → Preparation estimates** shows the measured average from preparation start to first ready status for ready/completed orders. It can be copied into the target service time. This observed average includes complex orders and workload; it is a reference rather than a prediction for every order.
-
-## Promo codes
-
-Enable **Settings → Feature packages → Prices → Promo codes**, save settings, then choose **Manage promo codes**. This opens a dedicated settings section under **Feature packages**. Codes are case-insensitive. Choose a fixed amount or percentage, minimum basket value, maximum deduction, redemption limit, optional start/end, eligible products or whole categories, order methods and invitations. Category scopes include future products; confirmed orders retain their original eligibility snapshot. Each code can allow or prevent combination with other promo codes. Optional guest product badges and automatic application both default to off. Automatic codes are added when all conditions are met and cannot be removed by customers; the server enforces them independently of the client. This restriction does not affect manual or automatic order-method discounts. Dates entered in administration use the administrator device's timezone; the server stores UTC. An invitation-only code cannot be redeemed by a public guest or a direct POS order.
-
-The minimum uses the complete basket value before discounts; product restrictions limit the deduction to those product positions, including selected options. Automatic codes apply first and remain selected. Manual codes then apply in the displayed order, each to the remaining eligible amount. A conflicting manual code is rejected with the name of the code that prevents combination; it never silently displaces an automatic code. Then the automatic order-method discount applies, followed by manual position discounts and the manual order discount. The automatic discount can target either dine-in or takeaway orders. Deductions cannot make a position or order negative.
-
-In the POS, the promo icon beside manual discounts opens a dropdown of active codes. Inapplicable codes are disabled with a specific reason. Products with eligible product-specific offers show a small percent indicator; their configurator offers automatic application, switched on by default for applicable codes. Guests can enter codes below the order note directly in the cart, or during order review, and can remove manual codes individually. Product-specific reductions appear at the matching basket positions; general reductions appear above the total. The order method can already be chosen in the cart, making its automatic discount visible immediately. Opted-in product offers show a promo badge and can be selected in the product configurator. Category offers show that badge beside the category heading in the guest menu; the POS continues to mark the individual cards. Private codes and invitation-ineligible offers are not published in the guest catalog.
-
-Quotes do not consume redemptions. Submitting an order reserves one use of each effective code atomically, including orders awaiting acceptance. A code below its minimum or for another order method can stay selected without blocking checkout: a progress bar shows the amount still needed and a warning identifies the required method. Dormant codes grant no reduction, consume no use and do not appear on the receipt. Cancelled or declined orders release those uses; collected orders continue to count. Existing orders retain snapshots of the original offers when codes are changed, expire or are deleted. Editing recalculates those offers without consuming another use; removing a code releases its use. If an edited basket no longer qualifies, the affected code becomes dormant. Becoming effective again reserves a use subject to the redemption limit. Later approved additions recalculate the retained offers once across the combined order. Existing single-code orders and redemption counts are preserved during upgrades.
-
-Deleting a code prevents new redemptions but preserves order history. Previously used code names remain reserved. After changing the business currency, save any codes again before offering them in the new currency. Code conditions are always validated on the server.
-
-When guest ordering closes, the guest cart, selected method and codes are cleared and the cart sidebar is hidden. In the POS, removing the final position also clears selected codes.
-
-Cancellation presets, including **Test order**, share the API validation definitions. Selecting a preset still requires confirmation and performs a normal cancellation recorded in order history.
+See the [settings guide](customization.md) for category availability, public/invitation acceptance rules, promo codes, preparation estimates and device controls.

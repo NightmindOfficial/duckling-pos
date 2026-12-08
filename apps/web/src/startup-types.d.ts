@@ -9,6 +9,7 @@ declare global {
     fail(): void;
   }
   interface Window {
+    DucklingReceipt?: { closeReceipt(): void; printReceipt(): void };
     ducklingBoot?: DucklingBoot;
   }
 }

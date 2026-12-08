@@ -1,44 +1,47 @@
-# Startup and interaction measurements
+# Performance and startup
 
-Measured locally on 2026-11-30 with Windows, Node.js 22.20.0, Playwright Firefox 159 and the actual Vite development server. Each run used a new browser context, freshly optimized Vite dependencies, the same eight-product starter menu and an isolated temporary database. No deployment data was changed.
+Use production web builds for browser measurements and a physical Android device in Profile mode for native measurements. Emulator Debug startup includes engine/resource initialization and runtime compilation; it is not a release benchmark.
 
-| Measurement                                                   |     rc.4 |     rc.5 |
-| ------------------------------------------------------------- | -------: | -------: |
-| Guest menu usable after navigation                            | 7,678 ms |   962 ms |
-| Guest API requests through first interaction + 5 seconds idle |       17 |        1 |
-| POS usable after navigation                                   | 2,310 ms | 1,856 ms |
-| POS API requests in the same window                           |       13 |        1 |
-| POS product dialog, browser automation end to end             |   297 ms |   230 ms |
-| Guest product dialog, browser automation end to end           |   144 ms |   503 ms |
-| Vite server creation/listening                                |   373 ms |   806 ms |
+## Browser startup
 
-These are individual cold-run observations, not universal latency guarantees. Dialog timings include browser automation's element stability and layout checks; the faster first page can still be settling when its first control becomes visible. The guest first-click sample was slower, so it is included rather than claiming every timing improved. Controlled-delay tests separately verify that both guest and POS product dialogs stay interactive while health requests take 6.5 seconds and startup data takes 2 seconds.
+Staff pages first paint a small HTML shell, then load React/CSS or Flutter alongside the intro. The intro completes once. When the page is ready, the loading loop is interrupted immediately and the shell fades out. Reduced-motion preferences use a static mark.
 
-The dominant guest cold-start delay was Vite's dependency discovery/crawl. The explicit browser dependency list, disabled discovery hold, warmed guest modules and lightweight contract entry points avoid that work on the first navigation. Administration is loaded on demand. If adding a browser runtime dependency, update the explicit dependency list in `apps/web/vite.config.ts`, particularly for CommonJS packages.
+Inspect these Performance API marks in browser DevTools:
 
-## Data and rendering changes
+| Mark                      | Meaning                                    |
+| ------------------------- | ------------------------------------------ |
+| `duckling.boot.started`   | Startup shell created                      |
+| `duckling.intro.visible`  | Intro playback started                     |
+| `duckling.intro.finished` | Intro ended, or its decoder failed/stalled |
+| `duckling.app.ready`      | Initial interface data/rendering is ready  |
+| `duckling.boot.fade`      | Handover begins                            |
+| `duckling.boot.hidden`    | Startup shell removed                      |
 
-- `/api/v1/bootstrap` returns one role-scoped startup snapshot: guests get their menu, staff get their operational state, displays get only pickup state, and unauthenticated clients get public business information. No response cache persists private snapshots.
-- Simultaneous identical GET requests share the pending request. Any mutation starts a new sharing scope, so a read from an older login cannot be reused for a new session. Branding and language can reuse pending startup metadata.
-- The bootstrap and socket handshake carry a revision. Matching revisions avoid an initial redundant reload; a mismatch or reconnect fetches current state. This preserves changes occurring between the HTTP snapshot and socket subscription.
-- The POS caches theme data by accent and selects only changed appearance/catalog values. Order-only updates do not recreate the theme or unchanged product grids.
-- Successful API traffic confirms connectivity immediately. Idle health checks are only needed after inactivity. A failure is confirmed with health probes before showing a blocking dialog: startup has an eight-second grace period, and an established connection has three seconds. Probes are single-flight with a ten-second retry interval. Guest/admin pages stop reconnecting after two minutes and request a reload; POS retries indefinitely. Successful responses within that window cancel stale failures, clear the dialog, and retry failed startup reads even when a dialog was never shown. Commands are not automatically repeated by this mechanism.
+The later of intro completion and application readiness determines handover. Separate data readiness from the intentionally visible intro when reporting startup time. Use fresh browser contexts and report browser, build mode, device, cache state and network conditions.
 
-## Reproduce
+`tests/e2e/startup-animation.spec.ts` blocks bundles/data to verify early painting, intro-to-loop handover, immediate loop interruption and failure recovery. It also checks reconnect artwork on desktop and phone.
 
-After installing dependencies and building the contracts and Flutter web app:
+## Android startup
+
+Debug Logcat entries tagged `DucklingStartup` report first intro frame, intro completion, app readiness and splash removal. The native TextureView plays while Flutter initializes and supports fading the complete overlay. Compare cold launches with returning to an existing activity; the first launch after installing a Debug APK also extracts development resources.
+
+For meaningful timings, connect a real device and use `npm run dev:android -- --profile -d DEVICE_ID`. Profile builds follow release connection rules, so configure an HTTPS server. Check a device comparable to the slowest hardware you intend to support. See [Flutter profiling](https://docs.flutter.dev/perf/ui-performance) and the [Android guide](android.md).
+
+## Development diagnostics
+
+To measure Firefox against the Vite development path:
 
 ```sh
 npx playwright install firefox
 npx tsx scripts/profile.ts
 ```
 
-The script creates and removes its own database and servers, forces a fresh Vite dependency build, prints the timings and writes `test-results/performance.json`. It measures the same paths used by `npm run dev`; the dynamic test origin is also used for WebSocket authorization.
+The script uses its own temporary database and servers, clears Vite's dependency cache for the measurement and writes `test-results/performance.json`. Results are local diagnostics; keep them outside the repository. React/backend changes reload through `npm run dev`; Flutter web changes need `npm run build:pos` and a browser reload.
 
-The focused Firefox regression command is:
+Vite's explicit dependency list avoids a monorepo crawl at first navigation. When adding a browser runtime dependency, review `apps/web/vite.config.ts`, especially CommonJS packages. Role-scoped bootstrap reads, shared in-flight requests and socket revisions avoid redundant startup fetches. Order-only updates preserve unchanged catalog and appearance data.
 
-```sh
-PLAYWRIGHT_BROWSER=firefox npx playwright test tests/e2e/dev-proxy.spec.ts tests/e2e/responsiveness.spec.ts
-```
+## Connectivity
 
-All normal functionality is also checked by the full browser suite. Firefox and Edge timings will vary with hardware, antivirus, caches and network conditions.
+Connection checks are independent of page initialization. API responses confirm reachability; health probes are single-flight and spaced at least ten seconds apart. Startup and established connections have separate grace periods, so one delayed request does not immediately block ordering. Guest/admin retry for up to two minutes and then offer reload; POS retries indefinitely. Pending writes keep their original payload and idempotency key.
+
+See the [verification guide](verification.md) for regression commands and the [architecture](architecture.md) for state and transport boundaries.

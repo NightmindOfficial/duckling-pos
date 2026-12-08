@@ -17,3 +17,6 @@ dependency manifests and lockfiles.
 
 Bundled fonts: Roboto (Apache-2.0) and Lora (SIL Open Font License 1.1).
 Their complete license texts are in apps/operations/assets/fonts.
+The outlined startup wordmark uses Outfit ExtraBold (SIL Open Font License 1.1).
+Its source font and license are in assets/branding/fonts; the license is also
+included in the native assets and public web branding files.

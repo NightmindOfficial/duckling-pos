@@ -1,16 +1,30 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:audioplayers/audioplayers.dart';
 
 import 'backend.dart';
+import 'app_brand.dart';
 
-void finishStartup() {}
+void finishStartup() => markNativeStartupReady();
 
 Future<void> openExternalOrder(Uri url) async {
-  if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+  if (url.path == '/receipt' &&
+      defaultTargetPlatform == TargetPlatform.android) {
+    await const MethodChannel('dev.nightmind.ducklingpos/receipt')
+        .invokeMethod<void>('open', {'url': url.toString()});
+    return;
+  }
+  if (!await launchUrl(
+    url,
+    mode: url.path == '/receipt'
+        ? LaunchMode.inAppWebView
+        : LaunchMode.externalApplication,
+    webViewConfiguration: const WebViewConfiguration(),
+  )) {
     throw StateError('The link could not be opened.');
   }
 }

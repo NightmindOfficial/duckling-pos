@@ -243,7 +243,8 @@ class AddLine extends CartEvent {
   final List<Map<String, dynamic>> promos;
   final CartLine line;
   final Catalog? catalog;
-  AddLine(this.line, {this.catalog, this.promos = const []});
+  final String? replacesId;
+  AddLine(this.line, {this.catalog, this.promos = const [], this.replacesId});
 }
 
 class SetQuantity extends CartEvent {
@@ -352,7 +353,17 @@ class CartBloc extends Bloc<CartEvent, CartState> {
       var note = state.note;
       String? error;
       if (event is AddLine) {
-        lines = mergeCartLines([...lines, event.line]);
+        if (event.replacesId != null &&
+            !lines.any((line) => line.id == event.replacesId)) {
+          return;
+        }
+        lines = mergeCartLines(
+          event.replacesId == null
+              ? [...lines, event.line]
+              : lines.map(
+                  (line) => line.id == event.replacesId ? event.line : line,
+                ),
+        );
         if (lines.any((line) => line.quantity > 20)) {
           lines = state.lines;
           error = quantityLimitMessage;
