@@ -18,3 +18,13 @@ coverage
 *.log
 docs/branding/
 docs/GITHUB_SETUP.md
+**/local.properties
+**/key.properties
+**/.gradle
+**/.kotlin
+**/.cxx
+**/*.jks
+**/*.keystore
+**/*.p12
+**/*.apk
+**/*.aab

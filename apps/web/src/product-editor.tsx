@@ -43,7 +43,7 @@ export function ProductEditor({
   const { timezone, orderMethodsEnabled } = useBranding();
   const [value, setValue] = useState<ProductInput>(() => {
     if (product) {
-      const { id: _, version: __, orderable: ___, ...data } = product;
+      const { id: _, version: __, orderable: ___, categoryUnavailable: ____, ...data } = product;
       return normalizeProductQuantityLimits(data, orderMethodsEnabled);
     }
     return {

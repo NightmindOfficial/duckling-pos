@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { compare, productVersion, root, version } from './release/common.mjs';
+import { versionedContent } from './release/version-files.mjs';
 
 const next = version(process.argv[2] ?? '').value,
   previous = await productVersion();
@@ -20,14 +21,7 @@ const changes = [];
 for (const file of files) {
   const target = path.join(root, file),
     original = await readFile(target, 'utf8');
-  let content = original.replaceAll(previous, next);
-  if (file === 'README.md')
-    content = content.replaceAll(previous.replaceAll('-', '--'), next.replaceAll('-', '--'));
-  if (file.endsWith('pubspec.yaml'))
-    content = content.replace(
-      /^(version: .+)\+(\d+)$/m,
-      (_, line, build) => `${line}+${Number(build) + 1}`,
-    );
+  const content = versionedContent(file, original, previous, next);
   changes.push([target, content]);
 }
 const changelog = path.join(root, 'CHANGELOG.md'),

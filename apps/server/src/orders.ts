@@ -19,6 +19,7 @@ import { acceptance } from './acceptance.js';
 import { allocatePickup } from './pickup.js';
 import { estimatePreparation } from './estimates.js';
 import { appliedDiscount, repriceOrder } from './pricing.js';
+import { resolvePromos, syncPromoRedemptions } from './promotions.js';
 
 export function trackingToken(store: Store, id: string): string {
   let key = store.sqlite.prepare('SELECT value FROM settings WHERE key=?').get('tracking-key') as
@@ -44,7 +45,10 @@ export function orderItems(
   const items = input.items.map((line) => {
     const product = products.find((p) => p.id === line.productId);
     requireThat(
-      product && product.available && !product.archived,
+      product &&
+        product.available &&
+        !product.archived &&
+        categories.find((c) => c.id === product.categoryId)?.available !== false,
       409,
       'PRODUCT_UNAVAILABLE',
       'An item is no longer available. Please review your cart.',
@@ -150,7 +154,7 @@ export function createOrder(store: Store, input: Checkout, key: string, principa
     'IDEMPOTENCY_KEY_REQUIRED',
     'A valid Idempotency-Key is required.',
   );
-  const scope = principal.userId ?? principal.invitationId!;
+  const scope = principal.userId ?? principal.invitationId ?? principal.sessionHash;
   const requestHash = digest(JSON.stringify(input));
   return store.sqlite.transaction(() => {
     const existing = store.sqlite
@@ -167,9 +171,16 @@ export function createOrder(store: Store, input: Checkout, key: string, principa
       return { order, trackingToken: trackingToken(store, order.id) };
     }
     const settings = store.settings;
+    const pos = principal.kind === 'staff' && input.channel !== 'guest';
+    requireThat(
+      input.channel !== 'pos' || pos,
+      403,
+      'FORBIDDEN',
+      'Only staff can place POS orders.',
+    );
     requireThat(
       !(input.discount || input.items.some((i) => i.discount)) ||
-        (principal.kind === 'staff' && settings.pricesEnabled && settings.discountsEnabled),
+        (pos && settings.pricesEnabled && settings.discountsEnabled),
       403,
       'DISCOUNTS_DISABLED',
       'Discounts can only be granted by staff when enabled.',
@@ -181,21 +192,22 @@ export function createOrder(store: Store, input: Checkout, key: string, principa
       'Choose whether this order is for here or to take away.',
     );
     requireThat(
-      principal.kind === 'staff' || acceptance(settings).isOpen,
+      pos || acceptance(settings, new Date(), !!principal.invitationId).isOpen,
       409,
       'SHOP_CLOSED',
       'The café is not accepting orders.',
     );
     requireThat(
-      principal.kind !== 'staff' ||
-        acceptance(settings).isOpen ||
+      !pos ||
+        (settings.publicAccessEnabled === true && acceptance(settings).isOpen) ||
+        acceptance(settings, new Date(), true).isOpen ||
         input.closedOrderingConfirmed === true,
       409,
       'CLOSED_CONFIRMATION_REQUIRED',
       'Guest ordering is closed. Confirm this POS order before sending it.',
     );
     const items = orderItems(store, input, settings.pricesEnabled, {
-      pos: principal.kind === 'staff',
+      pos,
       confirmed: input.productHoursConfirmed === true,
     });
     const at = new Date().toISOString();
@@ -205,14 +217,18 @@ export function createOrder(store: Store, input: Checkout, key: string, principa
         .get() as { value: number }
     ).value;
     const status =
-      principal.kind === 'staff' || acceptance(settings).autoAccept ? 'accepted' : 'pending';
+      pos || acceptance(settings, new Date(), !!principal.invitationId).autoAccept
+        ? 'accepted'
+        : 'pending';
+    const promos = resolvePromos(store, input, principal, items);
     const order: Order = {
       id: randomUUID(),
-      ...allocatePickup(store, principal, new Date(at)),
+      ...(promos.length ? { promos, promo: promos[0] } : {}),
+      ...allocatePickup(store, pos ? principal : { ...principal, kind: 'guest' }, new Date(at)),
       number,
       status,
       version: 1,
-      source: principal.kind === 'staff' ? 'pos' : 'guest',
+      source: pos ? 'pos' : 'guest',
       ...(settings.orderMethodsEnabled ? { serviceMode: input.serviceMode! } : {}),
       items,
       note: input.note,
@@ -223,8 +239,11 @@ export function createOrder(store: Store, input: Checkout, key: string, principa
       ...(settings.pricesEnabled &&
       settings.orderMethodsEnabled &&
       settings.takeawayDiscountEnabled &&
-      input.serviceMode === 'takeaway'
-        ? { takeawayDiscountPercent: settings.takeawayDiscountPercent }
+      input.serviceMode === (settings.methodDiscountMode ?? 'takeaway')
+        ? {
+            takeawayDiscountPercent: settings.takeawayDiscountPercent,
+            methodDiscountMode: settings.methodDiscountMode ?? 'takeaway',
+          }
         : {}),
       serviceTargetSeconds: settings.serviceTargetSeconds,
       preparationSeconds: estimatePreparation(store, items, input.note),
@@ -235,11 +254,12 @@ export function createOrder(store: Store, input: Checkout, key: string, principa
       updatedAt: at,
       history: [{ status, at, actor: principal.username ?? 'guest' }],
     };
-    repriceOrder(order);
+    const pricing = repriceOrder(order);
     const token = trackingToken(store, order.id);
     store.sqlite
       .prepare('INSERT INTO orders VALUES (?,?,?,?)')
       .run(order.id, number, JSON.stringify(order), digest(token));
+    syncPromoRedemptions(store, order, pricing.promoAmounts);
     store.sqlite
       .prepare('INSERT INTO idempotency VALUES (?,?,?,?)')
       .run(scope, key, requestHash, order.id);

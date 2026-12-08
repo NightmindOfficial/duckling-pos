@@ -1,5 +1,6 @@
+import { AppLogo } from './app-brand';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, CheckCircle2, Download, RefreshCw, Server } from 'lucide-react';
+import { ArrowUpRight, CheckCircle2, Download, RefreshCw } from 'lucide-react';
 import type { UpdateStatus } from '@duckling/contracts';
 import { api } from './api';
 import { useLocale } from './i18n';
@@ -155,10 +156,10 @@ export function UpdateSettings({ updates: { status, error, check } }: { updates:
     <section className="update-panel" aria-label={t('Software update')}>
       <div className="update-panel-heading">
         <span className="update-panel-icon">
-          <Server size={23} />
+          <AppLogo size={40} decorative />
         </span>
         <div>
-          <h3>{t('Software update')}</h3>
+          <h3 className="software-update-title">{t('Software update')}</h3>
           <p className="muted">
             {t(
               'Update notices run in the background. Installation is started on your Docker host.',

@@ -19,6 +19,12 @@ build/
 .vscode/
 *.iml
 apps/operations/android/local.properties
+apps/operations/android/key.properties
+*.jks
+*.keystore
+*.p12
+*.apk
+*.aab
 !apps/operations/pubspec.lock
 .duckling-update.lock
 .duckling-image.*.yaml

@@ -2,6 +2,41 @@
 
 All components share one semantic product version.
 
+## [1.1.0-rc.3] - 2026-12-08
+
+First public preview of 1.1. Includes the changes developed as unpublished rc.1 and rc.2 candidates.
+
+### Added
+
+- Native Android POS with the complete operations interface, checked server selection, encrypted sessions and the launcher name Duckling. Phone navigation uses icons; product configuration and carts adapt to small screens and keyboards.
+- Optional public guest access alongside personalized invitation links, with independent public/invitation acceptance policies and schedules.
+- Promo codes with fixed/percentage discounts, product/category/invitation/method scopes, dates, redemption limits, minimum values, maximum deductions and per-code combination rules. Codes can be advertised to guests or applied automatically.
+- Category-wide availability switches in administration and POS, a device display-awake switch, mobile administration access and an administrator shortcut to POS appearance settings.
+- Business-logo cropping, configurable shared-link preview metadata, a measured preparation-time reference and customizable neutral 404 pages.
+- Application artwork, an animated intro and loading sequence with a two-colour wordmark, and app-logo fallbacks in POS/administration and favicons. Guest venue branding and receipts remain separate.
+
+### Changed
+
+- New installations start with an empty menu, all feature packages off, public access off and guest ordering paused. Existing installations retain their saved settings and products.
+- Unavailable public acceptance controls are hidden; invitation/public rules have clearer audience-specific settings. Direct POS orders remain barista-confirmed. Rejections require confirmation, and Test order is available as a cancellation reason.
+- Promo codes can be redeemed directly in the guest cart. Show eligible product savings, minimum-spend progress and method warnings; POS offers an eligibility-aware dropdown. Automatic codes remain selected when manual codes conflict. Only effective codes consume uses or appear on receipts.
+- Apply promo codes before automatic order-method discounts, then manual discounts. Cancelled or rejected orders release promo redemptions; existing orders retain their offer snapshots.
+- Add editing of configured POS basket positions, retaining options, quantities, notes and discounts while consolidating identical configurations. Duplicated products start unavailable.
+- Keep the PIN keypad within phone/tablet bounds. Lock PIN sign-in per IP for 24 hours after five failed attempts, including concurrent requests; password login remains available. Staff sessions expire after 12 hours.
+- Open native receipts in the app. Back returns to the POS, and Print uses Android's print preview. Development addresses and red setup hints appear only in Debug builds.
+- Initialize the interface alongside the intro, interrupt loading loops as soon as data is ready and fade into the interface. Blend compressed animation edges into the background and correct Android system-bar handling.
+- Replace guest/admin reconnect spinners with the loading animation over a blurred background. Retry every ten seconds, stop after two minutes and offer reload; POS continues retrying indefinitely.
+- Return signed-in staff directly to their interface from Login, wait for saved branding before rendering custom pages, close setup after installation and return HTTP 404 for unknown routes.
+- Preserve health and legal-file requests through the development proxy instead of treating them as missing pages.
+- Improve administration typography, navigation, guest-ordering controls and POS theme/account placement. Clear paused guest carts while preserving uncertain submissions for safe retries; support iPad audio activation and independent configurator scrolling.
+- Update to Flutter 3.50.1 / Dart 3.14.0, integrate reviewed dependencies and preserve third-party integrity metadata during product-version updates. Android bundles remain local; GitHub releases contain no APK/AAB downloads.
+
+### Upgrading from 1.0
+
+- Back up before replacing the container; database migrations run on startup. Keep the same data volume and Compose project. No new environment variable is required.
+- To test this candidate, use `:preview` or the exact `:1.1.0-rc.3` image. `:stable` remains on the latest stable release. Do not downgrade migrated data to an older image; restore a matching backup if needed.
+- See the [hosting guide](docs/operations.md#preview-releases) and [Android guide](docs/android.md) for installation details.
+
 ## [1.0.0] - 2026-12-02
 
 ### Changed

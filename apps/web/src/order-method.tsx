@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Check, Coffee, ShoppingBag } from 'lucide-react';
 import { useLocale } from './i18n';
 import type { ServiceMode } from '@duckling/contracts';
@@ -25,6 +26,7 @@ export function OrderMethod({
   available?: ServiceMode[];
 }) {
   const { t } = useLocale();
+  const name = useId();
   return (
     <fieldset className="order-method" disabled={disabled}>
       <legend>{t('Order method')}</legend>
@@ -38,7 +40,7 @@ export function OrderMethod({
             >
               <input
                 type="radio"
-                name="order-method"
+                name={name}
                 value={id}
                 checked={value === id}
                 disabled={!available.includes(id)}

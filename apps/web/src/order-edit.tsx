@@ -1,3 +1,4 @@
+import { orderPromos } from '@duckling/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import {
@@ -37,6 +38,7 @@ export function OrderEditor({
 }) {
   const { t, locale } = useLocale();
   const [adding, setAdding] = useState(false);
+  const [removedPromos, setRemovedPromos] = useState<string[]>([]);
   const [serviceMode, setServiceMode] = useState<ServiceMode | undefined>(order.serviceMode);
   const [catalog, setCatalog] = useState<Catalog>(),
     [lines, setLines] = useState<CartLine[]>([]),
@@ -117,12 +119,12 @@ export function OrderEditor({
     setBusy(true);
     setError('');
     try {
-      await api.saveEdit(
-        token,
-        lease.order.version,
-        lease.lease,
-        checkoutInput({ lines, note, key: '', serviceMode }),
-      );
+      await api.saveEdit(token, lease.order.version, lease.lease, {
+        ...checkoutInput({ lines, note, key: '', serviceMode }),
+        promoCodes: orderPromos(order)
+          .filter((p) => p.automatic || !removedPromos.includes(p.code))
+          .map((p) => p.code),
+      });
       setLease(undefined);
       onSaved();
     } catch (e) {
@@ -292,6 +294,38 @@ export function OrderEditor({
             <button className="primary full" disabled={busy || invalid} onClick={() => void save()}>
               {t(busy ? 'Loading…' : adding ? 'Request additions' : 'Save changes')}
             </button>
+            {!adding &&
+              orderPromos(order).map((promo) => (
+                <div className="promo-applied" key={promo.code}>
+                  <span>
+                    {t('Promo code')}: <strong>{promo.code}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={busy}
+                    onClick={() =>
+                      !promo.automatic &&
+                      setRemovedPromos((current) =>
+                        current.includes(promo.code)
+                          ? current.filter((c) => c !== promo.code)
+                          : [...current, promo.code],
+                      )
+                    }
+                  >
+                    {t(
+                      promo.automatic
+                        ? 'Automatically applied'
+                        : removedPromos.includes(promo.code)
+                          ? 'Keep code'
+                          : 'Remove code',
+                    )}
+                  </button>
+                  {removedPromos.includes(promo.code) && (
+                    <p>{t('The discount will be removed when you save.')}</p>
+                  )}
+                </div>
+              ))}
           </>
         )}
       </Modal>

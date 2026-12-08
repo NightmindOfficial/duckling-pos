@@ -7,7 +7,7 @@ test('development proxy reaches health from React and Flutter, even without Inte
   page,
   context,
   baseURL,
-}) => {
+}, testInfo) => {
   const proxy = Object.fromEntries(
     Object.entries(config.server!.proxy!).map(([route, options]) => [
       route,
@@ -63,21 +63,38 @@ test('development proxy reaches health from React and Flutter, even without Inte
         { timeout: 45000 },
       );
       await operations.goto(`${origin}/operations/`);
+      await operations.bringToFront();
       await expect(
         operations.getByRole('radio', { name: 'PIN-Schnellanmeldung', exact: true }),
       ).toBeVisible({ timeout: 45000 });
       expect((await health).ok()).toBe(true);
-      await expect(operations.getByText(/^Verbindung unterbrochen/)).toHaveCount(0);
+      const connectionDialog = operations.getByRole('dialog', {
+        name: 'Verbindung unterbrochen',
+        exact: true,
+      });
+      await expect(connectionDialog).toHaveCount(0);
       await context.setOffline(true);
-      await expect(page.locator('.connection-dialog')).toBeVisible({ timeout: 15000 });
-      await expect(operations.getByText(/^Verbindung unterbrochen/)).toBeVisible({
-        timeout: 15000,
+      await expect(page.locator('.connection-dialog')).toBeVisible({ timeout: 25000 });
+      await expect(connectionDialog).toBeVisible({
+        timeout: 25000,
       });
       await context.setOffline(false);
       await expect(page.locator('.connection-dialog')).not.toBeVisible({ timeout: 15000 });
-      await expect(operations.getByText(/^Verbindung unterbrochen/)).toHaveCount(0, {
+      await expect(connectionDialog).toHaveCount(0, {
         timeout: 20000,
       });
+    } catch (error) {
+      await testInfo.attach('operations-connection-failure', {
+        body: await operations.screenshot({
+          path: 'test-results/operations-connection-failure.png',
+        }),
+        contentType: 'image/png',
+      });
+      await testInfo.attach('operations-accessibility', {
+        body: await operations.locator('body').ariaSnapshot(),
+        contentType: 'text/plain',
+      });
+      throw error;
     } finally {
       await operations.close();
     }

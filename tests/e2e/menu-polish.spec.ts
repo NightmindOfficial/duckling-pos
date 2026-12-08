@@ -47,7 +47,7 @@ async function save(page: Page) {
 test.afterEach(async ({ page }) => {
   if (original) await configure(page, original);
   if (originalEspresso) {
-    const { id, version, orderable, ...data } = originalEspresso;
+    const { id, version, orderable, categoryUnavailable, ...data } = originalEspresso;
     const restored = await page.request.put(`/api/v1/admin/products/${id}`, { headers, data });
     expect(restored.ok(), await restored.text()).toBeTruthy();
   }
@@ -132,7 +132,7 @@ test('startup retries stay spaced and recovery uses the green toast', async ({ p
   await page.goto('/login');
   const dialog = page.locator('.connection-dialog[open]');
   await expect(dialog).toBeVisible({ timeout: 14000 });
-  await expect(page.locator('.app-surface')).toHaveCSS('filter', 'blur(6px)');
+  await expect(page.locator('.access-page')).toHaveCSS('filter', 'blur(6px)');
   await dialog.evaluate(async (element) => {
     await Promise.all(
       element.getAnimations().map((animation) => animation.finished.catch(() => {})),
@@ -140,11 +140,11 @@ test('startup retries stay spaced and recovery uses the green toast', async ({ p
   });
   expect(probes.length).toBeLessThanOrEqual(3);
   for (let i = 1; i < probes.length; i++)
-    expect(probes[i]! - probes[i - 1]!).toBeGreaterThanOrEqual(3800);
+    expect(probes[i]! - probes[i - 1]!).toBeGreaterThanOrEqual(9800);
   await page.screenshot({ path: 'test-results/connection-sheet.png' });
   offline = false;
   await expect(page.locator('.connection-restored-toast')).toContainText('Connection restored', {
-    timeout: 6500,
+    timeout: 14000,
   });
   await expect(dialog).toHaveCount(0);
   await page.screenshot({ path: 'test-results/connection-restored.png' });
@@ -185,8 +185,11 @@ test('POS account settings update a personal PIN and password, and unpriced cart
   ).toBeVisible();
   await staff.getByRole('radio', { name: /PIN/ }).click();
   await enter('Current password', 'personal-password-changed-123');
+  // Flutter retains hidden browser autofill inputs after leaving the password tab.
+  const pinForm = staff.locator('flt-semantics-host').getByRole('textbox');
+  await expect(pinForm).toHaveCount(7);
   for (const [index, digit] of [...'483927'].entries())
-    await fillFlutterField(staff.getByRole('textbox').nth(index + 1), digit, { blur: false });
+    await fillFlutterField(pinForm.nth(index + 1), digit, { blur: false });
   const savedPin = staff.waitForResponse(
     (response) => response.url().endsWith('/account/pin') && response.request().method() === 'PUT',
   );
@@ -215,17 +218,17 @@ test('POS account settings update a personal PIN and password, and unpriced cart
   });
   await staff.evaluate(() => window.dispatchEvent(new Event('offline')));
   await expect(staff.getByText('Connection interrupted', { exact: false })).toBeVisible({
-    timeout: 18000,
+    timeout: 25000,
   });
   for (let i = 1; i < probes.length; i++)
     expect(probes[i]! - probes[i - 1]!).toBeGreaterThanOrEqual(3800);
   await staff.screenshot({ path: 'test-results/pos-connection-sheet.png' });
   disconnected = false;
-  await expect(
-    staff.locator('flt-semantics-host').getByText('Connection restored', { exact: true }),
-  ).toBeVisible({
-    timeout: 10000,
-  });
+  await expect(staff.getByRole('status', { name: 'Connection restored', exact: true })).toBeVisible(
+    {
+      timeout: 10000,
+    },
+  );
   await staff.screenshot({ path: 'test-results/pos-connection-restored.png' });
   await expect(staff.getByRole('button', { name: 'Submit order', exact: true })).toBeVisible();
   await context.close();
@@ -364,7 +367,7 @@ test('product and option declarations update with the selection, and category pe
   const category = current.categories.find((category: any) => category.name === 'Evening service');
   expect(category.availability[0].days).toEqual([nextDay]);
   const latest = current.products.find((item: any) => item.id === product.id);
-  const { id, version, orderable, ...input } = latest;
+  const { id, version, orderable, categoryUnavailable, ...input } = latest;
   const update = await page.request.put(`/api/v1/admin/products/${id}`, {
     headers,
     data: { ...input, categoryId: category.id },

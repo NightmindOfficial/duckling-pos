@@ -1,3 +1,4 @@
+import { AppLogo } from './app-brand';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { X, Globe, Clock, Coffee } from 'lucide-react';
 import { lockBodyScroll } from './scroll-lock';
@@ -8,6 +9,7 @@ import { statusKeys } from './lib';
 import { VERSION } from '@duckling/contracts/version';
 import { useBranding } from './branding';
 import { daysLabel, sortedPeriods } from './schedule';
+import type { Settings } from '@duckling/contracts';
 
 export function Duck({ size = 34 }: { size?: number }) {
   return (
@@ -51,16 +53,26 @@ export function Switch({
     />
   );
 }
-export function Brand({ small = false }: { small?: boolean }) {
+export function Brand({
+  small = false,
+  appFallback = false,
+  showFallbackIcon = true,
+}: {
+  small?: boolean;
+  appFallback?: boolean;
+  showFallbackIcon?: boolean;
+}) {
   const settings = useBranding();
   const logo = small ? settings.smallLogo || settings.logo : settings.logo;
   return (
     <Link className={`brand ${logo && !small ? 'brand-with-full-logo' : ''}`} to="/">
       {logo ? (
         <img className="brand-logo" src={logo} alt={settings.name} />
-      ) : (
+      ) : appFallback ? (
+        <AppLogo />
+      ) : showFallbackIcon ? (
         <Coffee size={34} aria-hidden="true" />
-      )}
+      ) : null}
       {(!logo || small) && (
         <span>
           {settings.name}
@@ -327,9 +339,10 @@ export function Footer() {
     </>
   );
 }
-export function OpeningHoursButton() {
+export function OpeningHoursButton({ settings: provided }: { settings?: Settings } = {}) {
   const { t, locale } = useLocale();
-  const settings = useBranding(),
+  const branding = useBranding();
+  const settings = provided ?? branding,
     [opening, setOpening] = useState(false);
   if (settings.acceptanceMode !== 'schedule' || !settings.acceptanceSchedule.length) return null;
   return (

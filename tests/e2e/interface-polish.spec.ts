@@ -153,6 +153,7 @@ test('guest branding, property filters and required order methods work on deskto
   await expect(review.getByRole('button', { name: 'Place order', exact: true })).toBeDisabled();
   await review.getByRole('radio', { name: 'To take away', exact: true }).check();
   await review.getByRole('button', { name: 'Place order', exact: true }).click();
+  await expect(guest).toHaveURL(/\/track#/);
   await expect(guest.getByText('To take away', { exact: true })).toBeVisible();
   await guest.getByRole('link', { name: 'Open receipt', exact: true }).click();
   await expect(guest.locator('.receipt-method')).toHaveText('To take away');
@@ -452,7 +453,7 @@ test('product previews, method restrictions and tracker settings save through th
   await expect(page.getByRole('switch', { name: 'POS discounts', exact: true })).toBeDisabled();
   await page.getByRole('switch', { name: 'Prices', exact: true }).check();
   await page.getByRole('switch', { name: 'POS discounts', exact: true }).check();
-  await page.getByRole('switch', { name: 'Automatic takeaway discount', exact: true }).check();
+  await page.getByRole('switch', { name: 'Automatic order-method discount', exact: true }).check();
   await page.getByRole('button', { name: 'Appearance', exact: true }).click();
   await page.getByRole('button', { name: 'Guest ordering interface', exact: true }).click();
   await page
@@ -621,8 +622,9 @@ test('POS prompts for incompatible products and options, highlights the basket a
   await page.getByRole('button', { name: 'Change order method', exact: true }).click();
   await expect(page.getByRole('radio', { name: 'To Go', exact: true })).toBeChecked();
   await page.getByRole('radio', { name: 'For here', exact: true }).click();
+  await page.getByRole('button', { name: 'Order method conflict', exact: true }).click();
   await expect(
-    page.getByText('These items do not match the selected order method.', { exact: true }),
+    page.getByText(/Change the order method or remove the marked items before submitting\./),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Submit order', exact: true })).toBeDisabled();
   await page.screenshot({ path: 'test-results/pos-method-conflict.png' });
@@ -1086,7 +1088,7 @@ test('mobile cards keep overlay gaps, omit method chips, use one basket heading 
   await expect(cart.getByRole('heading', { name: /Your order/ })).toHaveCount(1);
   await expect(cart.locator('.service-mode-badge')).toBeVisible();
   await guest.screenshot({ path: 'test-results/mobile-basket-spacing.png' });
-  const { id, version, orderable, ...input } = item;
+  const { id, version, orderable, categoryUnavailable, ...input } = item;
   expect(
     (
       await page.request.put(`/api/v1/admin/products/${id}`, {
@@ -1174,7 +1176,10 @@ test('confirmation variants and acceptance deadlines save and the display packag
   await guest.getByRole('button', { name: 'Espresso', exact: true }).click();
   await guest.getByRole('button', { name: /^Add to order/ }).click();
   await guest.getByRole('button', { name: 'Review order', exact: true }).click();
-  await guest.getByRole('radio', { name: 'For here', exact: true }).check();
+  await guest
+    .getByRole('dialog', { name: 'Check your order', exact: true })
+    .getByRole('radio', { name: 'For here', exact: true })
+    .check();
   await guest.getByRole('button', { name: 'Place order', exact: true }).click();
   await expect(guest).toHaveURL(/\/track#/);
   await expect(guest.locator('.order-success')).toHaveCount(0);
@@ -1232,11 +1237,12 @@ test('only image hover expands property labels and POS explains unavailable bask
     .first()
     .click();
   await ops.getByRole('button', { name: 'Add to order', exact: true }).click();
-  const { id, version, orderable, ...input } = item;
+  const { id, version, orderable, categoryUnavailable, ...input } = item;
   await page.request.put(`/api/v1/admin/products/${id}`, {
     headers,
     data: { ...input, available: false },
   });
+  await ops.getByRole('button', { name: 'Menu updated', exact: true }).click();
   await expect(
     ops.getByText('The menu changed. Update and review your cart before ordering.', {
       exact: true,

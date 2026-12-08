@@ -66,6 +66,14 @@
         "maxLength": 160,
         "type": "string"
       },
+      "linkPreviewTitle": {
+        "maxLength": 120,
+        "type": "string"
+      },
+      "linkPreviewDescription": {
+        "maxLength": 300,
+        "type": "string"
+      },
       "logo": {
         "maxLength": 200,
         "type": "string"
@@ -232,6 +240,136 @@
                   "closedCategory"
                 ],
                 "properties": {
+                  "notFound": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "title",
+                      "text",
+                      "titleEn",
+                      "textEn",
+                      "icon",
+                      "style",
+                      "alignment",
+                      "animation",
+                      "showCode",
+                      "actionLabel",
+                      "actionLabelEn"
+                    ],
+                    "properties": {
+                      "title": {
+                        "maxLength": 160,
+                        "type": "string"
+                      },
+                      "text": {
+                        "maxLength": 400,
+                        "type": "string"
+                      },
+                      "titleEn": {
+                        "maxLength": 160,
+                        "type": "string"
+                      },
+                      "textEn": {
+                        "maxLength": 400,
+                        "type": "string"
+                      },
+                      "icon": {
+                        "anyOf": [
+                          {
+                            "const": "coffee",
+                            "type": "string"
+                          },
+                          {
+                            "const": "bag",
+                            "type": "string"
+                          },
+                          {
+                            "const": "invitation",
+                            "type": "string"
+                          },
+                          {
+                            "const": "clock",
+                            "type": "string"
+                          },
+                          {
+                            "const": "menu",
+                            "type": "string"
+                          },
+                          {
+                            "const": "compass",
+                            "type": "string"
+                          },
+                          {
+                            "const": "sparkles",
+                            "type": "string"
+                          },
+                          {
+                            "const": "none",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "style": {
+                        "anyOf": [
+                          {
+                            "const": "soft",
+                            "type": "string"
+                          },
+                          {
+                            "const": "outlined",
+                            "type": "string"
+                          },
+                          {
+                            "const": "minimal",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "alignment": {
+                        "anyOf": [
+                          {
+                            "const": "center",
+                            "type": "string"
+                          },
+                          {
+                            "const": "left",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "animation": {
+                        "anyOf": [
+                          {
+                            "const": "orbit",
+                            "type": "string"
+                          },
+                          {
+                            "const": "search",
+                            "type": "string"
+                          },
+                          {
+                            "const": "float",
+                            "type": "string"
+                          },
+                          {
+                            "const": "none",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "showCode": {
+                        "type": "boolean"
+                      },
+                      "actionLabel": {
+                        "maxLength": 80,
+                        "type": "string"
+                      },
+                      "actionLabelEn": {
+                        "maxLength": 80,
+                        "type": "string"
+                      }
+                    }
+                  },
                   "emptyCart": {
                     "additionalProperties": false,
                     "type": "object",
@@ -281,6 +419,14 @@
                           },
                           {
                             "const": "menu",
+                            "type": "string"
+                          },
+                          {
+                            "const": "compass",
+                            "type": "string"
+                          },
+                          {
+                            "const": "sparkles",
                             "type": "string"
                           },
                           {
@@ -371,6 +517,14 @@
                             "type": "string"
                           },
                           {
+                            "const": "compass",
+                            "type": "string"
+                          },
+                          {
+                            "const": "sparkles",
+                            "type": "string"
+                          },
+                          {
                             "const": "none",
                             "type": "string"
                           }
@@ -455,6 +609,14 @@
                           },
                           {
                             "const": "menu",
+                            "type": "string"
+                          },
+                          {
+                            "const": "compass",
+                            "type": "string"
+                          },
+                          {
+                            "const": "sparkles",
                             "type": "string"
                           },
                           {
@@ -545,6 +707,14 @@
                             "type": "string"
                           },
                           {
+                            "const": "compass",
+                            "type": "string"
+                          },
+                          {
+                            "const": "sparkles",
+                            "type": "string"
+                          },
+                          {
                             "const": "none",
                             "type": "string"
                           }
@@ -632,6 +802,14 @@
                             "type": "string"
                           },
                           {
+                            "const": "compass",
+                            "type": "string"
+                          },
+                          {
+                            "const": "sparkles",
+                            "type": "string"
+                          },
+                          {
                             "const": "none",
                             "type": "string"
                           }
@@ -716,6 +894,14 @@
                           },
                           {
                             "const": "menu",
+                            "type": "string"
+                          },
+                          {
+                            "const": "compass",
+                            "type": "string"
+                          },
+                          {
+                            "const": "sparkles",
                             "type": "string"
                           },
                           {
@@ -1469,6 +1655,9 @@
       "pickupDisplayEnabled": {
         "type": "boolean"
       },
+      "publicAccessEnabled": {
+        "type": "boolean"
+      },
       "autoRejectAfterMinutes": {
         "minimum": 0,
         "maximum": 1440,
@@ -1483,6 +1672,9 @@
       "discountsEnabled": {
         "type": "boolean"
       },
+      "promoCodesEnabled": {
+        "type": "boolean"
+      },
       "takeawayDiscountEnabled": {
         "type": "boolean"
       },
@@ -1490,6 +1682,18 @@
         "minimum": 1,
         "maximum": 10000,
         "type": "integer"
+      },
+      "methodDiscountMode": {
+        "anyOf": [
+          {
+            "const": "dine-in",
+            "type": "string"
+          },
+          {
+            "const": "takeaway",
+            "type": "string"
+          }
+        ]
       },
       "autoAccept": {
         "type": "boolean"
@@ -1576,6 +1780,100 @@
             "type": "string"
           }
         ]
+      },
+      "invitationAcceptance": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "acceptanceMode",
+          "acceptanceSchedule",
+          "outsideSchedule"
+        ],
+        "properties": {
+          "acceptanceMode": {
+            "anyOf": [
+              {
+                "const": "manual",
+                "type": "string"
+              },
+              {
+                "const": "always",
+                "type": "string"
+              },
+              {
+                "const": "schedule",
+                "type": "string"
+              }
+            ]
+          },
+          "acceptanceSchedule": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "days",
+                "mode",
+                "start",
+                "end"
+              ],
+              "properties": {
+                "days": {
+                  "minItems": 1,
+                  "maxItems": 7,
+                  "uniqueItems": true,
+                  "type": "array",
+                  "items": {
+                    "minimum": 0,
+                    "maximum": 6,
+                    "type": "integer"
+                  }
+                },
+                "mode": {
+                  "anyOf": [
+                    {
+                      "const": "automatic",
+                      "type": "string"
+                    },
+                    {
+                      "const": "manual",
+                      "type": "string"
+                    },
+                    {
+                      "const": "closed",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "start": {
+                  "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                  "type": "string"
+                },
+                "end": {
+                  "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "outsideSchedule": {
+            "anyOf": [
+              {
+                "const": "manual",
+                "type": "string"
+              },
+              {
+                "const": "closed",
+                "type": "string"
+              },
+              {
+                "const": "automatic",
+                "type": "string"
+              }
+            ]
+          }
+        }
       },
       "detailedPreparation": {
         "type": "boolean"
@@ -2041,6 +2339,9 @@
         "pattern": "^#[0-9a-fA-F]{6}$",
         "type": "string"
       },
+      "available": {
+        "type": "boolean"
+      },
       "availability": {
         "maxItems": 100,
         "type": "array",
@@ -2466,6 +2767,9 @@
       },
       "orderable": {
         "type": "boolean"
+      },
+      "categoryUnavailable": {
+        "type": "boolean"
       }
     }
   },
@@ -2738,6 +3042,32 @@
       "note"
     ],
     "properties": {
+      "channel": {
+        "anyOf": [
+          {
+            "const": "guest",
+            "type": "string"
+          },
+          {
+            "const": "pos",
+            "type": "string"
+          }
+        ]
+      },
+      "promoCodes": {
+        "maxItems": 20,
+        "uniqueItems": true,
+        "type": "array",
+        "items": {
+          "minLength": 2,
+          "maxLength": 40,
+          "type": "string"
+        }
+      },
+      "promoCode": {
+        "maxLength": 40,
+        "type": "string"
+      },
       "discount": {
         "additionalProperties": false,
         "type": "object",
@@ -2882,6 +3212,10 @@
       "reasonCode": {
         "anyOf": [
           {
+            "const": "test-order",
+            "type": "string"
+          },
+          {
             "const": "cannot-prepare",
             "type": "string"
           },
@@ -2988,6 +3322,217 @@
       "history"
     ],
     "properties": {
+      "promos": {
+        "type": "array",
+        "items": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "id",
+            "code",
+            "description",
+            "type",
+            "value",
+            "minimum",
+            "maximumDiscount",
+            "productIds"
+          ],
+          "properties": {
+            "categoryIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "eligibleProductIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "showOnProducts": {
+              "type": "boolean"
+            },
+            "automatic": {
+              "type": "boolean"
+            },
+            "combinable": {
+              "type": "boolean"
+            },
+            "serviceModes": {
+              "minItems": 1,
+              "maxItems": 2,
+              "uniqueItems": true,
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "const": "dine-in",
+                    "type": "string"
+                  },
+                  {
+                    "const": "takeaway",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "id": {
+              "type": "string"
+            },
+            "code": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "type": {
+              "anyOf": [
+                {
+                  "const": "percent",
+                  "type": "string"
+                },
+                {
+                  "const": "amount",
+                  "type": "string"
+                }
+              ]
+            },
+            "value": {
+              "type": "integer"
+            },
+            "minimum": {
+              "type": "integer"
+            },
+            "maximumDiscount": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "productIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "methodDiscountMode": {
+        "anyOf": [
+          {
+            "const": "dine-in",
+            "type": "string"
+          },
+          {
+            "const": "takeaway",
+            "type": "string"
+          }
+        ]
+      },
+      "promo": {
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "description",
+          "type",
+          "value",
+          "minimum",
+          "maximumDiscount",
+          "productIds"
+        ],
+        "properties": {
+          "categoryIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "eligibleProductIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "showOnProducts": {
+            "type": "boolean"
+          },
+          "automatic": {
+            "type": "boolean"
+          },
+          "combinable": {
+            "type": "boolean"
+          },
+          "serviceModes": {
+            "minItems": 1,
+            "maxItems": 2,
+            "uniqueItems": true,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "const": "dine-in",
+                  "type": "string"
+                },
+                {
+                  "const": "takeaway",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "const": "percent",
+                "type": "string"
+              },
+              {
+                "const": "amount",
+                "type": "string"
+              }
+            ]
+          },
+          "value": {
+            "type": "integer"
+          },
+          "minimum": {
+            "type": "integer"
+          },
+          "maximumDiscount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "productIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "discount": {
         "additionalProperties": false,
         "type": "object",
@@ -3066,6 +3611,14 @@
                 },
                 {
                   "const": "takeaway",
+                  "type": "string"
+                },
+                {
+                  "const": "dine-in",
+                  "type": "string"
+                },
+                {
+                  "const": "promo",
                   "type": "string"
                 }
               ]
@@ -3211,6 +3764,14 @@
                     },
                     {
                       "const": "takeaway",
+                      "type": "string"
+                    },
+                    {
+                      "const": "dine-in",
+                      "type": "string"
+                    },
+                    {
+                      "const": "promo",
                       "type": "string"
                     }
                   ]
@@ -3506,6 +4067,14 @@
                           {
                             "const": "takeaway",
                             "type": "string"
+                          },
+                          {
+                            "const": "dine-in",
+                            "type": "string"
+                          },
+                          {
+                            "const": "promo",
+                            "type": "string"
                           }
                         ]
                       }
@@ -3651,6 +4220,114 @@
       "settings"
     ],
     "properties": {
+      "promotions": {
+        "type": "array",
+        "items": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "id",
+            "code",
+            "description",
+            "type",
+            "value",
+            "minimum",
+            "maximumDiscount",
+            "productIds",
+            "valid"
+          ],
+          "properties": {
+            "categoryIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "eligibleProductIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "showOnProducts": {
+              "type": "boolean"
+            },
+            "automatic": {
+              "type": "boolean"
+            },
+            "combinable": {
+              "type": "boolean"
+            },
+            "serviceModes": {
+              "minItems": 1,
+              "maxItems": 2,
+              "uniqueItems": true,
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "const": "dine-in",
+                    "type": "string"
+                  },
+                  {
+                    "const": "takeaway",
+                    "type": "string"
+                  }
+                ]
+              }
+            },
+            "id": {
+              "type": "string"
+            },
+            "code": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "type": {
+              "anyOf": [
+                {
+                  "const": "percent",
+                  "type": "string"
+                },
+                {
+                  "const": "amount",
+                  "type": "string"
+                }
+              ]
+            },
+            "value": {
+              "type": "integer"
+            },
+            "minimum": {
+              "type": "integer"
+            },
+            "maximumDiscount": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "productIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "valid": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "products": {
         "type": "array",
         "items": {
@@ -4042,6 +4719,9 @@
             },
             "orderable": {
               "type": "boolean"
+            },
+            "categoryUnavailable": {
+              "type": "boolean"
             }
           }
         }
@@ -4072,6 +4752,9 @@
             "color": {
               "pattern": "^#[0-9a-fA-F]{6}$",
               "type": "string"
+            },
+            "available": {
+              "type": "boolean"
             },
             "availability": {
               "maxItems": 100,
@@ -4151,6 +4834,14 @@
           },
           "subtitle": {
             "maxLength": 160,
+            "type": "string"
+          },
+          "linkPreviewTitle": {
+            "maxLength": 120,
+            "type": "string"
+          },
+          "linkPreviewDescription": {
+            "maxLength": 300,
             "type": "string"
           },
           "logo": {
@@ -4319,6 +5010,136 @@
                       "closedCategory"
                     ],
                     "properties": {
+                      "notFound": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "title",
+                          "text",
+                          "titleEn",
+                          "textEn",
+                          "icon",
+                          "style",
+                          "alignment",
+                          "animation",
+                          "showCode",
+                          "actionLabel",
+                          "actionLabelEn"
+                        ],
+                        "properties": {
+                          "title": {
+                            "maxLength": 160,
+                            "type": "string"
+                          },
+                          "text": {
+                            "maxLength": 400,
+                            "type": "string"
+                          },
+                          "titleEn": {
+                            "maxLength": 160,
+                            "type": "string"
+                          },
+                          "textEn": {
+                            "maxLength": 400,
+                            "type": "string"
+                          },
+                          "icon": {
+                            "anyOf": [
+                              {
+                                "const": "coffee",
+                                "type": "string"
+                              },
+                              {
+                                "const": "bag",
+                                "type": "string"
+                              },
+                              {
+                                "const": "invitation",
+                                "type": "string"
+                              },
+                              {
+                                "const": "clock",
+                                "type": "string"
+                              },
+                              {
+                                "const": "menu",
+                                "type": "string"
+                              },
+                              {
+                                "const": "compass",
+                                "type": "string"
+                              },
+                              {
+                                "const": "sparkles",
+                                "type": "string"
+                              },
+                              {
+                                "const": "none",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "style": {
+                            "anyOf": [
+                              {
+                                "const": "soft",
+                                "type": "string"
+                              },
+                              {
+                                "const": "outlined",
+                                "type": "string"
+                              },
+                              {
+                                "const": "minimal",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "alignment": {
+                            "anyOf": [
+                              {
+                                "const": "center",
+                                "type": "string"
+                              },
+                              {
+                                "const": "left",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "animation": {
+                            "anyOf": [
+                              {
+                                "const": "orbit",
+                                "type": "string"
+                              },
+                              {
+                                "const": "search",
+                                "type": "string"
+                              },
+                              {
+                                "const": "float",
+                                "type": "string"
+                              },
+                              {
+                                "const": "none",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "showCode": {
+                            "type": "boolean"
+                          },
+                          "actionLabel": {
+                            "maxLength": 80,
+                            "type": "string"
+                          },
+                          "actionLabelEn": {
+                            "maxLength": 80,
+                            "type": "string"
+                          }
+                        }
+                      },
                       "emptyCart": {
                         "additionalProperties": false,
                         "type": "object",
@@ -4368,6 +5189,14 @@
                               },
                               {
                                 "const": "menu",
+                                "type": "string"
+                              },
+                              {
+                                "const": "compass",
+                                "type": "string"
+                              },
+                              {
+                                "const": "sparkles",
                                 "type": "string"
                               },
                               {
@@ -4458,6 +5287,14 @@
                                 "type": "string"
                               },
                               {
+                                "const": "compass",
+                                "type": "string"
+                              },
+                              {
+                                "const": "sparkles",
+                                "type": "string"
+                              },
+                              {
                                 "const": "none",
                                 "type": "string"
                               }
@@ -4542,6 +5379,14 @@
                               },
                               {
                                 "const": "menu",
+                                "type": "string"
+                              },
+                              {
+                                "const": "compass",
+                                "type": "string"
+                              },
+                              {
+                                "const": "sparkles",
                                 "type": "string"
                               },
                               {
@@ -4632,6 +5477,14 @@
                                 "type": "string"
                               },
                               {
+                                "const": "compass",
+                                "type": "string"
+                              },
+                              {
+                                "const": "sparkles",
+                                "type": "string"
+                              },
+                              {
                                 "const": "none",
                                 "type": "string"
                               }
@@ -4719,6 +5572,14 @@
                                 "type": "string"
                               },
                               {
+                                "const": "compass",
+                                "type": "string"
+                              },
+                              {
+                                "const": "sparkles",
+                                "type": "string"
+                              },
+                              {
                                 "const": "none",
                                 "type": "string"
                               }
@@ -4803,6 +5664,14 @@
                               },
                               {
                                 "const": "menu",
+                                "type": "string"
+                              },
+                              {
+                                "const": "compass",
+                                "type": "string"
+                              },
+                              {
+                                "const": "sparkles",
                                 "type": "string"
                               },
                               {
@@ -5556,6 +6425,9 @@
           "pickupDisplayEnabled": {
             "type": "boolean"
           },
+          "publicAccessEnabled": {
+            "type": "boolean"
+          },
           "autoRejectAfterMinutes": {
             "minimum": 0,
             "maximum": 1440,
@@ -5570,6 +6442,9 @@
           "discountsEnabled": {
             "type": "boolean"
           },
+          "promoCodesEnabled": {
+            "type": "boolean"
+          },
           "takeawayDiscountEnabled": {
             "type": "boolean"
           },
@@ -5577,6 +6452,18 @@
             "minimum": 1,
             "maximum": 10000,
             "type": "integer"
+          },
+          "methodDiscountMode": {
+            "anyOf": [
+              {
+                "const": "dine-in",
+                "type": "string"
+              },
+              {
+                "const": "takeaway",
+                "type": "string"
+              }
+            ]
           },
           "autoAccept": {
             "type": "boolean"
@@ -5663,6 +6550,100 @@
                 "type": "string"
               }
             ]
+          },
+          "invitationAcceptance": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "acceptanceMode",
+              "acceptanceSchedule",
+              "outsideSchedule"
+            ],
+            "properties": {
+              "acceptanceMode": {
+                "anyOf": [
+                  {
+                    "const": "manual",
+                    "type": "string"
+                  },
+                  {
+                    "const": "always",
+                    "type": "string"
+                  },
+                  {
+                    "const": "schedule",
+                    "type": "string"
+                  }
+                ]
+              },
+              "acceptanceSchedule": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "days",
+                    "mode",
+                    "start",
+                    "end"
+                  ],
+                  "properties": {
+                    "days": {
+                      "minItems": 1,
+                      "maxItems": 7,
+                      "uniqueItems": true,
+                      "type": "array",
+                      "items": {
+                        "minimum": 0,
+                        "maximum": 6,
+                        "type": "integer"
+                      }
+                    },
+                    "mode": {
+                      "anyOf": [
+                        {
+                          "const": "automatic",
+                          "type": "string"
+                        },
+                        {
+                          "const": "manual",
+                          "type": "string"
+                        },
+                        {
+                          "const": "closed",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "start": {
+                      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                      "type": "string"
+                    },
+                    "end": {
+                      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "outsideSchedule": {
+                "anyOf": [
+                  {
+                    "const": "manual",
+                    "type": "string"
+                  },
+                  {
+                    "const": "closed",
+                    "type": "string"
+                  },
+                  {
+                    "const": "automatic",
+                    "type": "string"
+                  }
+                ]
+              }
+            }
           },
           "detailedPreparation": {
             "type": "boolean"

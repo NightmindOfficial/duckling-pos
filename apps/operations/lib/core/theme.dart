@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'venue_logo.dart';
 
 const ink = Color(0xff213c33);

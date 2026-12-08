@@ -11,7 +11,7 @@ docker compose -f compose.local.yaml up -d --wait
 docker compose -f compose.local.yaml logs app
 ```
 
-Open [localhost:8080](http://localhost:8080). Create your owner using the one-time code from the logs. No default password is shipped. The code is also `/data/.setup-code` until setup succeeds. A small editable starter menu is installed with the owner.
+Open [localhost:8080](http://localhost:8080). Create your owner using the one-time code from the logs. No default password is shipped. The code is also `/data/.setup-code` until setup succeeds. New installations start with an empty menu, guest ordering disabled and all feature packages switched off. Create a category before adding your first product.
 
 Local mode binds only to `127.0.0.1`. Its built release server uses the local HTTP/cookie configuration; it is not an Internet-facing setup. For tablets/phones and guest access, use HTTPS with a certificate the devices trust. Some browser features require a secure context; changing the bind address alone does not provide HTTPS.
 
@@ -32,6 +32,38 @@ A local host must remain reachable by that hostname from the cafe network if ope
 
 Use separate browser profiles/devices for staff, guests and the pickup display; signing in or redeeming a link changes that profile's session.
 
+### Existing proxy or Cloudflare Tunnel
+
+With an existing HTTPS proxy, use the app service without Caddy. Set the public browser address and keep the internal connection on the Docker network:
+
+```yaml
+services:
+  app:
+    image: ghcr.io/nightmindofficial/duckling-pos:stable
+    restart: unless-stopped
+    environment:
+      PUBLIC_ORIGIN: https://coffee.example.com
+      COOKIE_SECURE: 'true'
+      TRUST_PROXY: '1'
+    volumes:
+      - duckling-data:/data
+    networks:
+      default:
+        aliases: [duckling-pos]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    stop_grace_period: 45s
+    pids_limit: 256
+volumes:
+  duckling-data:
+```
+
+Use the existing Compose project and volume when adapting an installation. For a project named `duckling-pos`, join the proxy/cloudflared service to its existing `duckling-pos_default` network as an external network. The unique `duckling-pos` alias avoids collisions with other projects also using a service called `app`.
+
+In Cloudflare Tunnel, set the hostname's origin service to **`http://duckling-pos:3000`**. Port 3000 is the application's internal listening port; no host port mapping is needed when both containers share a network. Keep the existing tunnel configuration and other network memberships. `TRUST_PROXY=1` assumes one trusted proxy hop; match it to your actual proxy chain.
+
 ## Images and configuration
 
 | Setting          | Meaning                                                                                         |
@@ -44,7 +76,31 @@ Use separate browser profiles/devices for staff, guests and the pickup display; 
 
 HTTPS mode derives its origin and secure cookies from `DOMAIN`; local-only HTTP settings do not override it. `deploy/.env.example` is the Docker template; the root `.env.example` is for Node/Vite development. A running container uses `/data` for SQLite, media, secrets and backups, independently of the host's source `data` folder.
 
-Only `preview` exists until the first stable release. To follow stable releases afterwards, change the image suffix in your installed Compose file from `:preview` to `:stable` during an intentional update. Use `:1.0.0-rc.6` (or another exact version) to pin. Version tags are never republished with different content. Moving channels are promoted only after their matching GitHub Release is published.
+Use `stable` for published stable versions and `preview` for release candidates. To switch channels, change the image suffix in your installed Compose file during an intentional update. Use an exact published version, such as `:1.0.0`, to pin. Version tags are never republished with different content. Moving channels are promoted only after their matching GitHub Release is published.
+
+## Preview releases
+
+Choose the candidate from [all releases](https://github.com/NightmindOfficial/duckling-pos/releases), including entries marked **Pre-release**. GitHub's `/releases/latest` link opens the latest stable version instead. Download the preview's deployment ZIP; its Compose files already use `:preview`.
+
+Try previews in a separate Compose project with its own data volume and hostname/port. For an existing installation, make a backup first and keep its current project name, volume and proxy configuration. Apply any configuration changes from the release notes.
+
+## Update channels
+
+| Image tag     | What a pull installs                              |
+| ------------- | ------------------------------------------------- |
+| `:stable`     | Latest successfully published stable image        |
+| `:preview`    | Latest successfully published prerelease image    |
+| `:1.1.0-rc.3` | That exact candidate; future pulls keep it pinned |
+
+The image tag is selected in Compose. `UPDATE_CHANNEL` only controls update notices. When left empty, the app infers `preview` from an installed prerelease version and `stable` from a stable version. Changing this variable does not change the installed image. Channel selection in administration is not implemented.
+
+For example, preview installations use:
+
+```yaml
+image: ghcr.io/nightmindofficial/duckling-pos:preview
+```
+
+To switch an existing deployment, edit that image tag, remove an obsolete `UPDATE_CHANNEL` override or align it with the chosen channel, then pull and recreate the app. Preserve the project's volume and `.env`. Return from a preview to the corresponding stable version once it is published; an older stable image may not support a newer preview's database.
 
 ## Updates
 
@@ -71,7 +127,7 @@ Keep your `.env`, Compose project name and `duckling-data` volume. Never run `do
 
 ### Guarded Linux host updater
 
-Starting with rc.6, the downloaded `update.sh` offers an optional guarded update. Requirements: Docker Compose v2, POSIX shell and `flock` (util-linux). Run it from your **existing** deployment directory with its actual Compose project name (visible in your Docker UI or `docker compose ls`):
+The downloaded `update.sh` offers an optional guarded update. Requirements: Docker Compose v2, POSIX shell and `flock` (util-linux). Run it from your **existing** deployment directory with its actual Compose project name (visible in your Docker UI or `docker compose ls`):
 
 ```sh
 # Check/download only; no service stop or installation:
@@ -86,11 +142,11 @@ The script validates the existing container/source/version, refuses downgrades o
 
 Once replacement begins, no automatic code/database rollback occurs: migrations may have run. A failed health wait leaves the new state available for inspection. Check logs and restore deliberately using the matching backup/image if needed. This is a brief maintenance update, not a zero-downtime deployment. Clients show reconnect UI during the interruption.
 
-There is no scheduling by default. You may explicitly schedule the `--apply` command on the host, but it still refuses unfinished orders. The app never receives a Docker socket. The script uses one Compose file (choose with `DUCKLING_COMPOSE_FILE`); deployments with custom multi-file overlays should use their own reviewed pull/redeploy procedure. Initial upgrades from rc.5 lack the new image labels/CLI: use an admin backup and manual pull/redeploy once before using the helper.
+There is no scheduling by default. You may explicitly schedule the `--apply` command on the host, but it still refuses unfinished orders. The app never receives a Docker socket. The script uses one Compose file (choose with `DUCKLING_COMPOSE_FILE`); deployments with custom multi-file overlays should use their own reviewed pull/redeploy procedure. Older custom images without the required labels/CLI need an admin backup and manual pull/redeploy before using this helper.
 
 ## Upgrade an existing source-built Docker installation
 
-Preserve the previous service keys (`app`, `proxy`) and volume keys (`duckling-data`, `caddy-data`, `caddy-config`) and the **same project name**. Download the release's Compose files instead of the repository placeholders; retain your `.env`. Back up via admin before the first switch from a locally built rc.5 image to GHCR. Pull and redeploy; confirm setup is **not** requested again. If it is, stop and check the volume/project mapping rather than creating another owner.
+Preserve the previous service keys (`app`, `proxy`) and volume keys (`duckling-data`, `caddy-data`, `caddy-config`) and the **same project name**. Download the release's Compose files instead of the repository placeholders; retain your `.env`. Back up via administration before switching a locally built image to GHCR. Pull and redeploy; confirm setup is **not** requested again. If it is, stop and check the volume/project mapping rather than creating another owner.
 
 For ongoing source builds, add the optional overlay:
 
@@ -103,10 +159,12 @@ docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait
 
 The generated deployment ZIP intentionally contains no local-build dependency. Custom source-built images must bundle the exact corresponding source at `/source.zip` or an equivalent `SOURCE_URL`.
 
+The source build uses a verified official x64 Flutter SDK. ARM build hosts need Buildx with x64 emulation for that build stage. Published ARM64 images run natively and need no emulation.
+
 ## Daily use
 
-1. In **Admin → Menu**, edit categories, products, availability, options and images. Prices are stored even while hidden in free mode.
-2. In **Admin → Invitations**, create a link and copy it immediately. Use **Copy link** in the invitation list to copy an active link again. Older rc.1 entries offer **Renew and copy link**, which invalidates their old URL. Revoke old invitations when appropriate.
+1. In **Admin → Products**, create a category first, then add products, availability, options and images. New installations have an empty menu. Prices are stored even while hidden in free mode.
+2. In **Admin → Access**, choose whether guests need an invitation or may open the menu publicly. Public access and guest ordering are initially disabled. Use **Copy link** to copy an active invitation again. Revoke old invitations when appropriate.
 3. Open `/operations/` on the POS device. **Orders** accepts/rejects requests and shows status, cancellation and receipt actions. **Kitchen** advances preparation and collection, and can cancel preparation orders.
 4. Create a display pairing link in **Admin → Settings** or directly on **POS → Pickup display → Pair a display**. Open it on the display device within ten minutes. It is single-use and grants read-only pickup access. Revoking displays in administration invalidates all paired display sessions. Fullscreen hides POS navigation until you leave fullscreen.
 5. Sound is enabled by default. The first click/touch/key press unlocks it when the browser blocks autoplay. The speaker control shows the state and can mute or unlock audio. New orders also generate a toast while the POS is taking another order.
@@ -146,3 +204,7 @@ npm run restore -w @duckling/server -- /absolute/path/backup.zip /absolute/path/
 - Keep SQLite on local disk, not a network filesystem. A lost connection stops confirmed actions and the UI reconnects automatically.
 - A failed migration/start needs logs and the pre-update backup. An older image alone is not a rollback for a newer database schema.
 - `SOURCE_URL` defaults to the exact source archive bundled into the image. Rebuild that archive after source changes.
+
+## Settings and daily use
+
+See the [settings guide](customization.md) for category availability, public/invitation acceptance rules, promo codes, preparation estimates and device controls.

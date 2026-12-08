@@ -1,25 +1,36 @@
+import 'core/app_brand.dart';
 import 'features/controls/controls_screen.dart';
 import 'core/hover_account_menu.dart';
 import 'core/license_dialog.dart';
 import 'core/connection_overlay.dart';
 import 'features/pos/account_dialog.dart';
+
 import 'dart:async';
-import 'package:flutter/material.dart';
+
+import 'package:flutter/foundation.dart';
+
+import 'core/server_connection.dart';
+import 'core/accessible_controls.dart';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
+
 import 'core/venue_logo.dart';
 import 'core/models.dart';
 import 'core/pin_fields.dart';
 import 'core/order_alerts_cubit.dart';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'core/api.dart';
 import 'core/browser.dart';
 import 'core/l10n.dart';
 import 'core/repository.dart';
 import 'core/order_repository.dart';
 import 'core/session_cubit.dart';
+import 'core/screen_awake_cubit.dart';
 import 'core/theme.dart';
 import 'features/cart/cart_bloc.dart';
 import 'features/display/display_cubit.dart';
@@ -32,20 +43,39 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final preferences = await SharedPreferences.getInstance();
   runApp(
-    DucklingApp(
-      repository: OperationsRepository(DucklingApi()),
-      preferences: preferences,
-    ),
+    kIsWeb
+        ? DucklingApp(
+            repository: OperationsRepository(DucklingApi()),
+            preferences: preferences,
+          )
+        : nativeApplication(preferences),
   );
 }
 
+Widget nativeApplication(SharedPreferences preferences) {
+  final connection = ServerConnection(
+    preferences: preferences,
+    connected: (repository, changeServer) => DucklingApp(
+      key: ValueKey(repository.api.base),
+      repository: repository,
+      preferences: preferences,
+      changeServer: changeServer,
+    ),
+  );
+  return defaultTargetPlatform == TargetPlatform.android
+      ? connection
+      : AppStartup(readiness: nativeStartupReady, child: connection);
+}
+
 class DucklingApp extends StatefulWidget {
+  final VoidCallback? changeServer;
   final OperationsRepository repository;
   final SharedPreferences preferences;
   const DucklingApp({
     super.key,
     required this.repository,
     required this.preferences,
+    this.changeServer,
   });
   @override
   State<DucklingApp> createState() => _DucklingAppState();
@@ -95,6 +125,7 @@ class _DucklingAppState extends State<DucklingApp> {
                   widget.repository.current.catalog?.settings.locale ?? 'de';
             }
           });
+          WidgetsBinding.instance.addPostFrameCallback((_) => finishStartup());
         }
       }),
     );
@@ -112,6 +143,7 @@ class _DucklingAppState extends State<DucklingApp> {
     value: widget.repository,
     child: MultiBlocProvider(
       providers: [
+        BlocProvider(create: (_) => ScreenAwakeCubit(widget.preferences)),
         BlocProvider(create: (_) => SessionCubit(widget.repository)),
         BlocProvider(create: (_) => KitchenBloc(widget.repository)),
         BlocProvider(create: (_) => OrderAlertsCubit(widget.repository)),
@@ -143,16 +175,37 @@ class _DucklingAppState extends State<DucklingApp> {
             locale: Locale(language),
             supportedLocales: const [Locale('de'), Locale('en')],
             localizationsDelegates: GlobalMaterialLocalizations.delegates,
-            builder: (context, child) => ConnectionOverlay(
-              disconnected: context.select<SessionCubit, bool>(
-                (c) => c.state.unreachable,
+            builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+              value:
+                  (Theme.of(context).brightness == Brightness.dark
+                          ? SystemUiOverlayStyle.light
+                          : SystemUiOverlayStyle.dark)
+                      .copyWith(
+                        statusBarColor: Colors.transparent,
+                        systemNavigationBarColor: Colors.transparent,
+                        systemNavigationBarDividerColor: Colors.transparent,
+                        systemStatusBarContrastEnforced: false,
+                        systemNavigationBarContrastEnforced: false,
+                      ),
+              child: ScreenAwakeGate(
+                authenticated: context.select<SessionCubit, bool>(
+                  (c) => c.state.session?.kind == 'staff',
+                ),
+                child: ConnectionOverlay(
+                  disconnected: context.select<SessionCubit, bool>(
+                    (c) => c.state.unreachable,
+                  ),
+                  child: kIsWeb
+                      ? child!
+                      : ColoredBox(
+                          color: Theme.of(context).scaffoldBackgroundColor,
+                          child: SafeArea(child: child!),
+                        ),
+                ),
               ),
-              child: child!,
             ),
             home: loading || appearance.$1 == null
-                ? const Scaffold(
-                    body: Center(child: CircularProgressIndicator()),
-                  )
+                ? const Scaffold(body: Center(child: AppLoading()))
                 : OperationsShell(
                     preferences: widget.preferences,
                     initialFragment: initialFragment,
@@ -164,6 +217,7 @@ class _DucklingAppState extends State<DucklingApp> {
                         language,
                       );
                     },
+                    changeServer: widget.changeServer,
                   ),
           );
         },
@@ -173,6 +227,7 @@ class _DucklingAppState extends State<DucklingApp> {
 }
 
 class OperationsShell extends StatefulWidget {
+  final VoidCallback? changeServer;
   final SharedPreferences preferences;
   final String initialFragment;
   final String language;
@@ -183,6 +238,7 @@ class OperationsShell extends StatefulWidget {
     required this.initialFragment,
     required this.language,
     required this.toggleLanguage,
+    this.changeServer,
   });
   @override
   State<OperationsShell> createState() => _OperationsShellState();
@@ -211,9 +267,8 @@ class _OperationsShellState extends State<OperationsShell> {
       await context.read<OperationsRepository>().setDarkMode(!isDark(context));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.toString())));
       }
     } finally {
       if (mounted) setState(() => savingTheme = false);
@@ -232,6 +287,34 @@ class _OperationsShellState extends State<OperationsShell> {
     setState(() => mode = value);
   }
 
+  void changeServer() {
+    final cart = context.read<CartBloc>().state;
+    if (cart.locked) {
+      unawaited(
+        showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(tr(context, 'Check the current order first')),
+            content: Text(
+              tr(
+                context,
+                'An order is being sent or awaiting confirmation. Resolve it before changing servers so it cannot be submitted to the wrong café.',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(tr(context, 'Close')),
+              ),
+            ],
+          ),
+        ),
+      );
+      return;
+    }
+    widget.changeServer?.call();
+  }
+
   @override
   Widget build(
     BuildContext context,
@@ -239,6 +322,7 @@ class _OperationsShellState extends State<OperationsShell> {
     builder: (context, snapshot) {
       if (snapshot.session == null) {
         return LoginScreen(
+          changeServer: widget.changeServer == null ? null : changeServer,
           pairingCode: widget.initialFragment.startsWith('/pair/')
               ? widget.initialFragment.substring(6)
               : null,
@@ -251,6 +335,14 @@ class _OperationsShellState extends State<OperationsShell> {
         return LoginScreen(pairingCode: mode.substring(5));
       }
       final chef = snapshot.session!.role == 'kitchen';
+      final soundLabel = tr(
+        context,
+        !sound
+            ? 'Sound off'
+            : soundIsReady()
+            ? 'Sound on'
+            : 'Tap to enable sound',
+      );
       final displayEnabled = snapshot.settings?.pickupDisplayEnabled ?? true;
       final requested = mode == 'display' && !displayEnabled
           ? (chef ? 'kitchen' : 'pos')
@@ -313,9 +405,8 @@ class _OperationsShellState extends State<OperationsShell> {
                 padding: EdgeInsets.symmetric(horizontal: extended ? 16 : 0),
                 decoration: BoxDecoration(
                   color: active
-                      ? Theme.of(
-                          context,
-                        ).colorScheme.primary.withValues(alpha: .12)
+                      ? Theme.of(context).colorScheme.primary
+                            .withValues(alpha: .12)
                       : Colors.transparent,
                   borderRadius: BorderRadius.circular(8),
                 ),
@@ -371,6 +462,16 @@ class _OperationsShellState extends State<OperationsShell> {
               ),
               child: Row(
                 children: [
+                  if (mobile)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: VenueLogo(
+                        path: snapshot.settings?.smallLogo ?? '',
+                        width: 34,
+                        height: 34,
+                        fallback: const AppLogo(size: 34),
+                      ),
+                    ),
                   Expanded(
                     child: Text(
                       snapshot.settings?.name ?? 'POS',
@@ -406,15 +507,8 @@ class _OperationsShellState extends State<OperationsShell> {
                     ),
                     const SizedBox(width: 14),
                   ],
-                  IconButton(
-                    tooltip: tr(
-                      context,
-                      !sound
-                          ? 'Sound off'
-                          : soundIsReady()
-                          ? 'Sound on'
-                          : 'Tap to enable sound',
-                    ),
+                  LabeledIconButton(
+                    tooltip: soundLabel,
                     icon: Icon(
                       !sound
                           ? Icons.volume_off_outlined
@@ -424,42 +518,40 @@ class _OperationsShellState extends State<OperationsShell> {
                       size: 22,
                     ),
                     onPressed: () async {
-                      if (sound && !soundIsReady()) {
+                      // Unlock listeners may finish between pressing and
+                      // releasing the button. Preserve the original intent.
+                      sound = nextSoundEnabled(sound);
+                      setSoundEnabled(sound);
+                      widget.preferences.setBool(
+                        'duckling.soundEnabled',
+                        sound,
+                      );
+                      if (sound) {
                         try {
                           await prepareSound();
                         } catch (_) {}
-                      } else {
-                        sound = !sound;
-                        setSoundEnabled(sound);
-                        widget.preferences.setBool(
-                          'duckling.soundEnabled',
-                          sound,
-                        );
-                        if (sound) {
-                          try {
-                            await prepareSound();
-                          } catch (_) {}
-                        }
                       }
                       if (mounted) setState(() {});
                     },
                   ),
-                  if (mobile)
-                    IconButton(
-                      tooltip: tr(
-                        context,
-                        isDark(context)
-                            ? 'Switch to light mode'
-                            : 'Switch to dark mode',
-                      ),
-                      icon: Icon(
-                        isDark(context)
-                            ? Icons.light_mode_outlined
-                            : Icons.dark_mode_outlined,
-                      ),
-                      onPressed: savingTheme ? null : toggleTheme,
+                  LabeledIconButton(
+                    tooltip: tr(
+                      context,
+                      isDark(context)
+                          ? 'Switch to light mode'
+                          : 'Switch to dark mode',
                     ),
+                    icon: Icon(
+                      isDark(context)
+                          ? Icons.light_mode_outlined
+                          : Icons.dark_mode_outlined,
+                    ),
+                    onPressed: savingTheme ? null : toggleTheme,
+                  ),
                   HoverAccountMenu(
+                    changeServer: widget.changeServer == null
+                        ? null
+                        : changeServer,
                     license: () => showDialog<void>(
                       context: context,
                       builder: (_) => AppLicenseDialog(
@@ -485,7 +577,9 @@ class _OperationsShellState extends State<OperationsShell> {
               'orders' => const KitchenScreen(allOrders: true),
               'kitchen' => const KitchenScreen(),
               'display' => const DisplayScreen(),
-              'controls' => const ControlsScreen(),
+              'controls' => ControlsScreen(
+                changeServer: widget.changeServer == null ? null : changeServer,
+              ),
               _ => const PosScreen(),
             },
           ),
@@ -567,6 +661,7 @@ class _OperationsShellState extends State<OperationsShell> {
           bottomNavigationBar: mobile
               ? NavigationBar(
                   height: 70,
+                  labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
                   selectedIndex: modes.indexWhere(
                     (item) => item.$1 == selected,
                   ),
@@ -579,14 +674,7 @@ class _OperationsShellState extends State<OperationsShell> {
                           label: Text('${badge(item.$1)}'),
                           child: Icon(item.$2),
                         ),
-                        label: tr(
-                          context,
-                          item.$1 == 'pos'
-                              ? 'POS'
-                              : item.$1 == 'display'
-                              ? 'Display'
-                              : item.$3,
-                        ),
+                        label: tr(context, item.$3),
                       ),
                   ],
                 )
@@ -607,10 +695,8 @@ class _OperationsShellState extends State<OperationsShell> {
                         children: [
                           const SizedBox(height: 23),
                           VenueLogo(
-                            path:
-                                snapshot.settings?.smallLogo.isNotEmpty == true
-                                ? snapshot.settings!.smallLogo
-                                : snapshot.settings?.logo ?? '',
+                            path: snapshot.settings?.smallLogo ?? '',
+                            fallback: const AppLogo(size: 50),
                             width: extended ? 150 : 54,
                             height: 50,
                           ),
@@ -618,25 +704,11 @@ class _OperationsShellState extends State<OperationsShell> {
                           for (final item in modes) destination(item),
                           const Spacer(),
                           if (snapshot.session!.role == 'admin')
-                            IconButton(
+                            LabeledIconButton(
                               onPressed: openAdmin,
                               tooltip: tr(context, 'Open administration'),
                               icon: const Icon(Icons.settings_outlined),
                             ),
-                          IconButton(
-                            tooltip: tr(
-                              context,
-                              isDark(context)
-                                  ? 'Switch to light mode'
-                                  : 'Switch to dark mode',
-                            ),
-                            icon: Icon(
-                              isDark(context)
-                                  ? Icons.light_mode_outlined
-                                  : Icons.dark_mode_outlined,
-                            ),
-                            onPressed: savingTheme ? null : toggleTheme,
-                          ),
                           TextButton(
                             onPressed: widget.toggleLanguage,
                             child: Text(widget.language.toUpperCase()),
@@ -696,8 +768,9 @@ class _StaffClockState extends State<StaffClock> {
 }
 
 class LoginScreen extends StatefulWidget {
+  final VoidCallback? changeServer;
   final String? pairingCode;
-  const LoginScreen({super.key, this.pairingCode});
+  const LoginScreen({super.key, this.pairingCode, this.changeServer});
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
@@ -762,7 +835,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await context.read<SessionCubit>().pair(widget.pairingCode!);
       setRoute('display');
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) setState(() => error = tr(context, e.toString()));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -770,7 +843,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> login() async {
     if (busy) return;
-    if (!form.currentState!.validate()) return;
+    if (pinMode) {
+      if (!RegExp(r'^\d{6}$').hasMatch(password.text)) return;
+    } else if (!form.currentState!.validate()) {
+      return;
+    }
     setState(() {
       busy = true;
       error = null;
@@ -784,7 +861,7 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          error = e.toString();
+          error = tr(context, e.toString());
           if (pinMode) password.clear();
         });
       }
@@ -801,200 +878,320 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(30),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget brand({bool compact = false}) => Row(
+    mainAxisAlignment: MainAxisAlignment.center,
+    children: [
+      VenueLogo(
+        path: context.watch<SessionCubit>().state.settings?.smallLogo ?? '',
+        fallback: AppLogo(size: compact ? 44 : 64),
+        width: compact ? 48 : 72,
+        height: compact ? 48 : 72,
+      ),
+      const SizedBox(width: 14),
+      Flexible(
+        child: Text(
+          context.watch<SessionCubit>().state.settings?.name ?? 'POS',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontFamily: 'Lora', fontSize: compact ? 24 : 30),
+        ),
+      ),
+    ],
+  );
+
+  Widget modes() => SingleChoiceSegments<bool>(
+    segments: [
+      ButtonSegment(value: false, label: Text(tr(context, 'Password'))),
+      ButtonSegment(
+        value: true,
+        label: Text(
+          MediaQuery.sizeOf(context).width < 600
+              ? 'PIN'
+              : tr(context, 'Quick PIN login'),
+          semanticsLabel: tr(context, 'Quick PIN login'),
+          maxLines: 1,
+        ),
+      ),
+    ],
+    selected: {pinMode},
+    onSelectionChanged: (selection) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      setState(() {
+        pinMode = selection.first;
+        password.clear();
+        error = null;
+      });
+    },
+  );
+
+  Widget links() => Row(
+    children: [
+      Expanded(
+        child: TextButton(
+          onPressed: openAdmin,
+          child: Text(
+            tr(context, 'Open administration'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ),
+      if (widget.changeServer != null)
+        Expanded(
+          child: TextButton.icon(
+            onPressed: widget.changeServer,
+            icon: const Icon(Icons.dns_outlined, size: 18),
+            label: Text(
+              tr(context, 'Change server'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+    ],
+  );
+
+  Widget failure() => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Text(
+      error!,
+      maxLines: 3,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: Theme.of(context).colorScheme.error,
+        fontSize: 15,
+      ),
+    ),
+  );
+
+  Widget pad() => LayoutBuilder(
+    builder: (context, bounds) {
+      final height = bounds.maxHeight.clamp(40.0, 304.0).toDouble();
+      return Center(
+        child: SizedBox(
+          height: height,
+          child: GridView.count(
+            key: const ValueKey('login-pin-pad'),
+            padding: EdgeInsets.zero,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisCount: 3,
+            childAspectRatio:
+                ((bounds.maxWidth - 16) / 3) / ((height - 24) / 4),
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
             children: [
-              VenueLogo(
-                path: context.watch<SessionCubit>().state.settings?.logo ?? '',
-                width: 240,
-                height: 90,
-              ),
-              Text(
-                context.watch<SessionCubit>().state.settings?.name ?? 'POS',
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontFamily: 'Lora', fontSize: 34),
-              ),
-              const SizedBox(height: 40),
-              Text(
-                tr(
-                  context,
-                  widget.pairingCode != null && busy
-                      ? 'Pairing display…'
-                      : 'Welcome back',
-                ),
-                style: Theme.of(context).textTheme.headlineLarge,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                tr(context, 'A good day starts here.'),
-                style: TextStyle(color: mutedOf(context)),
-              ),
-              const SizedBox(height: 30),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 20),
-                  child: Text(
-                    error!,
-                    style: const TextStyle(color: Colors.red),
+              for (final key in [
+                '1',
+                '2',
+                '3',
+                '4',
+                '5',
+                '6',
+                '7',
+                '8',
+                '9',
+                'C',
+                '0',
+                'delete',
+              ])
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    minimumSize: Size.zero,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
-                ),
-              SegmentedButton<bool>(
-                segments: [
-                  ButtonSegment(
-                    value: false,
-                    label: Text(tr(context, 'Password')),
-                  ),
-                  ButtonSegment(
-                    value: true,
-                    label: Text(tr(context, 'Quick PIN login')),
-                  ),
-                ],
-                selected: {pinMode},
-                onSelectionChanged: (selection) => setState(() {
-                  pinMode = selection.first;
-                  password.clear();
-                  error = null;
-                }),
-              ),
-              const SizedBox(height: 22),
-              Form(
-                key: form,
-                child: Column(
-                  children: [
-                    if (!pinMode)
-                      TextFormField(
-                        controller: username,
-                        autofillHints: const [AutofillHints.username],
-                        decoration: InputDecoration(
-                          labelText: tr(context, 'Username'),
-                        ),
-                        validator: (value) => value == null || value.isEmpty
-                            ? tr(context, 'Required')
-                            : null,
-                      ),
-                    const SizedBox(height: 20),
-                    if (pinMode)
-                      PinFields(
-                        value: password.text,
-                        enabled: !busy,
-                        onChanged: changePin,
-                      )
-                    else
-                      TextFormField(
-                        controller: password,
-                        onChanged: (_) => setState(() {}),
-                        obscureText: true,
-                        autofillHints: pinMode
-                            ? null
-                            : const [AutofillHints.password],
-                        keyboardType: pinMode
-                            ? TextInputType.number
-                            : TextInputType.visiblePassword,
-                        inputFormatters: pinMode
-                            ? [
-                                FilteringTextInputFormatter.digitsOnly,
-                                LengthLimitingTextInputFormatter(6),
-                              ]
-                            : null,
-                        decoration: InputDecoration(
-                          labelText: tr(
-                            context,
-                            pinMode ? 'Your 6-digit PIN' : 'Password',
-                          ),
-                        ),
-                        onFieldSubmitted: (_) {
-                          if (!busy) unawaited(login());
+                  onPressed: busy
+                      ? null
+                      : () {
+                          if (key == 'C') {
+                            changePin('');
+                          } else if (key == 'delete') {
+                            if (password.text.isNotEmpty) {
+                              changePin(
+                                password.text.substring(
+                                  0,
+                                  password.text.length - 1,
+                                ),
+                              );
+                            }
+                          } else if (password.text.length < 6) {
+                            changePin('${password.text}$key');
+                          }
                         },
-                        validator: (value) => value == null || value.isEmpty
-                            ? tr(context, 'Required')
-                            : null,
-                      ),
-                  ],
+                  child: key == 'delete'
+                      ? Icon(
+                          Icons.backspace_outlined,
+                          semanticLabel: tr(context, 'Delete digit'),
+                        )
+                      : Text(key, style: const TextStyle(fontSize: 25)),
                 ),
-              ),
-              if (pinMode)
-                Padding(
-                  padding: const EdgeInsets.only(top: 20),
-                  child: GridView.count(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    crossAxisCount: 3,
-                    childAspectRatio: 1.9,
-                    mainAxisSpacing: 10,
-                    crossAxisSpacing: 10,
-                    children: [
-                      for (final key in [
-                        '1',
-                        '2',
-                        '3',
-                        '4',
-                        '5',
-                        '6',
-                        '7',
-                        '8',
-                        '9',
-                        'C',
-                        '0',
-                        'delete',
-                      ])
-                        OutlinedButton(
-                          onPressed: busy
-                              ? null
-                              : () {
-                                  if (key == 'C') {
-                                    changePin('');
-                                  } else if (key == 'delete') {
-                                    if (password.text.isNotEmpty) {
-                                      changePin(
-                                        password.text.substring(
-                                          0,
-                                          password.text.length - 1,
-                                        ),
-                                      );
-                                    }
-                                  } else if (password.text.length < 6) {
-                                    changePin('${password.text}$key');
-                                  }
-                                },
-                          child: key == 'delete'
-                              ? Icon(
-                                  Icons.backspace_outlined,
-                                  semanticLabel: tr(context, 'Delete digit'),
-                                )
-                              : Text(key, style: const TextStyle(fontSize: 24)),
-                        ),
-                    ],
-                  ),
-                ),
-              const SizedBox(height: 25),
-              FilledButton(
-                onPressed:
-                    busy ||
-                        (pinMode && !RegExp(r'^\d{6}$').hasMatch(password.text))
-                    ? null
-                    : login,
-                child: Text(tr(context, busy ? 'Connecting…' : 'Sign in')),
-              ),
-              const SizedBox(height: 15),
-              TextButton(
-                onPressed: openAdmin,
-                child: Text(tr(context, 'Open administration')),
-              ),
-              Text(
-                productVersion,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, color: mutedOf(context)),
-              ),
             ],
           ),
         ),
+      );
+    },
+  );
+
+  Widget pinInputs() => Form(
+    key: form,
+    child: PinFields(
+      value: password.text,
+      enabled: !busy,
+      onChanged: changePin,
+      showKeyboard: false,
+      compact: true,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final compact = bounds.maxHeight < 700;
+          if (pinMode) {
+            final landscape = bounds.maxHeight < 540 && bounds.maxWidth >= 650;
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: landscape ? 780 : 400),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      brand(compact: true),
+                      const SizedBox(height: 12),
+                      if (!compact) ...[
+                        Text(
+                          tr(context, 'Welcome back'),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      if (landscape)
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    modes(),
+                                    const SizedBox(height: 14),
+                                    pinInputs(),
+                                    if (error != null) failure(),
+                                    links(),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 32),
+                              Expanded(child: pad()),
+                            ],
+                          ),
+                        )
+                      else ...[
+                        modes(),
+                        const SizedBox(height: 14),
+                        pinInputs(),
+                        if (error != null) failure(),
+                        const SizedBox(height: 12),
+                        Expanded(child: pad()),
+                        const SizedBox(height: 8),
+                        links(),
+                      ],
+                      if (busy) const LinearProgressIndicator(minHeight: 3),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
+          return Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    brand(),
+                    const SizedBox(height: 28),
+                    Text(
+                      tr(
+                        context,
+                        widget.pairingCode != null && busy
+                            ? 'Pairing display…'
+                            : 'Welcome back',
+                      ),
+                      style: Theme.of(context).textTheme.headlineLarge,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      tr(context, 'A good day starts here.'),
+                      style: TextStyle(color: mutedOf(context)),
+                    ),
+                    const SizedBox(height: 24),
+                    modes(),
+                    if (error != null) failure(),
+                    const SizedBox(height: 20),
+                    Form(
+                      key: form,
+                      child: Column(
+                        children: [
+                          TextFormField(
+                            controller: username,
+                            autofillHints: const [AutofillHints.username],
+                            decoration: InputDecoration(
+                              labelText: tr(context, 'Username'),
+                            ),
+                            validator: (value) => value == null || value.isEmpty
+                                ? tr(context, 'Required')
+                                : null,
+                          ),
+                          const SizedBox(height: 20),
+                          TextFormField(
+                            controller: password,
+                            obscureText: true,
+                            autofillHints: const [AutofillHints.password],
+                            keyboardType: TextInputType.visiblePassword,
+                            decoration: InputDecoration(
+                              labelText: tr(context, 'Password'),
+                            ),
+                            onFieldSubmitted: (_) {
+                              if (!busy) unawaited(login());
+                            },
+                            validator: (value) => value == null || value.isEmpty
+                                ? tr(context, 'Required')
+                                : null,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    FilledButton(
+                      onPressed: busy ? null : login,
+                      child: Text(
+                        tr(context, busy ? 'Connecting…' : 'Sign in'),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    links(),
+                    Text(
+                      productVersion,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: mutedOf(context)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
       ),
     ),
   );

@@ -12,6 +12,9 @@ const excluded = new Set([
   'dist',
   'build',
   '.dart_tool',
+  '.gradle',
+  '.kotlin',
+  '.cxx',
   'data',
   'coverage',
   'test-results',
@@ -19,7 +22,16 @@ const excluded = new Set([
   '.idea',
   '.vscode',
 ]);
-const dirs = new Set(['apps', 'packages', 'scripts', 'tests', 'docs', 'deploy', '.github']);
+const dirs = new Set([
+  'apps',
+  'packages',
+  'scripts',
+  'tests',
+  'docs',
+  'assets',
+  'deploy',
+  '.github',
+]);
 const excludedPaths = new Set(['docs/branding', 'docs/GITHUB_SETUP.md']);
 const roots = new Set([
   'package.json',
@@ -68,6 +80,11 @@ async function add(dir, relative = '') {
     if (excludedPaths.has(name)) continue;
     if (!relative && !roots.has(item.name) && !dirs.has(item.name)) continue;
     if (item.name.startsWith('.env') && item.name !== '.env.example') continue;
+    if (
+      ['local.properties', 'key.properties'].includes(item.name) ||
+      /\.(jks|keystore|p12|apk|aab)$/.test(item.name)
+    )
+      continue;
     if (
       /\.(db|log|zip|sqlite)(-|$)/.test(item.name) ||
       item.name === '.setup-code' ||

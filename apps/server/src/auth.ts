@@ -65,6 +65,7 @@ export function sessionFor(store: Store, token?: string): Principal | null {
   if (
     !row ||
     row.revoked ||
+    (row.kind === 'guest' && !row.invitation_id && !store.settings.publicAccessEnabled) ||
     (row.kind === 'staff' && !row.user_id) ||
     (row.kind === 'display' && !store.settings.pickupDisplayEnabled)
   )
@@ -96,7 +97,7 @@ export function createSession(
   invitationId: string | null = null,
 ) {
   const token = secret();
-  const days = kind === 'staff' ? 1 : kind === 'guest' ? 7 : 30;
+  const days = kind === 'staff' ? 0.5 : kind === 'guest' ? 7 : 30;
   store.sqlite.prepare('DELETE FROM sessions WHERE expires_at<?').run(new Date().toISOString());
   store.sqlite
     .prepare(

@@ -1,12 +1,12 @@
 # Architecture
 
-Duckling is one deployable application with a SQLite database and two browser clients. A deployment represents one café and one preparation queue. There is one backend writer, not one database per browser.
+Duckling has one deployable backend with a SQLite database, React guest/admin pages and a Flutter operations client for web and Android. A deployment represents one café and one preparation queue. There is one backend writer, not one database per device.
 
 ```mermaid
 flowchart LR
     Guest[React guest shop and tracking] --> Proxy[Caddy HTTPS]
     Admin[React administration] --> Proxy
-    Staff[Flutter POS and kitchen] --> Proxy
+    Staff[Flutter POS and kitchen · web / Android] --> Proxy
     Display[Flutter pickup display] --> Proxy
     Proxy --> API[Fastify REST and WebSocket]
     API --> DB[(SQLite WAL)]
@@ -17,7 +17,7 @@ flowchart LR
 
 - `apps/server`: authentication, authorization, catalog, order rules, persistence, backups and serving the built clients.
 - `apps/web`: React/TypeScript guest shop, checkout, tracking, printable confirmations and administration.
-- `apps/operations`: Flutter/BLoC POS, order acceptance, kitchen board and pickup display. No native application is shipped in this release.
+- `apps/operations`: Flutter/BLoC POS, order acceptance, kitchen board and pickup display, built for web and native Android.
 - `packages/contracts`: TypeBox schemas, shared TypeScript types/client, and generated OpenAPI and JSON schemas.
 
 Run `npm run contracts` after changing API schemas. The generator fails on unsupported types and writes typed Dart DTOs. Run `dart format apps/operations/lib/core/generated` before committing generated changes. TypeScript requests use the shared client and schema-derived catalog/checkout types. Dart requests use a typed transport and the generated DTOs.
@@ -26,13 +26,13 @@ Run `npm run contracts` after changing API schemas. The generator fails on unsup
 
 Widgets send events to `CartBloc` and `KitchenBloc`. The cart owns draft and submission state; the kitchen owns command progress and errors. `SessionCubit` and `DisplayCubit` observe authorized snapshots from `OperationsRepository`. Blocs never depend on other blocs. Repositories and transports have no `BuildContext`; generated DTOs contain no Flutter imports.
 
-`DraftStorage` and conditional HTTP/browser adapters isolate persistence and platform features. Android can reuse these features, but native authentication, packaging and device testing remain future work.
+`DraftStorage` and conditional HTTP/browser adapters isolate persistence and platform features. Android uses encrypted, server-scoped session storage and a checked server-address flow. Web requests use same-origin HttpOnly cookies. Both targets share repositories, blocs and responsive screens; Android bundles are built locally and are not attached to GitHub releases.
 
 ## Order consistency
 
 The server validates product versions, availability, option selections and quantities. It calculates all money using integer minor units. Each order snapshots product and option names and prices. Catalog changes cannot rewrite past orders.
 
-Order creation allocates a global increasing number, saves the order, writes audit history and records the idempotency result in one SQLite transaction. An idempotency key is scoped to the staff user or invitation. Reusing a key with a different payload is rejected. Tracking tokens are derived from a database-held secret and order ID; only their hashes are indexed.
+Order creation allocates the pickup code and permanent order number, saves the order, writes audit history and records the idempotency result in one SQLite transaction. Pickup codes may be reused after an order ends; order IDs and permanent references remain distinct. An idempotency key is scoped to the staff user or invitation. Reusing a key with a different payload is rejected. Tracking tokens are derived from a database-held secret and order ID; only their hashes are indexed.
 
 Clients persist the exact checkout payload before sending. An ambiguous network result freezes editing and retries the original key and payload. A definite client error unlocks the draft. A changed menu requires an explicit cart review.
 
@@ -48,11 +48,11 @@ POS orders start accepted. Guest orders start pending unless automatic acceptanc
 
 ## Realtime and recovery
 
-WebSocket messages are invalidation notifications, never order records. Clients fetch role-filtered state on connection, change notification, focus (React) and every 30 seconds. Flutter queues a second refresh if a notification arrives during a fetch. Dropped connections retry with bounded exponential backoff. Clients retain stale data while indicating connection loss and wait for server confirmation of writes.
+WebSocket messages are invalidation notifications, never order records. Clients fetch role-filtered state on connection, change notification, focus (React) and every 30 seconds. Flutter queues a second refresh if a notification arrives during a fetch. Dropped sockets retry every ten seconds, subject to the browser retry deadline described below. Clients retain stale data while indicating connection loss and wait for server confirmation of writes.
 
 Each connection is authorized by an HttpOnly session or an individual tracking capability. The pickup API exposes only order ID, number, state and creation time. Tracking strips staff usernames, including lease/edit responses. The tracking capability authorizes its editing catalog and eligible edits without a separate guest cookie. Public order numbers are not access credentials.
 
-Both clients use API responses as their primary connectivity signal and probe health during inactivity or suspected failure. A single delayed request does not block the interface: health probes confirm loss, with a six-second startup grace and a two-second grace for an established connection. Any successful response clears the dialog immediately and retries startup reads. Authentication and request-limit errors are handled separately; health probes are exempt from the API request budget. Flutter observes transport health through its repository and publishes immutable connection snapshots. Its alert cubit compares active orders and a bounded set of recent terminal orders, so cancellation and collection have distinct sounds. Both clients coalesce resource reloads and avoid reloading unrelated catalog/team data for an orders-only invalidation.
+Both clients use API responses as their primary connectivity signal and probe health during inactivity or suspected failure. A single delayed request does not block the interface: health probes confirm loss, with an eight-second startup grace and a three-second grace for an established connection. Probes are single-flight and spaced at least ten seconds apart. Browser guest/admin reconnection stops after two minutes of uninterrupted failure and requires a page reload; POS retries indefinitely. Successful responses during the retry window clear the dialog and retry startup reads. Authentication and request-limit errors are handled separately; health probes are exempt from the API request budget. Flutter observes transport health through its repository and publishes immutable connection snapshots. Its alert cubit compares active orders and a bounded set of recent terminal orders, so new/changed orders, cancellations and approaching/overdue deadlines can have distinct alerts. Both clients coalesce resource reloads and avoid reloading unrelated catalog/team data for an orders-only invalidation.
 
 One role-scoped bootstrap response initializes the guest shop or operations application. Concurrent identical reads share only the in-flight request and mutations invalidate that sharing scope. Bootstrap/socket revisions avoid a redundant first refresh while detecting changes across subscription startup. The POS selects primitive appearance values and preserves its theme until the accent changes. See [performance measurements](performance.md) for the Firefox/Vite comparison and reproduction commands.
 

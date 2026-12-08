@@ -59,6 +59,10 @@ test('business logos, theme, receipt preview, schedules and remembered tracking'
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 48"><rect width="160" height="48" fill="#204f40"/><text x="12" y="30" fill="white" font-size="22">Test Café</text></svg>',
     ),
   });
+  await page
+    .getByRole('dialog', { name: 'Choose image focus' })
+    .getByRole('button', { name: 'Use original', exact: true })
+    .click();
   await expect(page.locator('.logo-stage img')).toHaveCount(1);
   await page.getByLabel('Small logo (optional)', { exact: true }).setInputFiles({
     name: 'test-symbol.svg',
@@ -67,6 +71,13 @@ test('business logos, theme, receipt preview, schedules and remembered tracking'
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" fill="#204f40"/></svg>',
     ),
   });
+  const cropper = page.getByRole('dialog', { name: 'Choose image focus' });
+  const zoom = cropper.getByRole('slider', { name: 'Zoom', exact: true });
+  await zoom.focus();
+  for (let i = 0; i < 5; i++) await zoom.press('ArrowRight');
+  await expect(zoom).toHaveValue('1.25');
+  await cropper.getByRole('button', { name: 'Use crop', exact: true }).click();
+  await expect(cropper).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Save settings', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Save settings', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
@@ -98,6 +109,13 @@ test('business logos, theme, receipt preview, schedules and remembered tracking'
   expect(data.logo).toMatch(/\.svg$/);
   expect(data.smallLogo).toMatch(/\.svg$/);
   expect((await page.request.get(data.logo)).ok()).toBeTruthy();
+  const croppedSvg = await (await page.request.get(data.smallLogo)).text();
+  const viewBox = croppedSvg
+    .match(/viewBox="([^"]+)"/)![1]!
+    .split(/\s+/)
+    .map(Number);
+  expect(viewBox[2]).toBeLessThan(48);
+  expect(viewBox[3]).toBeLessThan(48);
   const invitation = await invite(page),
     guestContext = await browser.newContext();
   await english(guestContext);
@@ -193,7 +211,12 @@ test('pending guest edits lock staff actions, audio runs, visual alert appears a
   browser,
 }) => {
   await owner(page);
-  await settings(page, { acceptanceMode: 'manual', isOpen: true, detailedPreparation: false });
+  await settings(page, {
+    acceptanceMode: 'manual',
+    isOpen: true,
+    detailedPreparation: false,
+    locale: 'de',
+  });
   const active = await (await page.request.get('/api/v1/orders')).json();
   for (const o of active)
     await page.request.post(`/api/v1/orders/${o.id}/status`, {
@@ -241,9 +264,16 @@ test('pending guest edits lock staff actions, audio runs, visual alert appears a
     };
   });
   await operations.goto('/operations/#/orders');
-  await operations
-    .getByRole('button', { name: 'Ton freigeben', exact: true })
-    .click({ timeout: 45000 });
+  const enableSound = operations.getByRole('button', { name: 'Ton freigeben', exact: true });
+  await expect(enableSound).toBeVisible({ timeout: 45000 });
+  await enableSound.hover();
+  await operations.mouse.down();
+  // Audio can unlock and repaint the button while the original press is held.
+  await expect(operations.getByRole('button', { name: 'Ton an', exact: true })).toBeVisible();
+  await operations.mouse.up();
+  await expect
+    .poll(() => operations.evaluate(() => localStorage.getItem('flutter.duckling.soundEnabled')))
+    .toBe('true');
   await expect(operations.getByRole('button', { name: 'Ton an', exact: true })).toBeVisible();
   expect(
     await operations.evaluate(() =>

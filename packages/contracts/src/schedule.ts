@@ -69,6 +69,7 @@ export function productOrderable(
   const category = categories.find((category) => category.id === product.categoryId);
   return (
     product.available &&
+    category?.available !== false &&
     !product.archived &&
     availableAt(product.availability, timezone, now) &&
     availableAt(category?.availability, timezone, now)

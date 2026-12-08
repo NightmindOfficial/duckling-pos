@@ -2,8 +2,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../apps/server/src/app.js';
+import { seed } from '../tests/fixtures/menu.js';
 const dir = await mkdtemp(path.join(os.tmpdir(), 'duckling-e2e-'));
-const { app } = await createApp({
+const { app, store } = await createApp({
   dataDir: dir,
   root: process.cwd(),
   origin: process.env.DUCKLING_E2E_ORIGIN ?? 'http://127.0.0.1:4173',
@@ -13,6 +14,9 @@ const { app } = await createApp({
   rateLimitMax: 10000,
   sourceUrl: '/source.zip',
 });
+// Test data is explicit and never part of first-time installation.
+seed(store);
+store.settings = { ...store.settings, isOpen: true, pickupDisplayEnabled: true };
 let closing = false;
 const close = () => {
   if (closing) return;

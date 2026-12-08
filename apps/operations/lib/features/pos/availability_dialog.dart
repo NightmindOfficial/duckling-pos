@@ -1,7 +1,83 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
+
 import '../../core/models.dart';
 import '../../core/l10n.dart';
+
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../core/repository.dart';
+import '../../core/session_cubit.dart';
+
+class CategoryAvailabilityDialog extends StatefulWidget {
+  const CategoryAvailabilityDialog({super.key});
+  @override
+  State<CategoryAvailabilityDialog> createState() =>
+      _CategoryAvailabilityDialogState();
+}
+
+class _CategoryAvailabilityDialogState
+    extends State<CategoryAvailabilityDialog> {
+  bool busy = false;
+  String? error;
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr(context, 'Category availability')),
+    content: SizedBox(
+      width: 480,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              tr(
+                context,
+                'Unavailable categories block all their products. Individual product settings stay saved.',
+              ),
+            ),
+            const SizedBox(height: 16),
+            for (final category
+                in context.watch<SessionCubit>().state.catalog?.categories ??
+                    <Category>[])
+              SwitchListTile.adaptive(
+                title: Text(category.name),
+                value: category.available != false,
+                onChanged: busy
+                    ? null
+                    : (enabled) async {
+                        setState(() {
+                          busy = true;
+                          error = null;
+                        });
+                        try {
+                          await context
+                              .read<OperationsRepository>()
+                              .categoryAvailability(category, enabled);
+                        } catch (e) {
+                          if (mounted) setState(() => error = e.toString());
+                        } finally {
+                          if (mounted) setState(() => busy = false);
+                        }
+                      },
+              ),
+            if (busy) const LinearProgressIndicator(),
+            if (error != null)
+              Text(
+                error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(tr(context, 'Close')),
+      ),
+    ],
+  );
+}
 
 class ProductScheduleDialog extends StatelessWidget {
   final Product product;

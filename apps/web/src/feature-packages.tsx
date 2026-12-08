@@ -1,16 +1,52 @@
-import { Monitor, ShoppingBag, Coins, Printer } from 'lucide-react';
+import { Monitor, ShoppingBag, Coins, Printer, Percent, TicketPercent, Scale } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { featurePackages, type Settings } from '@duckling/contracts';
 import { Switch } from './components';
 import { useLocale } from './i18n';
 
+function Subpackage({
+  icon: Icon,
+  title,
+  enabled,
+  disabled,
+  toggle,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  enabled: boolean;
+  disabled?: boolean;
+  toggle: (next: boolean) => void;
+  children?: ReactNode;
+}) {
+  const { t } = useLocale();
+  return (
+    <section
+      className={`subpackage ${enabled && !disabled ? 'is-enabled' : ''}`}
+      aria-label={t(title)}
+    >
+      <header>
+        <span className="subpackage-icon">
+          <Icon size={20} />
+        </span>
+        <strong>{t(title)}</strong>
+        <Switch label={t(title)} checked={enabled} disabled={disabled} change={toggle} />
+      </header>
+      <div className="subpackage-body">{children}</div>
+    </section>
+  );
+}
 export function FeaturePackages({
   value,
   change,
   configureDisplay,
+  configurePromos,
 }: {
   value: Settings;
   change: <K extends keyof Settings>(key: K, next: Settings[K]) => void;
   configureDisplay: () => void;
+  configurePromos: () => void;
 }) {
   const { t } = useLocale();
   const icons = { 'pickup-display': Monitor, 'order-methods': ShoppingBag, prices: Coins };
@@ -30,7 +66,7 @@ export function FeaturePackages({
           >
             <header className="feature-package-header">
               <span className="feature-package-icon">
-                <Icon size={23} aria-hidden="true" />
+                <Icon size={23} />
               </span>
               <div>
                 <h3>{t(pack.name)}</h3>
@@ -57,39 +93,57 @@ export function FeaturePackages({
               </div>
             )}
             {pack.id === 'order-methods' && (
-              <fieldset className="feature-package-options" disabled={!enabled}>
-                <label className="setting-toggle">
-                  <span>{t('Automatic takeaway discount')}</span>
-                  <Switch
-                    label={t('Automatic takeaway discount')}
-                    checked={value.takeawayDiscountEnabled}
-                    disabled={!value.pricesEnabled || !enabled}
-                    change={(next) => change('takeawayDiscountEnabled', next)}
-                  />
-                </label>
-                <div className="feature-package-fields">
-                  <label>
-                    {t('Takeaway discount')} (%)
-                    <input
-                      type="number"
-                      min={0.01}
-                      max={100}
-                      step={0.01}
-                      disabled={!value.pricesEnabled || !enabled || !value.takeawayDiscountEnabled}
-                      value={value.takeawayDiscountPercent / 100}
-                      onChange={(e) =>
-                        change('takeawayDiscountPercent', Math.round(Number(e.target.value) * 100))
-                      }
-                    />
-                  </label>
-                </div>
-                {!value.pricesEnabled && (
-                  <p className="hint">{t('Requires the Prices package.')}</p>
-                )}
-              </fieldset>
+              <div className="feature-package-options">
+                <Subpackage
+                  icon={Percent}
+                  title="Automatic order-method discount"
+                  enabled={value.takeawayDiscountEnabled}
+                  disabled={!enabled || !value.pricesEnabled}
+                  toggle={(next) => change('takeawayDiscountEnabled', next)}
+                >
+                  <p>{t('Automatically discount orders for one selected order method.')}</p>
+                  {value.takeawayDiscountEnabled && (
+                    <div className="feature-package-fields">
+                      <label>
+                        {t('Discounted order method')}
+                        <select
+                          value={value.methodDiscountMode ?? 'takeaway'}
+                          disabled={!enabled || !value.pricesEnabled}
+                          onChange={(e) =>
+                            change('methodDiscountMode', e.target.value as 'dine-in' | 'takeaway')
+                          }
+                        >
+                          <option value="takeaway">{t('To take away')}</option>
+                          <option value="dine-in">{t('For here')}</option>
+                        </select>
+                      </label>
+                      <label>
+                        {t('Order-method discount')} (%)
+                        <input
+                          type="number"
+                          min={0.01}
+                          max={100}
+                          step={0.01}
+                          disabled={!enabled || !value.pricesEnabled}
+                          value={value.takeawayDiscountPercent / 100}
+                          onChange={(e) =>
+                            change(
+                              'takeawayDiscountPercent',
+                              Math.round(Number(e.target.value) * 100),
+                            )
+                          }
+                        />
+                      </label>
+                    </div>
+                  )}
+                  {!value.pricesEnabled && (
+                    <p className="hint">{t('Requires the Prices package.')}</p>
+                  )}
+                </Subpackage>
+              </div>
             )}
             {pack.id === 'prices' && (
-              <fieldset className="feature-package-options">
+              <div className="feature-package-options">
                 <div className="feature-package-fields">
                   <label>
                     {t('Currency')}
@@ -102,28 +156,52 @@ export function FeaturePackages({
                     />
                   </label>
                 </div>
-                <label className="setting-toggle">
-                  <span>{t('POS discounts')}</span>
-                  <Switch
-                    label={t('POS discounts')}
-                    checked={value.discountsEnabled}
+                <div className="subpackages">
+                  <Subpackage
+                    icon={Percent}
+                    title="POS discounts"
+                    enabled={value.discountsEnabled}
                     disabled={!enabled}
-                    change={(next) => change('discountsEnabled', next)}
-                  />
-                </label>
-                <p className="hint">
-                  {t(
-                    'Grant optional percentage or fixed discounts on orders or individual basket positions.',
-                  )}
-                </p>
-                <div className="package-coming-soon">
-                  <div>
-                    <strong>{t('Taxes')}</strong>
-                    <span>{t('Coming soon')}</span>
-                  </div>
-                  <p>{t('More tax settings within the Prices package.')}</p>
+                    toggle={(next) => change('discountsEnabled', next)}
+                  >
+                    <p>
+                      {t(
+                        'Grant optional percentage or fixed discounts on orders or individual basket positions.',
+                      )}
+                    </p>
+                  </Subpackage>
+                  <Subpackage
+                    icon={TicketPercent}
+                    title="Promo codes"
+                    enabled={value.promoCodesEnabled ?? false}
+                    disabled={!enabled}
+                    toggle={(next) => change('promoCodesEnabled', next)}
+                  >
+                    <p>
+                      {t(
+                        'Offer codes with limits, validity periods and product or invitation restrictions.',
+                      )}
+                    </p>
+                    {enabled && value.promoCodesEnabled && (
+                      <button type="button" className="secondary" onClick={configurePromos}>
+                        {t('Manage promo codes')}
+                      </button>
+                    )}
+                  </Subpackage>
+                  <section className="subpackage is-coming-soon">
+                    <header>
+                      <span className="subpackage-icon">
+                        <Scale size={20} />
+                      </span>
+                      <strong>{t('Taxes')}</strong>
+                      <span className="feature-state">{t('Coming soon')}</span>
+                    </header>
+                    <div className="subpackage-body">
+                      <p>{t('More tax settings within the Prices package.')}</p>
+                    </div>
+                  </section>
                 </div>
-              </fieldset>
+              </div>
             )}
           </section>
         );
@@ -131,7 +209,7 @@ export function FeaturePackages({
       <section className="feature-package is-coming-soon" aria-label={t('Receipt printing')}>
         <header className="feature-package-header">
           <span className="feature-package-icon">
-            <Printer size={23} aria-hidden="true" />
+            <Printer size={23} />
           </span>
           <div>
             <h3>{t('Receipt printing')}</h3>

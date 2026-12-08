@@ -89,20 +89,20 @@ test.afterEach(async ({ page }) => {
   if (original) await page.request.put('/api/v1/admin/settings', { headers, data: original });
 });
 
-async function checkSpinner(page: Page) {
+async function checkLoadingAnimation(page: Page) {
   await page.context().setOffline(true);
   await page.evaluate(() => window.dispatchEvent(new Event('offline')));
-  const orbit = page.locator('.connection-dialog[open] .connection-orbit');
-  await expect(orbit).toBeVisible({ timeout: 20000 });
-  await expect(orbit).toHaveCSS('animation-name', 'connection-spin');
-  expect(
-    await orbit.evaluate((node) => node.getAnimations()[0]!.effect!.getTiming().iterations),
-  ).toBe(Infinity);
-  const movement = await orbit.evaluate(async (node) => {
-    const before = getComputedStyle(node).transform;
+  const animation = page.locator('.connection-dialog[open] video');
+  await expect(animation).toBeVisible({ timeout: 25000 });
+  await expect(animation).toHaveAttribute('src', /^blob:/);
+  await expect(animation).toHaveJSProperty('loop', true);
+  await expect(animation).toHaveJSProperty('paused', false);
+  const movement = await animation.evaluate(async (element) => {
+    const node = element as HTMLVideoElement;
+    const before = node.currentTime;
     for (let i = 0; i < 5; i++)
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    return [before, getComputedStyle(node).transform];
+    return [before, node.currentTime];
   });
   expect(movement[0]).not.toBe(movement[1]);
   await page.context().setOffline(false);
@@ -194,7 +194,7 @@ test('checkout handoff and nested edits release scrolling, pending method change
     await expect(editor).toHaveCount(0);
     await expect.poll(() => guest.evaluate(() => document.body.style.overflow)).not.toBe('hidden');
     await guest.getByRole('link', { name: 'Order again', exact: true }).click();
-    await checkSpinner(guest);
+    await checkLoadingAnimation(guest);
     await guest.screenshot({ path: 'test-results/guest-final-fixes.png', fullPage: true });
   } finally {
     await context.setOffline(false);
@@ -202,7 +202,7 @@ test('checkout handoff and nested edits release scrolling, pending method change
   }
 });
 
-test('history filters and page controls replace infinite loading, and the admin connection indicator rotates', async ({
+test('history filters and page controls replace infinite loading, and admin reconnection plays the cached loading clip', async ({
   page,
 }) => {
   test.setTimeout(120000);
@@ -259,7 +259,7 @@ test('history filters and page controls replace infinite loading, and the admin 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
   await page.screenshot({ path: 'test-results/history-mobile.png', fullPage: true });
   await page.setViewportSize({ width: 1280, height: 720 });
-  await checkSpinner(page);
+  await checkLoadingAnimation(page);
 });
 
 test('POS has neutral dark surfaces, seconds, aligned toolbar controls and translated account actions', async ({

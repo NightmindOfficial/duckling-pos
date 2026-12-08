@@ -1,3 +1,4 @@
+import { orderReasonDefinitions } from './commerce.js';
 import { Type, type Static } from '@sinclair/typebox';
 
 const object = <T extends Record<string, any>>(properties: T) =>
@@ -54,10 +55,69 @@ export const DiscountInputSchema = object({
   description: Type.String({ maxLength: 160 }),
 });
 export type DiscountInput = Static<typeof DiscountInputSchema>;
+export const PromoInputSchema = object({
+  categoryIds: Type.Optional(Type.Array(Type.String(), { maxItems: 5000, uniqueItems: true })),
+  showOnProducts: Type.Optional(Type.Boolean()),
+  automatic: Type.Optional(Type.Boolean()),
+  combinable: Type.Optional(Type.Boolean()),
+  serviceModes: Type.Optional(ServiceModesSchema),
+  code: Type.String({ minLength: 2, maxLength: 40, pattern: '^[A-Za-z0-9_-]+$' }),
+  description: Type.String({ maxLength: 160 }),
+  type: Type.Union([Type.Literal('percent'), Type.Literal('amount')]),
+  value: Type.Integer({ minimum: 1, maximum: 10000000 }),
+  minimum: Type.Integer({ minimum: 0, maximum: 10000000 }),
+  maximumDiscount: Type.Unsafe<number | null>({
+    type: 'integer',
+    nullable: true,
+    minimum: 1,
+    maximum: 10000000,
+  }),
+  maximumUses: Type.Unsafe<number | null>({
+    type: 'integer',
+    nullable: true,
+    minimum: 1,
+    maximum: 10000000,
+  }),
+  startsAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+  endsAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+  productIds: Type.Array(Type.String(), { maxItems: 5000, uniqueItems: true }),
+  invitationIds: Type.Array(Type.String(), { maxItems: 5000, uniqueItems: true }),
+  enabled: Type.Boolean(),
+});
+export type PromoInput = Static<typeof PromoInputSchema>;
+export type Promo = PromoInput & { id: string; version: number; uses: number };
+export const PromoSnapshotSchema = object({
+  categoryIds: Type.Optional(Type.Array(Type.String())),
+  eligibleProductIds: Type.Optional(Type.Array(Type.String())),
+  showOnProducts: Type.Optional(Type.Boolean()),
+  automatic: Type.Optional(Type.Boolean()),
+  combinable: Type.Optional(Type.Boolean()),
+  serviceModes: Type.Optional(ServiceModesSchema),
+  id: Type.String(),
+  code: Type.String(),
+  description: Type.String(),
+  type: Type.Union([Type.Literal('percent'), Type.Literal('amount')]),
+  value: Type.Integer(),
+  minimum: Type.Integer(),
+  maximumDiscount: Type.Union([Type.Integer(), Type.Null()]),
+  productIds: Type.Array(Type.String()),
+});
+export type PromoSnapshot = Static<typeof PromoSnapshotSchema>;
+export const PromoOfferSchema = object({
+  ...PromoSnapshotSchema.properties,
+  valid: Type.Boolean(),
+  reason: Type.Optional(Type.String()),
+});
+export type PromoOffer = Static<typeof PromoOfferSchema>;
 export const AppliedDiscountSchema = object({
   ...DiscountInputSchema.properties,
   amount: Type.Integer({ minimum: 0 }),
-  source: Type.Union([Type.Literal('manual'), Type.Literal('takeaway')]),
+  source: Type.Union([
+    Type.Literal('manual'),
+    Type.Literal('takeaway'),
+    Type.Literal('dine-in'),
+    Type.Literal('promo'),
+  ]),
 });
 export type AppliedDiscount = Static<typeof AppliedDiscountSchema>;
 export const OptionSchema = object({
@@ -83,6 +143,7 @@ export const CategorySchema = object({
   name: Type.String({ minLength: 1, maxLength: 80 }),
   sort: Type.Integer(),
   color: Type.String({ pattern: '^#[0-9a-fA-F]{6}$' }),
+  available: Type.Optional(Type.Boolean()),
   availability: Type.Optional(AvailabilitySchema),
 });
 // A nullable scalar keeps AJV from coercing an invalid zero into the null branch of anyOf.
@@ -127,10 +188,16 @@ export const ProductSchema = Type.Intersect([
     id: Type.String(),
     version: Type.Integer(),
     orderable: Type.Optional(Type.Boolean()),
+    categoryUnavailable: Type.Optional(Type.Boolean()),
   }),
 ]);
 export type ProductInput = Static<typeof ProductInputSchema>;
-export type Product = ProductInput & { id: string; version: number; orderable?: boolean };
+export type Product = ProductInput & {
+  id: string;
+  version: number;
+  orderable?: boolean;
+  categoryUnavailable?: boolean;
+};
 export type Category = Static<typeof CategorySchema>;
 export type OptionGroup = Static<typeof OptionGroupSchema>;
 export const ScheduleSlotSchema = object({
@@ -177,12 +244,23 @@ export const GuestPlaceholderSchema = object({
   titleEn: Type.String({ maxLength: 160 }),
   textEn: Type.String({ maxLength: 400 }),
   icon: Type.Union(
-    ['coffee', 'bag', 'invitation', 'clock', 'menu', 'none'].map((v) => Type.Literal(v)),
+    ['coffee', 'bag', 'invitation', 'clock', 'menu', 'compass', 'sparkles', 'none'].map((v) =>
+      Type.Literal(v),
+    ),
   ),
   style: Type.Union(['soft', 'outlined', 'minimal'].map((v) => Type.Literal(v))),
   alignment: Type.Union([Type.Literal('center'), Type.Literal('left')]),
 });
 export const GuestPlaceholdersSchema = object({
+  notFound: Type.Optional(
+    object({
+      ...GuestPlaceholderSchema.properties,
+      animation: Type.Union(['orbit', 'search', 'float', 'none'].map((v) => Type.Literal(v))),
+      showCode: Type.Boolean(),
+      actionLabel: Type.String({ maxLength: 80 }),
+      actionLabelEn: Type.String({ maxLength: 80 }),
+    }),
+  ),
   emptyCart: GuestPlaceholderSchema,
   invitation: GuestPlaceholderSchema,
   invalidInvitation: GuestPlaceholderSchema,
@@ -402,6 +480,8 @@ export const InvitationInputSchema = object({
 export const SettingsSchema = object({
   name: Type.String({ minLength: 1, maxLength: 80 }),
   subtitle: Type.String({ maxLength: 160 }),
+  linkPreviewTitle: Type.Optional(Type.String({ maxLength: 120 })),
+  linkPreviewDescription: Type.Optional(Type.String({ maxLength: 300 })),
   logo: Type.String({ maxLength: 200 }),
   smallLogo: Type.String({ maxLength: 200 }),
   address: Type.String({ maxLength: 500 }),
@@ -409,12 +489,17 @@ export const SettingsSchema = object({
   accentColor: Type.String({ pattern: '^#[0-9a-fA-F]{6}$' }),
   appearance: AppearanceSettingsSchema,
   pickupDisplayEnabled: Type.Boolean(),
+  publicAccessEnabled: Type.Optional(Type.Boolean()),
   autoRejectAfterMinutes: Type.Integer({ minimum: 0, maximum: 1440 }),
   pricesEnabled: Type.Boolean(),
   orderMethodsEnabled: Type.Boolean(),
   discountsEnabled: Type.Boolean(),
+  promoCodesEnabled: Type.Optional(Type.Boolean()),
   takeawayDiscountEnabled: Type.Boolean(),
   takeawayDiscountPercent: Type.Integer({ minimum: 1, maximum: 10000 }),
+  methodDiscountMode: Type.Optional(
+    Type.Union([Type.Literal('dine-in'), Type.Literal('takeaway')]),
+  ),
   autoAccept: Type.Boolean(),
   acceptanceMode: Type.Union([
     Type.Literal('manual'),
@@ -427,6 +512,21 @@ export const SettingsSchema = object({
     Type.Literal('closed'),
     Type.Literal('automatic'),
   ]),
+  invitationAcceptance: Type.Optional(
+    object({
+      acceptanceMode: Type.Union([
+        Type.Literal('manual'),
+        Type.Literal('always'),
+        Type.Literal('schedule'),
+      ]),
+      acceptanceSchedule: Type.Array(ScheduleSlotSchema, { maxItems: 100 }),
+      outsideSchedule: Type.Union([
+        Type.Literal('manual'),
+        Type.Literal('closed'),
+        Type.Literal('automatic'),
+      ]),
+    }),
+  ),
   detailedPreparation: Type.Boolean(),
   serviceTargetSeconds: Type.Integer({ minimum: 5, maximum: 7200 }),
   pickup: PickupSettingsSchema,
@@ -439,6 +539,11 @@ export const SettingsSchema = object({
 });
 export type Settings = Static<typeof SettingsSchema>;
 export const CheckoutSchema = object({
+  channel: Type.Optional(Type.Union([Type.Literal('guest'), Type.Literal('pos')])),
+  promoCodes: Type.Optional(
+    Type.Array(Type.String({ minLength: 2, maxLength: 40 }), { maxItems: 20, uniqueItems: true }),
+  ),
+  promoCode: Type.Optional(Type.String({ maxLength: 40 })),
   discount: Type.Optional(DiscountInputSchema),
   serviceMode: Type.Optional(Type.Union([Type.Literal('dine-in'), Type.Literal('takeaway')])),
   closedOrderingConfirmed: Type.Optional(Type.Boolean()),
@@ -460,17 +565,7 @@ export type Checkout = Static<typeof CheckoutSchema>;
 export const TransitionSchema = object({
   reason: Type.Optional(Type.String({ maxLength: 500 })),
   reasonCode: Type.Optional(
-    Type.Union(
-      [
-        'cannot-prepare',
-        'customer-request',
-        'mistake',
-        'closed',
-        'not-collected',
-        'too-many',
-        'link-blocked',
-      ].map((v) => Type.Literal(v)),
-    ),
+    Type.Union(orderReasonDefinitions.map((reason) => Type.Literal(reason.id))),
   ),
   status: StatusSchema,
   version: Type.Integer({ minimum: 1 }),
@@ -542,6 +637,9 @@ export interface OrderItem {
   tags?: Static<typeof OrderTagsSchema>;
 }
 export interface Order {
+  promos?: PromoSnapshot[];
+  methodDiscountMode?: 'dine-in' | 'takeaway';
+  promo?: PromoSnapshot;
   discount?: DiscountInput;
   discounts?: AppliedDiscount[];
   takeawayDiscountPercent?: number;
@@ -580,6 +678,7 @@ export interface OrderAddition {
   decidedAt?: string;
 }
 export interface Catalog {
+  promotions?: PromoOffer[];
   products: Product[];
   categories: Category[];
   settings: Settings;
@@ -644,6 +743,11 @@ export const OrderAdditionSchema = object({
   decidedAt: Type.Optional(Type.String()),
 });
 export const OrderSchema = object({
+  promos: Type.Optional(Type.Array(PromoSnapshotSchema)),
+  methodDiscountMode: Type.Optional(
+    Type.Union([Type.Literal('dine-in'), Type.Literal('takeaway')]),
+  ),
+  promo: Type.Optional(PromoSnapshotSchema),
   discount: Type.Optional(DiscountInputSchema),
   discounts: Type.Optional(Type.Array(AppliedDiscountSchema)),
   takeawayDiscountPercent: Type.Optional(Type.Integer()),
@@ -671,12 +775,14 @@ export const OrderSchema = object({
   additions: Type.Optional(Type.Array(OrderAdditionSchema)),
 });
 export const CatalogSchema = object({
+  promotions: Type.Optional(Type.Array(PromoOfferSchema)),
   products: Type.Array(
     Type.Object({
       ...ProductInputSchema.properties,
       id: Type.String(),
       version: Type.Integer(),
       orderable: Type.Optional(Type.Boolean()),
+      categoryUnavailable: Type.Optional(Type.Boolean()),
     }),
   ),
   categories: Type.Array(CategorySchema),
@@ -745,6 +851,7 @@ export const schemas = {
     id: Type.String(),
     version: Type.Integer(),
     orderable: Type.Optional(Type.Boolean()),
+    categoryUnavailable: Type.Optional(Type.Boolean()),
   }),
   Option: OptionSchema,
   OptionGroup: OptionGroupSchema,
@@ -766,6 +873,7 @@ export * from './features.js';
 export * from './product-tags.js';
 export * from './updates.js';
 export * from './quantity-limits.js';
+export * from './pricing.js';
 
 export {
   permitsServiceMode,

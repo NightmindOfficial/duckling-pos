@@ -22,33 +22,30 @@ Order ticket(String status, {bool preparing = false}) => Order.fromJson({
 });
 
 void main() {
-  test(
-    'pending tickets count down only with an enabled acceptance deadline and warn before expiry',
-    () {
-      final order = ticket('pending');
-      expect(OrderDeadline.forOrder(order, now: base), isNull);
-      OrderDeadline at(int seconds) => OrderDeadline.forOrder(
-        order,
-        now: base.add(Duration(seconds: seconds)),
+  test('pending tickets count down only with an enabled acceptance deadline and warn before expiry', () {
+    final order = ticket('pending');
+    expect(OrderDeadline.forOrder(order, now: base), isNull);
+    OrderDeadline at(int seconds) => OrderDeadline.forOrder(
+      order,
+      now: base.add(Duration(seconds: seconds)),
+      autoRejectAfterMinutes: 1,
+    )!;
+    expect(at(0).remaining, 60);
+    expect(at(47).urgency, 0);
+    expect(at(48).urgency, 1);
+    expect(at(55).urgency, 2);
+    expect(at(61).remaining, -1);
+    expect(at(61).urgency, 2);
+    expect(at(0).acceptance, true);
+    expect(
+      OrderDeadline.forOrder(
+        ticket('rejected'),
+        now: base,
         autoRejectAfterMinutes: 1,
-      )!;
-      expect(at(0).remaining, 60);
-      expect(at(47).urgency, 0);
-      expect(at(48).urgency, 1);
-      expect(at(55).urgency, 2);
-      expect(at(61).remaining, -1);
-      expect(at(61).urgency, 2);
-      expect(at(0).acceptance, true);
-      expect(
-        OrderDeadline.forOrder(
-          ticket('rejected'),
-          now: base,
-          autoRejectAfterMinutes: 1,
-        ),
-        isNull,
-      );
-    },
-  );
+      ),
+      isNull,
+    );
+  });
   test('preparation timing remains independent of the pending deadline', () {
     expect(
       OrderDeadline.forOrder(

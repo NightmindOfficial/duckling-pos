@@ -1,17 +1,23 @@
-# Interface review · 1.0.0-rc.3
+# README screenshots
 
-Captured during passing browser tests with isolated sample data, then visually inspected.
+The main README uses these English screenshots from the production web builds with isolated sample data. The example business and its menu are not installed as defaults.
 
-| Interface           | Screenshots                                                                                                                              |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| POS                 | [Tablet](pos-tablet.png) · [Product dialog](pos-product-dialog.png) · [Availability](pos-availability.png)                               |
-| Staff access        | [Six-field PIN login](pin-login.png)                                                                                                     |
-| Orders and kitchen  | [Kitchen](kitchen-desktop.png) · [Incoming/edited order alert](kitchen-alert.png) · [Overdue countdown](pos-timer-overdue.png)           |
-| Guest shop          | [Desktop with categories](shop-desktop.png) · [Mobile](shop-mobile.png)                                                                  |
-| Tracking            | [Preparation progress](tracking-timer.png) · [Cancelled order](tracking-cancelled.png)                                                   |
-| Administration      | [Menu cards](admin-menu.png) · [Reorder handles](admin-menu-v3.png) · [Team](admin-team.png) · [Opening hours](settings-hours.png)       |
-| Receipts            | [Configuration and preview](settings-receipt.png) · [Customized confirmation](receipt-custom.png)                                        |
-| Pickup display      | [Desktop](pickup-desktop.png) · [Fullscreen without navigation](pickup-immersive.png) · [Phone](pickup-mobile.png) · [4K](pickup-4k.png) |
-| Connection recovery | [Reconnect dialog](connection-dialog.png)                                                                                                |
+| View           | Image                                                                      |
+| -------------- | -------------------------------------------------------------------------- |
+| POS            | [Light](readme/pos-light.png) / [Dark](readme/pos-dark.png)                |
+| Guest menu     | [Desktop](readme/guest-menu.png) / [Phone basket](readme/guest-mobile.png) |
+| Kitchen        | [Preparation board](readme/kitchen.png)                                    |
+| Tracking       | [Guest order](readme/tracking.png)                                         |
+| Pickup display | [Paired screen](readme/pickup-display.png)                                 |
+| Administration | [Products](readme/administration.png)                                      |
 
-New installations use neutral branding.
+## Refresh
+
+```sh
+npm run build:pos
+npm run build
+npx playwright install chromium
+npm run docs:screenshots
+```
+
+The capture script starts its own server and temporary database, writes only the eight README images, then removes its sample data. It does not use a running development or production installation. Review the images before committing, especially after changes to navigation, typography or branding.

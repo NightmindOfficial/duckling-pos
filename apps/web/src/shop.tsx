@@ -4,12 +4,16 @@ import type { ProductTag } from '@duckling/contracts';
 import { customCopy } from './custom-copy';
 import { useCheckoutCelebration } from './checkout-celebration';
 import { DiscountLines } from './discount-lines';
+import { PromoCodeField } from './promo-code';
+import { priceBasket, selectAutomaticPromos, type PromoSnapshot } from '@duckling/contracts';
 import {
   configurationServiceModes,
   productQuantityLimit,
   permitsOptionServiceMode,
   type ServiceMode,
   availableAt,
+  promoMatchesProduct,
+  promoHasScope,
 } from '@duckling/contracts';
 import {
   GuestProductCard,
@@ -17,6 +21,7 @@ import {
   OpeningCountdown,
   ProductBadges,
   SignaturePicks,
+  CategoryPromoBadge,
 } from './menu-products';
 import { ApiError } from '@duckling/contracts/client';
 import { defaultSettings } from '@duckling/contracts/defaults';
@@ -82,10 +87,12 @@ import {
   type CartLine,
 } from './lib';
 import { useLocale } from './i18n';
+import { AppLoading, useStartupReady } from './app-brand';
 import { PinLogin } from './pin';
 import { ActiveOrders, rememberOrder } from './active-orders';
 import { OrderEditor } from './order-edit';
 import { ReceiptContent } from './receipt';
+import { returnFromReceipt, printReceipt } from './receipt-actions';
 import { TrackerAnimation } from './tracker-animation';
 import { TrackerSound } from './tracker-sound';
 import { useBranding, applyBranding } from './branding';
@@ -146,16 +153,31 @@ export function Invitation() {
 export function Access({ setup = false }: { setup?: boolean }) {
   const { t } = useLocale(),
     navigate = useNavigate(),
-    info = useResource(() => api.info());
+    info = useResource(async () => {
+      const [details, session] = await Promise.all([
+        api.info(),
+        api.session().catch((error: unknown) => {
+          if (error instanceof ApiError && error.status === 401) return null;
+          throw error;
+        }),
+      ]);
+      return { ...details, session };
+    });
+  useStartupReady(!!info.error || (!!info.data && info.data.session?.kind !== 'staff'));
   const [username, setUsername] = useState(''),
     [password, setPassword] = useState(''),
     [code, setCode] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
     [pinMode, setPinMode] = useState(false);
-  const configure = setup || info.data?.setupRequired;
+  const configure = info.data?.setupRequired === true;
+  const signedInSession = info.data?.session?.kind === 'staff' ? info.data.session : null;
+  useEffect(() => {
+    if (signedInSession && signedInSession.role !== 'admin')
+      location.replace(`/operations/#/${signedInSession.role === 'kitchen' ? 'kitchen' : 'pos'}`);
+  }, [signedInSession]);
   function signedIn(session: Session) {
-    if (session.role === 'admin') navigate('/admin');
+    if (session.role === 'admin') navigate('/admin', { replace: true });
     else location.assign(`/operations/#/${session.role === 'kitchen' ? 'kitchen' : 'pos'}`);
   }
   async function submit(event: FormEvent) {
@@ -176,10 +198,35 @@ export function Access({ setup = false }: { setup?: boolean }) {
       setBusy(false);
     }
   }
+  if (!info.data)
+    return (
+      <main className="access-page">
+        {info.error ? (
+          <section className="access-card">
+            <ErrorBox message={info.error} />
+            <button className="primary" onClick={() => void info.reload()}>
+              {t('Try again')}
+            </button>
+          </section>
+        ) : (
+          <AppLoading />
+        )}
+      </main>
+    );
+  if (signedInSession)
+    return signedInSession.role === 'admin' ? (
+      <Navigate to="/admin" replace />
+    ) : (
+      <main className="access-page">
+        <AppLoading />
+      </main>
+    );
+  if (setup && !configure) return <Navigate to="/login" replace />;
+  if (!setup && configure) return <Navigate to="/setup" replace />;
   return (
     <main className="access-page">
       <header>
-        <Brand />
+        <Brand appFallback />
         <Language />
       </header>
       <div className="access-card">
@@ -274,13 +321,15 @@ export function ProductPicker({
   serviceMode,
   initialLine,
   alreadyOrdered = 0,
+  selectedPromos = [],
 }: {
+  selectedPromos?: PromoSnapshot[];
   alreadyOrdered?: number;
   initialLine?: CartLine;
   serviceMode?: ServiceMode;
   product: Product;
   catalog: Catalog;
-  onAdd: (line: CartLine) => void;
+  onAdd: (line: CartLine, promos?: PromoSnapshot[]) => void;
   onClose: () => void;
 }) {
   const { t, locale } = useLocale();
@@ -301,7 +350,27 @@ export function ProductPicker({
         ),
     ),
     [quantity, setQuantity] = useState(initialLine?.quantity ?? 1),
-    [note, setNote] = useState(initialLine?.note ?? '');
+    [note, setNote] = useState(initialLine?.note ?? ''),
+    [promoPicks, setPromoPicks] = useState<string[]>(() => {
+      const chosen: PromoSnapshot[] = [];
+      for (const offer of catalog.promotions ?? []) {
+        if (
+          !offer.valid ||
+          !offer.showOnProducts ||
+          offer.automatic ||
+          !promoMatchesProduct(offer, product) ||
+          selectedPromos.some((p) => p.code === offer.code)
+        )
+          continue;
+        const combined = [...selectedPromos, ...chosen, offer];
+        if (combined.length > 1 && combined.some((p) => p.combinable === false)) continue;
+        chosen.push(offer);
+      }
+      return chosen.map((p) => p.code);
+    });
+  const productPromos = (catalog.promotions ?? []).filter(
+    (p) => p.valid && p.showOnProducts && promoMatchesProduct(p, product),
+  );
   const valid = validOptions(product, optionIds, serviceMode),
     price = Math.max(
       0,
@@ -413,6 +482,56 @@ export function ProductPicker({
           )}
         </p>
       )}
+      {productPromos.length > 0 && (
+        <section className="product-promotions">
+          <h3>{t('Promo codes')}</h3>
+          {productPromos.map((offer) => (
+            <label key={offer.code}>
+              <input
+                type="checkbox"
+                checked={
+                  !!offer.automatic ||
+                  selectedPromos.some((p) => p.code === offer.code) ||
+                  promoPicks.includes(offer.code)
+                }
+                disabled={!!offer.automatic || selectedPromos.some((p) => p.code === offer.code)}
+                onChange={(e) =>
+                  setPromoPicks((current) =>
+                    e.target.checked
+                      ? [...current, offer.code]
+                      : current.filter((c) => c !== offer.code),
+                  )
+                }
+              />
+              <span>
+                <strong>{offer.code}</strong>
+                <small>
+                  {offer.automatic
+                    ? t('Applied automatically when eligible')
+                    : offer.description || t('Apply this promo code')}{' '}
+                  ·{' '}
+                  {offer.type === 'percent'
+                    ? `${offer.value / 100} %`
+                    : money(offer.value, catalog.settings.currency, locale)}
+                </small>
+                {offer.minimum > 0 && (
+                  <small>
+                    {t('Minimum order value')}:{' '}
+                    {money(offer.minimum, catalog.settings.currency, locale)}
+                  </small>
+                )}
+                {offer.serviceModes?.length === 1 && (
+                  <small>
+                    {t(
+                      offer.serviceModes[0] === 'takeaway' ? 'Only to take away' : 'Only for here',
+                    )}
+                  </small>
+                )}
+              </span>
+            </label>
+          ))}
+        </section>
+      )}
       <div className="picker-actions">
         <div className="quantity">
           <button onClick={() => setQuantity((n) => Math.max(1, n - 1))} aria-label={t('Remove')}>
@@ -434,7 +553,12 @@ export function ProductPicker({
             quantity > remaining ||
             !productOrderable(product, catalog.categories, catalog.settings.timezone)
           }
-          onClick={() => onAdd({ id: crypto.randomUUID(), product, quantity, optionIds, note })}
+          onClick={() =>
+            onAdd(
+              { id: crypto.randomUUID(), product, quantity, optionIds, note },
+              productPromos.filter((p) => promoPicks.includes(p.code) && !p.automatic),
+            )
+          }
         >
           {t('Add to order')}
           {catalog.settings.pricesEnabled && (
@@ -442,6 +566,7 @@ export function ProductPicker({
           )}
         </button>
       </div>
+
       {!valid && <p className="hint">{t('Please choose the required options.')}</p>}
     </Modal>
   );
@@ -482,7 +607,17 @@ export function Shop() {
   const reload = useCallback(async () => {
     const epoch = ++reloadEpoch.current;
     try {
-      const initial = await api.bootstrap();
+      let initial = await api.bootstrap(true);
+      if (epoch !== reloadEpoch.current) return;
+      if (
+        !initial.session &&
+        initial.info.settings.publicAccessEnabled &&
+        initial.accessError?.code !== 'INVALID_INVITATION'
+      ) {
+        clearCart();
+        await api.enterPublic();
+        initial = await api.bootstrap(true);
+      }
       if (epoch !== reloadEpoch.current) return;
       setInfo({ data: initial.info });
       if (initial.accessError)
@@ -529,6 +664,22 @@ export function Shop() {
       .then(() => reload());
   }, [reload, clearCart]);
   useGuestActivity(session?.kind === 'guest', expired);
+  const orderingOpen = !!catalog && (catalog.ordering?.isOpen ?? catalog.settings.isOpen);
+  const orderingOpenRef = useRef(orderingOpen);
+  orderingOpenRef.current = orderingOpen;
+  useEffect(() => {
+    if (catalog && !orderingOpen) {
+      // An uncertain write must retain its exact payload and key, even after closing.
+      if (draft.submission) {
+        setReview(false);
+        setMobileCart(false);
+        setPicker(undefined);
+        setAvailabilityProduct(undefined);
+      } else clearCart();
+      setEditingLine(undefined);
+      setReturnToReview(false);
+    }
+  }, [orderingOpen, !!catalog, !!draft.submission, clearCart]);
   const appearance =
     (catalog?.settings ?? info.data?.settings ?? branding).appearance?.guest ??
     defaultSettings.appearance.guest;
@@ -536,14 +687,14 @@ export function Shop() {
   const filteredProducts = (catalog?.products ?? []).filter((p) =>
     matchesProduct(p, visibleCategory, appearance.showSearch ? search : '', tags, locale),
   );
-  const live = useLive(
+  useLive(
     () => {
       if (session) void reload();
     },
     undefined,
     !!session,
   );
-  if (info.data?.setupRequired) return <Navigate to="/setup" replace />;
+
   const modesForLine = (line: CartLine) =>
     configurationServiceModes(
       catalog?.products.find((p) => p.id === line.product.id) ?? line.product,
@@ -586,6 +737,7 @@ export function Shop() {
       </div>
     ) : null;
   function editLine(line: CartLine, fromReview = false) {
+    if (!orderingOpen) return;
     setReview(false);
     setMobileCart(false);
     setReturnToReview(fromReview);
@@ -608,19 +760,63 @@ export function Shop() {
       <p>{t('Edit the marked products or remove them to continue. Your basket stays saved.')}</p>
     </div>
   ) : null;
-  const subtotal = draft.lines.reduce((n, l) => n + lineTotal(l), 0),
-    takeawayDiscount =
-      catalog?.settings.pricesEnabled &&
+  const promoEnabled = catalog?.settings.pricesEnabled && catalog.settings.promoCodesEnabled;
+  const selectedPromos = draft.promos ?? (draft.promo ? [draft.promo] : []);
+  const priced = priceBasket(
+    draft.lines.map((l) => ({
+      productId: l.product.id,
+      quantity: l.quantity,
+      unitPrice: lineTotal(l) / l.quantity,
+    })),
+    promoEnabled ? selectedPromos : undefined,
+    catalog?.settings.pricesEnabled &&
       catalog.settings.orderMethodsEnabled &&
       catalog.settings.takeawayDiscountEnabled &&
-      effectiveMode === 'takeaway'
-        ? Math.round((subtotal * catalog.settings.takeawayDiscountPercent) / 10000)
-        : 0,
-    total = subtotal - takeawayDiscount,
+      effectiveMode === (catalog.settings.methodDiscountMode ?? 'takeaway')
+      ? catalog.settings.takeawayDiscountPercent
+      : 0,
+    undefined,
+    catalog?.settings.methodDiscountMode ?? 'takeaway',
+    catalog?.settings.orderMethodsEnabled ? (effectiveMode ?? null) : undefined,
+  );
+  useEffect(() => {
+    if (!catalog || !orderingOpen || draft.submission) return;
+    const next = selectAutomaticPromos(
+      draft.lines.map((l) => ({
+        productId: l.product.id,
+        quantity: l.quantity,
+        unitPrice: lineTotal(l) / l.quantity,
+      })),
+      selectedPromos,
+      promoEnabled ? (catalog.promotions ?? []) : [],
+      catalog.settings.orderMethodsEnabled ? (effectiveMode ?? null) : undefined,
+    );
+    if (JSON.stringify(next) !== JSON.stringify(selectedPromos))
+      setDraft((current) => ({
+        ...current,
+        promos: next,
+        promo: undefined,
+        promoCode: undefined,
+        promoCodes: next.map((p) => p.code),
+        key: crypto.randomUUID(),
+      }));
+  }, [
+    catalog,
+    orderingOpen,
+    draft.lines,
+    draft.submission,
+    draft.promos,
+    draft.promo,
+    effectiveMode,
+    promoEnabled,
+  ]);
+  const takeawayDiscount =
+      priced.discounts.find((d) => d.source === 'takeaway' || d.source === 'dine-in')?.amount ?? 0,
+    total = priced.total,
     count = session ? draft.lines.reduce((n, l) => n + l.quantity, 0) : 0,
     locked = !!draft.submission;
   function edit(change: Partial<typeof draft>) {
-    if (locked) return;
+    if (locked || !orderingOpenRef.current) return;
     setDraft((current) => ({
       ...current,
       ...change,
@@ -630,11 +826,15 @@ export function Shop() {
     setError('');
   }
   async function submit() {
-    if (busy || !session || !catalog) return;
+    if (busy || !session || !catalog || (!orderingOpen && !draft.submission)) return;
     setBusy(true);
     setError('');
     const submission = draft.submission ?? {
       ...checkoutInput(draft),
+      promoCode: undefined,
+      promoCodes: promoEnabled
+        ? (draft.promoCodes ?? selectedPromos.map((p) => p.code))
+        : undefined,
       ...(catalog.settings.orderMethodsEnabled ? { serviceMode: effectiveMode } : {}),
     };
     const sending = { ...draft, submission };
@@ -731,6 +931,51 @@ export function Shop() {
       </button>
     </div>
   ) : null;
+  if (info.data?.setupRequired) return <Navigate to="/setup" replace />;
+  const promoField =
+    catalog && promoEnabled && draft.lines.length > 0 ? (
+      <PromoCodeField
+        input={{
+          ...checkoutInput(draft),
+          ...(catalog.settings.orderMethodsEnabled ? { serviceMode: effectiveMode } : {}),
+        }}
+        codes={draft.promoCodes ?? selectedPromos.map((p) => p.code)}
+        promos={selectedPromos}
+        catalog={catalog}
+        subtotal={priced.subtotal}
+        problems={priced.problems}
+        disabled={busy || locked}
+        change={(promoCodes, promos) =>
+          edit({ promoCodes, promos, promoCode: undefined, promo: undefined })
+        }
+      />
+    ) : null;
+  const orderDiscounts = (
+    <>
+      {priced.discounts
+        .filter(
+          (d) =>
+            d.source === 'promo' &&
+            !selectedPromos.some(
+              (p) =>
+                d.description === `${p.code}${p.description ? ' · ' + p.description : ''}` &&
+                promoHasScope(p),
+            ),
+        )
+        .map((d) => (
+          <div className="discount-line" key={d.description}>
+            <span>{d.description}</span>
+            <strong>− {money(d.amount, catalog?.settings.currency ?? 'EUR', locale)}</strong>
+          </div>
+        ))}
+      {takeawayDiscount > 0 && (
+        <div className="discount-line">
+          <span>{t(effectiveMode === 'dine-in' ? 'Dine-in discount' : 'Takeaway discount')}</span>
+          <strong>− {money(takeawayDiscount, catalog?.settings.currency ?? 'EUR', locale)}</strong>
+        </div>
+      )}
+    </>
+  );
   const basket = (
     <>
       <div className="basket-heading">
@@ -784,9 +1029,19 @@ export function Shop() {
                     <ServiceModeBadge modes={modesForLine(line)} />
                   )}
                   {line.note && <small>{line.note}</small>}
+                  {(priced.productPromoDiscounts[draft.lines.indexOf(line)] ?? 0) > 0 && (
+                    <span className="line-promo-saving">
+                      {t('Promo')} −{' '}
+                      {money(
+                        priced.productPromoDiscounts[draft.lines.indexOf(line)]!,
+                        catalog!.settings.currency,
+                        locale,
+                      )}
+                    </span>
+                  )}
                   <div className="quantity">
                     <button
-                      disabled={locked}
+                      disabled={locked || !orderingOpen}
                       onClick={() =>
                         edit({
                           lines: draft.lines.flatMap((l) =>
@@ -838,7 +1093,7 @@ export function Shop() {
                     <button
                       type="button"
                       className="icon-button"
-                      disabled={locked}
+                      disabled={locked || !orderingOpen}
                       onClick={() => editLine(line)}
                       aria-label={t('Edit item')}
                       title={t('Edit item')}
@@ -847,7 +1102,7 @@ export function Shop() {
                     </button>
                     <button
                       className="icon-button"
-                      disabled={locked}
+                      disabled={locked || !orderingOpen}
                       onClick={() => edit({ lines: draft.lines.filter((l) => l.id !== line.id) })}
                       aria-label={t('Remove item')}
                       title={t('Remove item')}
@@ -859,17 +1114,27 @@ export function Shop() {
               </article>
             ))}
           </div>
+          {catalog?.settings.orderMethodsEnabled && (
+            <OrderMethod
+              value={effectiveMode}
+              available={allowedMethods}
+              disabled={locked || busy}
+              change={(serviceMode) => edit({ serviceMode })}
+            />
+          )}
           <label className="order-note">
             {t('Order note')}
             <textarea
               maxLength={500}
               rows={2}
-              disabled={locked}
+              disabled={locked || !orderingOpen}
               value={draft.note}
               onChange={(e) => edit({ note: e.target.value })}
               placeholder={t('Anything we should know?')}
             />
           </label>
+          {promoField}
+          {orderDiscounts}
           {catalog?.settings.pricesEnabled && (
             <div className="basket-total">
               <span>{t('Total')}</span>
@@ -887,7 +1152,11 @@ export function Shop() {
               {t(busy ? 'Checking your order…' : 'Check order again')}
             </button>
           ) : (
-            <button className="primary full" onClick={() => setReview(true)}>
+            <button
+              className="primary full"
+              disabled={!orderingOpen}
+              onClick={() => setReview(true)}
+            >
               {t('Review order')}
               <ArrowRight size={18} />
             </button>
@@ -913,12 +1182,11 @@ export function Shop() {
       <header className="shop-header">
         <Brand />
         <nav>
-          <OpeningHoursButton />
+          <OpeningHoursButton settings={catalog?.settings ?? info.data?.settings} />
           <Language />
-          {session && <Connection live={live} />}
         </nav>
       </header>
-      <div className="shop-layout">
+      <div className={`shop-layout ${!orderingOpen || !session ? 'basket-hidden' : ''}`}>
         <main className="menu-main">
           {appearance.showHero && (
             <section className="hero">
@@ -964,6 +1232,14 @@ export function Shop() {
                   className="ordering-paused-placeholder"
                 />
               )}
+              {!orderingOpen && locked && (
+                <section className="pending-checkout-recovery note-callout" role="status">
+                  <p>{t('Your order may have arrived. Retry to check it safely.')}</p>
+                  <button className="primary" disabled={busy} onClick={() => void submit()}>
+                    {t(busy ? 'Checking your order…' : 'Check order again')}
+                  </button>
+                </section>
+              )}
               <div className="menu-toolbar">
                 {appearance.showCategoryFilter && (
                   <CategoryNavigation
@@ -988,6 +1264,12 @@ export function Shop() {
               {visibleCategory !== 'all' &&
                 (() => {
                   const selected = catalog.categories.find((item) => item.id === visibleCategory);
+                  if (selected?.available === false)
+                    return (
+                      <div className="method-conflict-box" role="status">
+                        {t('This category is currently unavailable.')}
+                      </div>
+                    );
                   return selected?.availability?.length &&
                     !availableAt(selected.availability, catalog.settings.timezone) ? (
                     <GuestPlaceholder
@@ -1008,7 +1290,7 @@ export function Shop() {
                 catalog={catalog}
                 category={visibleCategory}
                 search={appearance.showSearch ? search : ''}
-                locked={locked}
+                locked={locked || !orderingOpen}
                 choose={(product) =>
                   product.orderable === false ? setAvailabilityProduct(product) : setPicker(product)
                 }
@@ -1018,6 +1300,9 @@ export function Shop() {
                   {visibleCategory === 'all'
                     ? customCopy(appearance.copy, 'menuTitle', locale)
                     : catalog.categories.find((c) => c.id === visibleCategory)?.name}
+                  {visibleCategory !== 'all' && (
+                    <CategoryPromoBadge catalog={catalog} categoryId={visibleCategory} />
+                  )}
                 </h2>
                 {appearance.showProductCount && (
                   <span>
@@ -1041,6 +1326,7 @@ export function Shop() {
                           <h3 className="menu-category-title">
                             <span style={{ background: c.color }} />
                             {c.name}
+                            <CategoryPromoBadge catalog={catalog} categoryId={c.id} />
                           </h3>
                         )}
                         <div className="product-grid">
@@ -1049,7 +1335,7 @@ export function Shop() {
                               key={product.id}
                               product={product}
                               catalog={catalog}
-                              locked={locked}
+                              locked={locked || !orderingOpen}
                               choose={(product) =>
                                 product.orderable === false
                                   ? setAvailabilityProduct(product)
@@ -1067,13 +1353,15 @@ export function Shop() {
           )}
           <Footer />
         </main>
-        <aside className="basket desktop-basket">{basket}</aside>
+        {orderingOpen && session && <aside className="basket desktop-basket">{basket}</aside>}
       </div>
-      <button className="mobile-basket-button" onClick={() => setMobileCart(true)}>
-        <ShoppingBag size={20} />
-        {t('Your order')} · {count}
-        <ArrowRight size={18} />
-      </button>
+      {orderingOpen && session && (
+        <button className="mobile-basket-button" onClick={() => setMobileCart(true)}>
+          <ShoppingBag size={20} />
+          {t('Your order')} · {count}
+          <ArrowRight size={18} />
+        </button>
+      )}
       <ActiveOrders />
       {availabilityProduct && catalog && (
         <ProductAvailabilityDialog
@@ -1082,16 +1370,17 @@ export function Shop() {
           close={() => setAvailabilityProduct(undefined)}
         />
       )}
-      {picker && catalog && (
+      {picker && catalog && orderingOpen && (
         <ProductPicker
           product={picker}
           alreadyOrdered={draft.lines
             .filter((l) => l.product.id === picker.id && l.id !== editingLine?.id)
             .reduce((sum, l) => sum + l.quantity, 0)}
           initialLine={editingLine}
+          selectedPromos={selectedPromos}
           catalog={catalog}
           onClose={closePicker}
-          onAdd={(line) => {
+          onAdd={(line, promotions = []) => {
             const lines = mergeCartLines([
               ...draft.lines.filter((item) => item.id !== editingLine?.id),
               { ...line, id: editingLine?.id ?? line.id },
@@ -1100,7 +1389,19 @@ export function Shop() {
               setError(t('You can order up to 20 of each product configuration.'));
             } else if (cartQuantityViolations(lines, catalog).length) {
               setError(quantityLimitMessage(cartQuantityViolations(lines, catalog), locale));
-            } else edit({ lines });
+            } else {
+              const promos = [
+                ...selectedPromos,
+                ...promotions.filter((p) => !selectedPromos.some((old) => old.code === p.code)),
+              ];
+              edit({
+                lines,
+                promos,
+                promoCodes: promos.map((p) => p.code),
+                promo: undefined,
+                promoCode: undefined,
+              });
+            }
             closePicker();
           }}
         />
@@ -1110,7 +1411,7 @@ export function Shop() {
           {basket}
         </Modal>
       )}
-      {review && catalog && (
+      {review && catalog && orderingOpen && (
         <Modal
           className="guest-review"
           title={customCopy(catalog.settings.appearance.guest.copy, 'reviewTitle', locale)}
@@ -1203,17 +1504,27 @@ export function Shop() {
                 </span>
               </span>
               {catalog.settings.pricesEnabled && (
-                <strong>{productPrice(lineTotal(line), catalog.settings.currency, locale)}</strong>
+                <span className="review-line-price">
+                  <strong>
+                    {productPrice(lineTotal(line), catalog.settings.currency, locale)}
+                  </strong>
+                  {(priced.productPromoDiscounts[draft.lines.indexOf(line)] ?? 0) > 0 && (
+                    <small className="line-promo-saving">
+                      {t('Promo')} −{' '}
+                      {money(
+                        priced.productPromoDiscounts[draft.lines.indexOf(line)]!,
+                        catalog.settings.currency,
+                        locale,
+                      )}
+                    </small>
+                  )}
+                </span>
               )}
             </div>
           ))}
           {draft.note && <p className="note-callout">{draft.note}</p>}
-          {takeawayDiscount > 0 && (
-            <div className="discount-line">
-              <span>{t('Takeaway discount')}</span>
-              <strong>− {money(takeawayDiscount, catalog.settings.currency, locale)}</strong>
-            </div>
-          )}
+          {promoField}
+          {orderDiscounts}
           {catalog.settings.pricesEnabled && (
             <div className="basket-total">
               <strong>{t('Total')}</strong>
@@ -1239,6 +1550,7 @@ export function Shop() {
               menuChanged ||
               catalogChanged ||
               invalid ||
+              !priced.promoValid ||
               (!locked && !(catalog.ordering?.isOpen ?? catalog.settings.isOpen))
             }
           >
@@ -1546,12 +1858,16 @@ function LiveReceipt({ id, token }: { id: string | null; token: string }) {
   return (
     <div className="receipt-page">
       <div className="print-controls">
-        <button className="secondary" onClick={() => history.back()}>
+        <button className="secondary" onClick={returnFromReceipt}>
           <ChevronLeft size={18} />
           {t('Back')}
         </button>
         <Language />
-        <button className="primary" onClick={() => window.print()}>
+        <button
+          className="primary"
+          onClick={printReceipt}
+          disabled={!order || !info.data || !!resource.error}
+        >
           <Printer size={18} />
           {t('Print receipt')}
         </button>

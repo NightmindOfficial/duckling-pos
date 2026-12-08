@@ -2,6 +2,7 @@ import 'generated/models.g.dart';
 export 'generated/models.g.dart';
 
 typedef Catalog = CatalogDto;
+typedef Category = CatalogDtoCategoriesItem;
 typedef Product = CatalogDtoProductsItem;
 typedef ProductGroup = CatalogDtoProductsItemGroupsItem;
 typedef ProductOption = CatalogDtoProductsItemGroupsItemOptionsItem;
@@ -10,7 +11,8 @@ typedef DisplayOrder = DisplayOrderDto;
 typedef Session = SessionDto;
 
 extension ProductAvailability on CatalogDtoProductsItem {
-  bool get isOrderable => available && !archived && orderable != false;
+  bool get isAvailable => available && categoryUnavailable != true;
+  bool get isOrderable => isAvailable && !archived && orderable != false;
   int? quantityLimit({required bool methodsEnabled, String? mode}) {
     final limits = quantityLimits;
     if (limits == null) return null;
@@ -40,9 +42,8 @@ int comparePreparationUrgency(Order a, Order b, {DateTime? at}) {
       ['accepted', 'preparing'].contains(order.status) &&
           order.preparationStartedAt != null &&
           (order.preparationSeconds ?? 0) > 0
-      ? DateTime.parse(
-          order.preparationStartedAt!,
-        ).add(Duration(seconds: order.preparationSeconds!))
+      ? DateTime.parse(order.preparationStartedAt!)
+            .add(Duration(seconds: order.preparationSeconds!))
       : null;
   int urgency(Order order, DateTime? end) {
     if (end == null) return 0;
@@ -88,3 +89,7 @@ bool methodAllowed(List<String>? methods, String? mode) =>
     methods == null ||
     methods.isEmpty ||
     methods.contains(mode);
+
+bool promoMatchesProduct(CatalogDtoPromotionsItem offer, Product product) =>
+    offer.productIds.contains(product.id) ||
+    (offer.categoryIds?.contains(product.categoryId) ?? false);

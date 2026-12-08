@@ -32,6 +32,7 @@ async function fixture() {
     },
   );
   await store.migrate();
+  store.settings = { ...store.settings, isOpen: true };
   const product = {
     name: 'Cappuccino',
     description: '',

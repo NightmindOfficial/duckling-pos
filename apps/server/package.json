@@ -1,6 +1,6 @@
 {
   "name": "@duckling/server",
-  "version": "1.0.0",
+  "version": "1.1.0-rc.3",
   "private": true,
   "type": "module",
   "scripts": {
@@ -12,13 +12,13 @@
     "restore": "tsx src/restore.ts"
   },
   "dependencies": {
-    "@duckling/contracts": "1.0.0",
+    "@duckling/contracts": "1.1.0-rc.3",
     "@fastify/cookie": "^11.0.2",
     "@fastify/multipart": "^9.3.0",
     "@fastify/rate-limit": "^10.3.0",
     "@fastify/static": "^11.0.0",
     "@fastify/swagger": "^9.6.1",
-    "@fastify/websocket": "^11.2.0",
+    "@fastify/websocket": "^11.3.8",
     "@node-rs/argon2": "^2.0.2",
     "@sinclair/typebox": "^0.34.41",
     "@xmldom/xmldom": "^0.9.12",

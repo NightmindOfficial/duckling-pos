@@ -5,9 +5,10 @@ import { ImageFoodTags } from './image-food-tags';
 import { ProductFoodTags } from './food-information';
 import { matchesProduct } from './product-filters';
 import type { ProductTag } from '@duckling/contracts';
-import { Clock, Plus, Sparkles, TrendingUp, Hourglass } from 'lucide-react';
+import { Clock, Plus, Sparkles, TrendingUp, Hourglass, TicketPercent } from 'lucide-react';
 import {
   nextAvailableAt,
+  promoMatchesProduct,
   type Product,
   type Catalog,
   type Availability,
@@ -48,7 +49,8 @@ export function GuestProductCard({
 }) {
   const { t, locale } = useLocale(),
     appearance = catalog.settings.appearance.guest;
-  const timed = product.available && product.orderable === false;
+  const available = product.available && !product.categoryUnavailable;
+  const timed = available && product.orderable === false;
   const cardId = useId();
   const showImages = featured ? appearance.signature.showImages : appearance.showImages;
   const showDescriptions = featured
@@ -59,8 +61,8 @@ export function GuestProductCard({
       type="button"
       aria-labelledby={`${cardId}-name`}
       aria-describedby={`${cardId}-info${showImages ? ` ${cardId}-visual` : ''}`}
-      className={`product-card ${featured ? 'signature-product-card' : ''} ${!product.available ? 'sold-out' : ''} ${timed ? 'time-unavailable' : ''}`}
-      disabled={!product.available || locked}
+      className={`product-card ${featured ? 'signature-product-card' : ''} ${!available ? 'sold-out' : ''} ${timed ? 'time-unavailable' : ''}`}
+      disabled={!available || locked}
       onClick={() => choose(product)}
     >
       {showImages && (
@@ -84,13 +86,13 @@ export function GuestProductCard({
             {(!featured || appearance.signature.showHighlights) && (
               <ProductBadges product={product} />
             )}
-            <span className={`product-add ${!product.available || timed ? 'product-state' : ''}`}>
+            <span className={`product-add ${!available || timed ? 'product-state' : ''}`}>
               {timed ? (
                 <>
                   <Clock size={16} />
                   {t('Ordering periods')}
                 </>
-              ) : product.available ? (
+              ) : available ? (
                 <Plus size={20} />
               ) : (
                 t('Not available')
@@ -110,8 +112,20 @@ export function GuestProductCard({
             <strong>{productPrice(product.price, catalog.settings.currency, locale)}</strong>
           )}
         </div>
+        {catalog.promotions?.some(
+          (p) =>
+            p.showOnProducts &&
+            p.valid &&
+            !p.categoryIds?.includes(product.categoryId) &&
+            promoMatchesProduct(p, product),
+        ) && (
+          <span className="guest-promo-badge">
+            <TicketPercent size={15} />
+            {t('Promo')}
+          </span>
+        )}
         {showDescriptions && <p>{product.description}</p>}
-        {!showImages && (!product.available || timed) && (
+        {!showImages && (!available || timed) && (
           <span className="unavailable-label">
             {t(timed ? 'Outside ordering periods' : 'Not available')}
           </span>
@@ -119,6 +133,27 @@ export function GuestProductCard({
       </div>
     </button>
   );
+}
+export function CategoryPromoBadge({
+  catalog,
+  categoryId,
+}: {
+  catalog: Catalog;
+  categoryId: string;
+}) {
+  const { t } = useLocale();
+  const offers = (catalog.promotions ?? []).filter(
+    (p) => p.showOnProducts && p.valid && p.categoryIds?.includes(categoryId),
+  );
+  return offers.length ? (
+    <span
+      className="guest-promo-badge category-promo-badge"
+      title={offers.map((p) => p.code).join(' · ')}
+    >
+      <TicketPercent size={15} />
+      {t('Promo')}
+    </span>
+  ) : null;
 }
 export function SignaturePicks({
   catalog,

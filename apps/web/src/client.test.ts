@@ -1,5 +1,23 @@
 import { it, expect } from 'vitest';
 import { DucklingClient } from '@duckling/contracts/client';
+it('shares simultaneous public session entry and allows a fresh entry after expiry', async () => {
+  let calls = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const client = new DucklingClient('', async () => {
+    calls++;
+    await gate;
+    return new Response('{"ok":true}');
+  });
+  const first = client.enterPublic(),
+    second = client.enterPublic();
+  expect(first).toBe(second);
+  expect(calls).toBe(1);
+  release();
+  await Promise.all([first, second]);
+  await client.enterPublic();
+  expect(calls).toBe(2);
+});
 it('shares simultaneous invitation redemption without caching a completed session', async () => {
   let calls = 0;
   let release!: () => void;

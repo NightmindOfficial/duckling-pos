@@ -1,6 +1,7 @@
 import { rejectExpiredOrders } from './acceptance-expiry.js';
+import { isPageRequest, isPageRoute, pagePathname, pageRoutes } from '@duckling/contracts/routes';
 import { UpdateChecker, type UpdateOptions } from './update-checker.js';
-import Fastify, { type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyRequest, type FastifyReply } from 'fastify';
 import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
@@ -8,6 +9,7 @@ import fastifyStatic from '@fastify/static';
 import swagger from '@fastify/swagger';
 import websocket from '@fastify/websocket';
 import { Type } from '@sinclair/typebox';
+import { Value } from '@sinclair/typebox/value';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, createReadStream } from 'node:fs';
 import { mkdir, writeFile, unlink } from 'node:fs/promises';
@@ -63,17 +65,18 @@ import {
 } from './auth.js';
 import { DomainError, requireThat } from './errors.js';
 import { activeOrders, changeStatus, createOrder, trackedOrder, trackingToken } from './orders.js';
-import { seed } from './seed.js';
 import { backup } from './backup.js';
 import { InvitationInputSchema } from '@duckling/contracts';
 import { acquireDataLock } from './lock.js';
 import { acceptance, scheduleOverlaps } from './acceptance.js';
 import { beginEdit, finishEdit, decideAddition, canAddToOrder } from './editing.js';
-import { sanitizeLogo } from './media.js';
+import { sanitizeLogo, cropSvgLogo } from './media.js';
 import { registerAccountRoutes } from './account.js';
 import { dashboard } from './dashboard.js';
 import { cropProductImage, CropSchema, type ImageCrop } from './product-image.js';
 import { registerCatalogDeletion } from './catalog-deletion.js';
+import { withSitePreview } from './site-preview.js';
+import { registerPromotions, promotionOffers } from './promotions.js';
 
 export interface AppOptions {
   dataDir: string;
@@ -125,6 +128,8 @@ export async function createApp(options: AppOptions) {
     });
     const origin = new URL(options.origin ?? 'http://localhost:5173').origin;
     const secureCookie = options.secureCookie ?? false;
+    // Serialize PIN checks per IP so concurrent guesses cannot lose failed attempts.
+    const pinLogins = new Map<string, Promise<void>>();
     app.decorate('store', store);
     app.decorateRequest('principal', null);
     app.addHook('onRoute', (route) => {
@@ -193,7 +198,10 @@ export async function createApp(options: AppOptions) {
       },
     });
     await app.register(websocket);
-    const sockets = new Map<WebSocket, { kind: string; trackingId?: string }>();
+    const sockets = new Map<
+      WebSocket,
+      { kind: string; trackingId?: string; publicGuest?: boolean }
+    >();
     let revision = 0;
     const notify = (resource: 'orders' | 'catalog' | 'settings', orderId?: string) => {
       revision++;
@@ -213,7 +221,7 @@ export async function createApp(options: AppOptions) {
         .header('X-Frame-Options', 'DENY');
       reply.header(
         'Content-Security-Policy',
-        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
       );
       if (req.url.startsWith('/api')) reply.header('Cache-Control', 'no-store');
       if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
@@ -239,7 +247,11 @@ export async function createApp(options: AppOptions) {
     });
     app.setErrorHandler((error, req, reply) => {
       if (error instanceof DomainError)
-        return reply.code(error.status).send({ error: error.message, code: error.code });
+        return reply.code(error.status).send({
+          error: error.message,
+          code: error.code,
+          ...(error.details ? { details: error.details } : {}),
+        });
       const failure = error as { validation?: unknown; statusCode?: number; message?: string };
       if (failure.validation)
         return reply
@@ -276,18 +288,63 @@ export async function createApp(options: AppOptions) {
         },
         async () => ({ ok: store.sqlite.prepare('SELECT 1').get() !== undefined }),
       );
-    const ordering = () => ({
-      ...acceptance(store.settings),
+    const ordering = (invited = false, operations = false) => ({
+      ...acceptance(store.settings, new Date(), invited),
+      ...(operations
+        ? {
+            isOpen:
+              (store.settings.publicAccessEnabled === true && acceptance(store.settings).isOpen) ||
+              acceptance(store.settings, new Date(), true).isOpen,
+          }
+        : {}),
       activeOrderCount: store.activeOrderCount(),
     });
-    const info = () => ({
+    const info = (operations = false) => ({
       version: VERSION,
       setupRequired: !store.sqlite.prepare('SELECT id FROM users LIMIT 1').get(),
       sourceUrl: options.sourceUrl ?? '/source.zip',
       settings: store.settings,
-      ordering: ordering(),
+      ordering: ordering(false, operations),
     });
-    app.get(`${prefix}/info`, async () => info());
+    app.get(`${prefix}/info`, async (req) =>
+      info(req.principal?.kind === 'staff' || req.principal?.kind === 'display'),
+    );
+    app.post(
+      `${prefix}/categories/:id/availability`,
+      {
+        schema: {
+          body: Type.Object(
+            { available: Type.Boolean(), expected: Type.Boolean() },
+            { additionalProperties: false },
+          ),
+        },
+      },
+      async (req) => {
+        const actor = staff(req, ['admin', 'barista']),
+          id = param(req),
+          body = req.body as { available: boolean; expected: boolean };
+        store.sqlite.transaction(() => {
+          const result = store.sqlite
+            .prepare('UPDATE categories SET available=? WHERE id=? AND available=?')
+            .run(body.available ? 1 : 0, id, body.expected ? 1 : 0);
+          requireThat(
+            result.changes,
+            409,
+            'CATALOG_CHANGED',
+            'The menu has changed. Please review your cart.',
+          );
+          store.sqlite
+            .prepare(
+              "UPDATE products SET version=version+1 WHERE json_extract(data,'$.categoryId')=?",
+            )
+            .run(id);
+          store.audit(actor.username!, 'category.availability', id);
+        })();
+        notify('catalog');
+        return { ok: true };
+      },
+    );
+    registerPromotions(app, store, prefix, () => notify('settings'));
     const catalog = (p: NonNullable<FastifyRequest['principal']>) => {
       const settings = store.settings;
       const categories = store.categories();
@@ -299,6 +356,8 @@ export async function createApp(options: AppOptions) {
           .map((item) => ({
             ...item,
             orderable: productOrderable(item, categories, settings.timezone, now),
+            categoryUnavailable:
+              categories.find((c) => c.id === item.categoryId)?.available === false,
           }))
           .map((item) =>
             settings.pricesEnabled || p.role === 'admin'
@@ -313,8 +372,12 @@ export async function createApp(options: AppOptions) {
                 },
           ),
         categories,
-        settings,
-        ordering: ordering(),
+        ...(promotionOffers(store, p).length ? { promotions: promotionOffers(store, p) } : {}),
+        settings:
+          p.invitationId && settings.invitationAcceptance
+            ? { ...settings, ...settings.invitationAcceptance }
+            : settings,
+        ordering: ordering(!!p.invitationId, p.kind === 'staff'),
       };
     };
     const pickup = () =>
@@ -363,7 +426,14 @@ export async function createApp(options: AppOptions) {
           username: p.username,
           displayName: p.displayName,
         };
-        if (p.kind === 'display') return { revision, info: info(), session, display: pickup() };
+        if (p.kind === 'staff' && (req.query as { guest?: string }).guest === 'true')
+          return {
+            revision,
+            info: info(),
+            session,
+            catalog: catalog({ ...p, kind: 'guest', role: undefined }),
+          };
+        if (p.kind === 'display') return { revision, info: info(true), session, display: pickup() };
         const menu = catalog(p);
         if (p.kind === 'guest') return { revision, info: info(), session, catalog: menu };
         staff(req);
@@ -373,7 +443,7 @@ export async function createApp(options: AppOptions) {
             : activeOrders(store);
         return {
           revision,
-          info: info(),
+          info: info(true),
           session,
           catalog: menu,
           orders: orders.filter((o) => p.role !== 'kitchen' || o.status !== 'pending'),
@@ -417,7 +487,6 @@ export async function createApp(options: AppOptions) {
               'INSERT INTO users (id,username,password_hash,role,username_key) VALUES (?,?,?,?,?)',
             )
             .run(id, identity.username, password, 'admin', identity.key);
-          seed(store);
           createSession(store, reply, secureCookie, 'staff', id);
         })();
         setupCode = '';
@@ -463,43 +532,69 @@ export async function createApp(options: AppOptions) {
         schema: { body: PinSchema },
         config: {
           rateLimit: {
-            max: 5,
+            max: 30,
             timeWindow: '1 minute',
             keyGenerator: (req: FastifyRequest) => req.ip,
           },
         },
       },
       async (req, reply) => {
-        const attempts = store.sqlite
-          .prepare('SELECT * FROM login_attempts WHERE address=?')
-          .get(req.ip) as { failures: number; blocked_until: number } | undefined;
-        requireThat(
-          !attempts || attempts.blocked_until <= Date.now(),
-          429,
-          'PIN_LOCKED',
-          'Too many attempts. Try again in 15 minutes.',
-        );
-        const pin = (req.body as { pin: string }).pin;
-        const user = store.sqlite
-          .prepare('SELECT * FROM users WHERE pin_lookup=?')
-          .get(pinLookup(store, pin)) as any;
-        if (!user || !(await passwordMatches(pin, user.pin_hash))) {
-          const failures = (attempts?.failures ?? 0) + 1;
-          store.sqlite
-            .prepare(
-              'INSERT INTO login_attempts VALUES (?,?,?) ON CONFLICT(address) DO UPDATE SET failures=excluded.failures,blocked_until=excluded.blocked_until',
-            )
-            .run(req.ip, failures >= 5 ? 0 : failures, failures >= 5 ? Date.now() + 900000 : 0);
-          throw new DomainError(401, 'INVALID_PIN', 'The PIN is incorrect.');
+        const previous = pinLogins.get(req.ip) ?? Promise.resolve();
+        let release!: () => void;
+        const queued = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        pinLogins.set(req.ip, queued);
+        await previous;
+        try {
+          const attempts = store.sqlite
+            .prepare('SELECT * FROM login_attempts WHERE address=?')
+            .get(req.ip) as { failures: number; blocked_until: number } | undefined;
+          const locked = () => {
+            reply.header(
+              'Retry-After',
+              String(Math.max(1, Math.ceil((attempts!.blocked_until - Date.now()) / 1000))),
+            );
+            throw new DomainError(
+              429,
+              'PIN_LOCKED',
+              'PIN sign-in is blocked for this IP for 24 hours. Use your password instead.',
+            );
+          };
+          if (attempts && attempts.blocked_until > Date.now()) locked();
+          const pin = (req.body as { pin: string }).pin;
+          const user = store.sqlite
+            .prepare('SELECT * FROM users WHERE pin_lookup=?')
+            .get(pinLookup(store, pin)) as any;
+          if (!user || !(await passwordMatches(pin, user.pin_hash))) {
+            const failures = (attempts?.blocked_until ? 0 : (attempts?.failures ?? 0)) + 1;
+            store.sqlite
+              .prepare(
+                'INSERT INTO login_attempts VALUES (?,?,?) ON CONFLICT(address) DO UPDATE SET failures=excluded.failures,blocked_until=excluded.blocked_until',
+              )
+              .run(req.ip, failures, failures >= 5 ? Date.now() + 86400000 : 0);
+            if (failures >= 5) {
+              reply.header('Retry-After', '86400');
+              throw new DomainError(
+                429,
+                'PIN_LOCKED',
+                'PIN sign-in is blocked for this IP for 24 hours. Use your password instead.',
+              );
+            }
+            throw new DomainError(401, 'INVALID_PIN', 'The PIN is incorrect.');
+          }
+          store.sqlite.prepare('DELETE FROM login_attempts WHERE address=?').run(req.ip);
+          if (req.cookies.duckling_session)
+            store.sqlite
+              .prepare('DELETE FROM sessions WHERE token_hash=?')
+              .run(digest(req.cookies.duckling_session));
+          createSession(store, reply, secureCookie, 'staff', user.id);
+          store.audit(user.username, 'user.pin_login', user.id);
+          return { kind: 'staff', role: user.role, username: user.username };
+        } finally {
+          release();
+          if (pinLogins.get(req.ip) === queued) pinLogins.delete(req.ip);
         }
-        store.sqlite.prepare('DELETE FROM login_attempts WHERE address=?').run(req.ip);
-        if (req.cookies.duckling_session)
-          store.sqlite
-            .prepare('DELETE FROM sessions WHERE token_hash=?')
-            .run(digest(req.cookies.duckling_session));
-        createSession(store, reply, secureCookie, 'staff', user.id);
-        store.audit(user.username, 'user.pin_login', user.id);
-        return { kind: 'staff', role: user.role, username: user.username };
       },
     );
     app.post(`${prefix}/logout`, async (req, reply) => {
@@ -532,6 +627,17 @@ export async function createApp(options: AppOptions) {
         displayName: p.displayName,
         darkMode: p.darkMode,
       };
+    });
+    app.post(`${prefix}/session/public`, async (req, reply) => {
+      requireThat(
+        store.settings.publicAccessEnabled,
+        403,
+        'PUBLIC_ACCESS_DISABLED',
+        'Please open an invitation to access the menu.',
+      );
+      // Never replace a staff, display or personalized invitation session.
+      if (!req.principal) createSession(store, reply, secureCookie, 'guest');
+      return { ok: true };
     });
     app.post(`${prefix}/session/activity`, async (req) => {
       authenticated(req);
@@ -921,7 +1027,11 @@ export async function createApp(options: AppOptions) {
         socket.close(1013, 'Connection limit reached');
         return;
       }
-      sockets.set(socket, { kind: req.principal?.kind ?? 'tracking', trackingId });
+      sockets.set(socket, {
+        kind: req.principal?.kind ?? 'tracking',
+        trackingId,
+        publicGuest: req.principal?.kind === 'guest' && !req.principal.invitationId,
+      });
       socket.send(JSON.stringify({ type: 'connected', revision }));
       let alive = true;
       socket.on('pong', () => {
@@ -992,6 +1102,18 @@ export async function createApp(options: AppOptions) {
       admin(req);
       return store.settings;
     });
+    app.get(`${prefix}/admin/preparation-reference`, async (req) => {
+      admin(req);
+      const row = store.sqlite
+        .prepare(
+          `SELECT round(avg(seconds)) AS seconds,count(*) AS samples FROM (
+        SELECT (julianday((SELECT json_extract(h.value,'$.at') FROM json_each(o.data,'$.history') h WHERE json_extract(h.value,'$.status')='ready' ORDER BY json_extract(h.value,'$.at') LIMIT 1))-julianday(json_extract(o.data,'$.preparationStartedAt')))*86400 AS seconds
+        FROM orders o WHERE json_extract(o.data,'$.status') IN ('ready','completed') AND json_extract(o.data,'$.preparationStartedAt') IS NOT NULL
+      ) WHERE seconds>0`,
+        )
+        .get() as { seconds: number | null; samples: number };
+      return row;
+    });
     app.put(`${prefix}/admin/settings`, { schema: { body: SettingsSchema } }, async (req) => {
       const p = admin(req),
         settings = req.body as Settings;
@@ -1021,6 +1143,13 @@ export async function createApp(options: AppOptions) {
         'Opening hours overlap. Please adjust the highlighted periods.',
       );
       settings.autoAccept = settings.acceptanceMode === 'always';
+      if (settings.invitationAcceptance)
+        requireThat(
+          validAvailability(settings.invitationAcceptance.acceptanceSchedule),
+          400,
+          'SCHEDULE_OVERLAP',
+          'Opening hours overlap. Please adjust the highlighted periods.',
+        );
       const previous = store.settings;
       store.sqlite.transaction(() => {
         if (
@@ -1029,6 +1158,10 @@ export async function createApp(options: AppOptions) {
         )
           store.sqlite.prepare('UPDATE products SET version=version+1').run();
         store.settings = settings;
+        if (!settings.publicAccessEnabled)
+          store.sqlite
+            .prepare("DELETE FROM sessions WHERE kind='guest' AND invitation_id IS NULL")
+            .run();
         if (!settings.pickupDisplayEnabled) {
           store.sqlite.prepare("DELETE FROM sessions WHERE kind='display'").run();
           store.sqlite.prepare("DELETE FROM settings WHERE key LIKE 'display:%'").run();
@@ -1036,6 +1169,10 @@ export async function createApp(options: AppOptions) {
         store.audit(p.username!, 'settings.updated', 'venue');
       })();
       notify('settings');
+      if (!settings.publicAccessEnabled)
+        for (const [socket, connection] of sockets)
+          if (connection.publicGuest && !connection.trackingId)
+            socket.close(1008, 'Public access disabled');
       if (!settings.pickupDisplayEnabled)
         for (const [socket, connection] of sockets)
           if (connection.kind === 'display') socket.close(1008, 'Pickup display disabled');
@@ -1047,6 +1184,7 @@ export async function createApp(options: AppOptions) {
         sort: Type.Integer(),
         color: Type.String({ pattern: '^#[0-9a-fA-F]{6}$', default: '#e4ebd9' }),
         availability: Type.Optional(AvailabilitySchema),
+        available: Type.Optional(Type.Boolean()),
       },
       { additionalProperties: false },
     );
@@ -1075,9 +1213,16 @@ export async function createApp(options: AppOptions) {
           store.sqlite.transaction(() => {
             store.sqlite
               .prepare(
-                'INSERT INTO categories (id,name,sort,color,availability) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,sort=excluded.sort,color=excluded.color,availability=excluded.availability',
+                'INSERT INTO categories (id,name,sort,color,availability,available) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,sort=excluded.sort,color=excluded.color,availability=excluded.availability,available=excluded.available',
               )
-              .run(id, body.name, body.sort, body.color, JSON.stringify(body.availability ?? []));
+              .run(
+                id,
+                body.name,
+                body.sort,
+                body.color,
+                JSON.stringify(body.availability ?? []),
+                body.available === false ? 0 : 1,
+              );
             store.sqlite
               .prepare(
                 "UPDATE products SET version=version+1 WHERE json_extract(data,'$.categoryId')=?",
@@ -1190,6 +1335,7 @@ export async function createApp(options: AppOptions) {
                   found.name === expected.name &&
                   found.sort === expected.sort &&
                   found.color === expected.color &&
+                  (found.available !== false) === (expected.available !== false) &&
                   JSON.stringify(found.availability ?? []) ===
                     JSON.stringify(expected.availability ?? [])
                 );
@@ -1303,10 +1449,31 @@ export async function createApp(options: AppOptions) {
     );
     app.post(`${prefix}/admin/logos`, async (req) => {
       admin(req);
-      const file = await req.file();
+      const file = await req.file({ limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 1 } });
       requireThat(file, 400, 'IMAGE_REQUIRED', 'Choose an image.');
       const bytes = await file.toBuffer();
-      const result = sanitizeLogo(bytes);
+      let result = sanitizeLogo(bytes);
+      const field = file.fields.crop;
+      if (field && !Array.isArray(field) && field.type === 'field') {
+        let crop: unknown;
+        try {
+          crop = JSON.parse(String(field.value));
+        } catch {
+          /* Validated below. */
+        }
+        requireThat(
+          Value.Check(CropSchema, crop) &&
+            crop.x + crop.width <= 100.01 &&
+            crop.y + crop.height <= 100.01,
+          400,
+          'INVALID_CROP',
+          'Choose a valid image crop.',
+        );
+        result =
+          result.extension === 'svg'
+            ? { extension: 'svg', bytes: cropSvgLogo(result.bytes, crop) }
+            : { extension: 'webp', bytes: (await cropProductImage(result.bytes, crop)).bytes };
+      }
       const name = `${randomUUID()}.${result.extension}`;
       await writeFile(path.join(store.dir, 'media', name), result.bytes);
       return { image: `/media/${name}` };
@@ -1598,6 +1765,23 @@ export async function createApp(options: AppOptions) {
       }
       const webRoot = path.join(root, 'apps/web/dist'),
         operationsRoot = path.join(root, 'apps/operations/build/web');
+      const indexPath = path.join(webRoot, 'index.html');
+      const indexHtml = existsSync(indexPath) ? readFileSync(indexPath, 'utf8') : undefined;
+      const sendSite = (req: FastifyRequest, reply: FastifyReply) => {
+        if (
+          pagePathname(req.url) === '/setup' &&
+          store.sqlite.prepare('SELECT id FROM users LIMIT 1').get()
+        )
+          return reply
+            .code(302)
+            .header('Location', '/login')
+            .header('Cache-Control', 'no-store')
+            .send();
+        return reply
+          .type('text/html; charset=utf-8')
+          .header('Cache-Control', 'no-store')
+          .send(withSitePreview(indexHtml!, store.settings));
+      };
       app.get('/source.zip', async (_req, reply) => {
         const archive = path.join(root, 'dist/source.zip');
         if (!existsSync(archive))
@@ -1610,8 +1794,15 @@ export async function createApp(options: AppOptions) {
           .header('Content-Disposition', 'attachment; filename="duckling-source.zip"')
           .send(createReadStream(archive));
       });
-      if (existsSync(webRoot))
-        await app.register(fastifyStatic, { root: webRoot, prefix: '/', wildcard: false });
+      if (existsSync(webRoot)) {
+        if (indexHtml) for (const url of pageRoutes) app.get(url, sendSite);
+        await app.register(fastifyStatic, {
+          root: webRoot,
+          prefix: '/',
+          wildcard: false,
+          globIgnore: ['**/index.html'],
+        });
+      }
       if (existsSync(operationsRoot))
         await app.register(fastifyStatic, {
           root: operationsRoot,
@@ -1624,14 +1815,15 @@ export async function createApp(options: AppOptions) {
           !req.url.startsWith('/api/') &&
           !req.url.startsWith('/media/')
         ) {
-          if (req.url.startsWith('/operations') && !existsSync(operationsRoot))
+          if (pagePathname(req.url) === '/operations' && !existsSync(operationsRoot))
             return reply
               .code(503)
               .type('text/plain')
               .send(
                 'Build the Flutter operations app: flutter build web --base-href /operations/ --no-web-resources-cdn',
               );
-          if (existsSync(webRoot)) return reply.sendFile('index.html', webRoot);
+          if (indexHtml && isPageRequest(req.url, req.headers.accept))
+            return sendSite(req, reply.code(isPageRoute(req.url) ? 200 : 404));
         }
         return reply.code(404).send({ error: 'Not found.', code: 'NOT_FOUND' });
       });
@@ -1667,6 +1859,8 @@ export async function createApp(options: AppOptions) {
       currentMinute = minute;
       if (
         store.settings.acceptanceMode === 'schedule' ||
+        store.settings.invitationAcceptance?.acceptanceMode === 'schedule' ||
+        (store.settings.pricesEnabled && store.settings.promoCodesEnabled) ||
         store.categories().some((c) => c.availability?.length) ||
         store.products().some((p) => p.availability?.length)
       )
