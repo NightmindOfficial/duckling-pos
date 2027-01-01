@@ -40,11 +40,11 @@
     "source": "node scripts/source.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
-    "@types/node": "^22.19.0",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^22.20.8",
     "concurrently": "^9.2.1",
-    "prettier": "^3.10.2",
-    "tsx": "^4.20.6",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3"
   }
 }
